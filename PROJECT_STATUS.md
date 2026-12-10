@@ -17,7 +17,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Faza | Stan | Commit |
 |---|---|---|
 | Faza 0: szkielet repozytorium, narzędzia, CI | ukończona | `phase-0: repository skeleton, tooling and CI` |
-| Faza 1: badania SUPLA i Z2S, licencje, ADR 0001 i 0002 | w toku | — |
+| Faza 1: badania SUPLA i Z2S, licencje, ADR 0001 i 0002 | ukończona, czeka na decyzję autora | `phase-1: SUPLA and Z2S research, licensing, ADR 0001 and 0002` |
 | Walking skeleton (część B jednostki U1) | czeka na zgodę autora po Fazie 1 | — |
 
 ---
@@ -116,6 +116,82 @@ Oznaczenia w dokumentach badawczych i ADR:
 
 Faza 1: submoduł `supla-device`, badania SUPLA i Z2S, licencje, ADR 0001
 (model urządzenia SUPLA) i ADR 0002 (język integracji z SUPLĄ).
+
+---
+
+## Faza 1: badania SUPLA i Z2S, licencje, ADR 0001 i 0002
+
+### Ukończone elementy
+
+- Submoduł `third_party/supla-device` przypięty do tagu `v26.12`
+  (`1617de330c4f817887558d1abb4c9ae19451ea91`, najnowsze stabilne wydanie z
+  obsługą Linuksa w dniu 2026-12-10) i plik
+  `third_party/supla-device.version`.
+- `docs/research/supla-device-analysis.md`: budowa na Linuksie, cykl życia,
+  rejestracja i tożsamość, numeracja i limit kanałów, podurządzenia,
+  logowanie.
+- `docs/research/supla-hvac-model.md`: kanał HVAC, tryby, flagi i mapowanie
+  `HvacState`.
+- `docs/research/z2s-gateway-pattern.md`: wzorzec bramki z podurządzeniami
+  (tylko inspiracja).
+- `docs/research/licensing.md`, `LICENSES/` (`GPL-2.0-or-later.txt`,
+  `MIT.txt`, `PSF-2.0.txt`), wiersz `supla-device` w
+  `THIRD_PARTY_NOTICES.md`.
+- `docs/adr/0001-supla-device-model.md`, `docs/adr/0002-supla-integration-language.md`,
+  `docs/adr/index.md`.
+- `docs/next-steps/part-b-plan-adjustments.md`: punkty do decyzji przed
+  częścią B.
+
+### Polecenia i testy
+
+| Polecenie | Wynik |
+|---|---|
+| `make check` | zielone (kroki 1–7; 8 i 9 „not yet available”) |
+| `make check-online` | zielone: tag `v26.12` w repozytorium SUPLA wskazuje zapisany SHA |
+| `uv run pytest tests/test_package.py tests/test_tools.py` | 36 testów, wszystkie przechodzą |
+
+### Wyniki
+
+- Model SUPLA (ADR 0001, zaproponowany): jedno urządzenie SUPLA (bramka),
+  każdy klimatyzator jako podurządzenie z ręcznie numerowanymi kanałami z
+  trwałego zakresu; własny, atomowy magazyn GUID i AUTHKEY.
+- Język (ADR 0002, zaproponowany): własna aplikacja C++17 na `supla-device`.
+- Licencje: kod własny MIT; binarka procesu SUPLA podlega GPL przy
+  rozpowszechnianiu; OpenSSL 3 wymaga skorzystania z „or later” (GPL-3.0).
+  Szczegóły z etykietami w `licensing.md`.
+- Pokrycie i testy bez zmian względem Fazy 0 (brak nowego kodu).
+
+### Ograniczenia
+
+- Repozytoria SUPLA Cloud, Core, Android, iOS i Docker nie były analizowane
+  w tej fazie; prezentacja HVAC i podurządzeń w Cloud i aplikacjach jest
+  `UNVERIFIED` i zostanie sprawdzona w `make e2e-cloud`.
+- Dokumentacja `supla-device` przeczytana w całości poza częściami
+  niezwiązanymi z Linuksem i bramką (MQTT, Arduino, ESP-IDF, sieć
+  mikrokontrolerów); lista w `supla-device-analysis.md`.
+- OSV-Scanner widzi submoduł `supla-device`, ale nie znajduje w nim pakietów
+  do sprawdzenia, więc audyt podatności nie obejmuje kodu C++ biblioteki.
+- Z2S nie ma licencji, więc kod nie może być kopiowany.
+
+### UNVERIFIED
+
+- Prezentacja podurządzeń i kanału HVAC w Cloud i aplikacjach.
+- Rejestracja kanału HVAC bez kanału termometru.
+- Budowa własnej aplikacji C++ z submodułem bez zmian w bibliotece.
+- Obsługa sygnałów i przechwytywanie logów w aplikacji opartej na porcie
+  Linuksa (`HYPOTHESIS`).
+- Licencje w `THIRD_PARTY_NOTICES.md` pochodzą z metadanych pakietów.
+
+### REQUIRES_PHYSICAL_DEVICE
+
+- Mapa DPS klimatyzatora, liczba dostępnych funkcji dodatkowych (wpływa na
+  wielkość zakresu kanałów).
+
+### Następny etap
+
+Zatrzymanie. Część B (walking skeleton, plan Step 12–25) startuje dopiero po
+zgodzie autora i decyzjach z `docs/next-steps/part-b-plan-adjustments.md`.
+Faza 2 (TinyTuya, rodzina TCL, profile Tuya HVAC) według planu jednostek.
 
 ---
 

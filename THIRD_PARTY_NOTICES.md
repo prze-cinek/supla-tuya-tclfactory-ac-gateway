@@ -70,6 +70,17 @@ absent). They have not been reviewed by a lawyer; see the disclaimer in
 | types-pyyaml | 6.0.12.20261206 | Apache-2.0 | https://pypi.org/project/types-PyYAML/ |
 | urllib3 | 2.8.0 | MIT | https://pypi.org/project/urllib3/ |
 
+## C++ components (linked into the SUPLA process binary, walking skeleton)
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| supla-device | v26.12 (1617de330c4f817887558d1abb4c9ae19451ea91) | GPL-2.0-or-later (file headers; LICENSE file is GPL-2.0, see docs/research/licensing.md) | https://github.com/SUPLA/supla-device (git submodule `third_party/supla-device`) |
+
+Fetched by the supla-device build (`FetchContent`) and added here when the
+walking skeleton builds them: nlohmann/json v3.12.0 (MIT), cxxopts v3.2.0
+(MIT), MQTT-C v1.1.6 (MIT). System libraries from Debian: OpenSSL 3
+(Apache-2.0), yaml-cpp (MIT).
+
 ## Tools run as containers (not shipped in the image)
 
 | Component | Version | License | Source |

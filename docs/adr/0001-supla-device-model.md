@@ -1,0 +1,132 @@
+# ADR 0001: Model urządzenia SUPLA dla bramki klimatyzatorów
+
+- **Status:** zaproponowany (do zatwierdzenia przez autora przy zatrzymaniu po Fazie 1)
+- **Data:** 2026-12-10
+- **Wymagania:** FR5.2, FR5.4, FR5.5, BR1.2, BR1.3, BR6.1, NFR3.4
+- **Źródła:** `docs/research/supla-device-analysis.md` (dalej „SDA”),
+  `docs/research/supla-hvac-model.md` („HVM”),
+  `docs/research/z2s-gateway-pattern.md` („Z2S”); `supla-device` `v26.12`
+
+Etykiety jak w dokumentach badawczych: `FACT`, `UNVERIFIED`, `HYPOTHESIS`,
+`REQUIRES_PHYSICAL_DEVICE`.
+
+## Kontekst
+
+Bramka ma obsłużyć kilka klimatyzatorów (autor ma trzy) w jednym kontenerze.
+Każdy klimatyzator potrzebuje kanału HVAC, a później kanałów dodatkowych
+(FR5.3). Zmiana kolejności w YAML nie może zmienić numerów kanałów ani
+tożsamości (FR2, BR1.2). Restart nie może tworzyć nowego urządzenia SUPLA
+(FR5.5).
+
+Fakty, na których opiera się decyzja:
+
+- Limit protokołu to 128 kanałów na urządzenie (`FACT`, SDA 5.4).
+- Serwer przyjmuje dodanie kanałów, a usunięcie, zmiana typu albo
+  przenumerowanie daje konflikt kanałów (`FACT`, SDA 5.3).
+- Biblioteka pozwala ręcznie ustawić numer kanału (`FACT`, SDA 5.2) i
+  identyfikator podurządzenia `SubDeviceId` z opisem podurządzenia (`FACT`,
+  SDA 6.1–6.2). Podurządzenia wymagają protokołu co najmniej 25 (`FACT`,
+  SDA 6.6).
+- Z2S używa wzorca „jedno urządzenie fizyczne = jedno podurządzenie SUPLA z
+  kilkoma kanałami” (`FACT`, Z2S 2.1, 2.7).
+- Magazyn tożsamości sd4linux zapisuje `guid_auth.yaml` bez zapisu atomowego,
+  a uszkodzony plik prowadzi do wygenerowania nowej tożsamości (`FACT`,
+  SDA 4.6–4.7).
+
+## Decyzja
+
+1. **Jedna bramka, klimatyzatory jako podurządzenia.** Proces SUPLA rejestruje
+   jedno urządzenie SUPLA (jeden GUID i AUTHKEY). Każdy klimatyzator jest
+   podurządzeniem z własnym `SubDeviceId` i opisem (`TDS_SubdeviceDetails`:
+   nazwa z `gateway.yaml`, numer seryjny z identyfikatora `id` z konfiguracji,
+   nigdy z Tuya `device_id`). Proces SUPLA startuje z protokołem co najmniej
+   25.
+2. **Stałe numery kanałów z zakresu.** Każde urządzenie dostaje trwały zakres
+   kanałów z `channels.json` (BR1.2, BR1.3). Kanał HVAC to pierwszy numer
+   zakresu, kolejne numery są dla kanałów dodatkowych w stałej kolejności.
+   Numer kanału jest zawsze ustawiany ręcznie (`setChannelNumber`).
+3. **`SubDeviceId` bez nowego pola danych.** `SubDeviceId` wynika z istniejącego
+   przydziału: pozycja zakresu urządzenia w kolejności rosnących `first`
+   plus 1. Zakresy nie są usuwane (wyłączone urządzenie rezerwuje zakres,
+   BR1.4), więc ta pozycja się nie zmienia. Przy 128 kanałach mieści się w
+   `uint8_t`. Nie dodajemy nowego pola do `ChannelAllocation`.
+4. **Domyślna wielkość zakresu 8 zostaje.** 8 kanałów mieści kanał HVAC,
+   termometr, prędkość wentylatora i swing (4 kanały dla MVP i funkcji S) i 4
+   z 7 funkcji dodatkowych (C). 128 / 8 = 16 klimatyzatorów na bramkę.
+   Szczegóły i ryzyko w „Konsekwencjach”.
+5. **Własny magazyn tożsamości.** GUID i AUTHKEY są na wolumenie `/data`:
+   - tworzone raz, z `umask 077`, w trybie 0600, w katalogu 0700;
+   - zapisywane atomowo: plik tymczasowy w tym samym katalogu, `fsync`,
+     `rename`, `fsync` katalogu (tak jak `writeSecureFileAtomic` w
+     bibliotece, SDA 4.6);
+   - przy starcie sprawdzane (format i długość); plik uszkodzony albo
+     niekompletny kończy start błędem z instrukcją i nigdy nie jest
+     nadpisany ani wygenerowany na nowo;
+   - przekazywane bibliotece przez `setGUID` i `setAuthKey` (SDA 4.2) albo
+     przez backend konfiguracji, który czyta już sprawdzony plik. Wybór
+     sposobu należy do Step 21; warunek jest jeden: biblioteka nie może sama
+     wygenerować tożsamości.
+6. **Ponowna rejestracja tylko świadomie.** Nowa tożsamość powstaje tylko,
+   gdy plików nie ma wcale (pierwszy start) albo gdy autor usunie je według
+   dokumentacji (FR5.6).
+
+## Rozważone alternatywy
+
+### A. Jedno urządzenie SUPLA, wszystkie kanały bez podurządzeń
+
+- Plusy: najprostsze; działa na każdym protokole od 21; nie zależy od
+  obsługi podurządzeń w Cloud i aplikacjach.
+- Minusy: w aplikacji wszystkie kanały wszystkich klimatyzatorów są w
+  jednym urządzeniu, bez grupowania; usunięcie klimatyzatora z Cloud
+  dotyczy pojedynczych kanałów, a nie całego urządzenia.
+- Odrzucone, bo opis projektu preferuje model bramki z podurządzeniami, a
+  biblioteka go obsługuje (SDA 6.1–6.4). Zostaje jako plan awaryjny (patrz
+  „Ryzyka”).
+
+### B. Jedno urządzenie z podurządzeniami (wybrane)
+
+Opis w „Decyzji”.
+
+### C. Osobne urządzenie SUPLA dla każdego klimatyzatora
+
+Każdy klimatyzator to osobny proces SUPLA z własnym GUID i AUTHKEY.
+
+- Plusy: pełna izolacja w Cloud; limit 128 kanałów na klimatyzator.
+- Minusy: N połączeń TLS do serwera, N procesów C++ do nadzorowania, N
+  magazynów tożsamości; dodanie klimatyzatora to nowa rejestracja urządzenia.
+  Sprzeczne z hipotezą „jeden proces C++” z opisu projektu i z modelem
+  procesów U1 (jeden proces SUPLA nadzorowany przez `gateway run`).
+- Odrzucone.
+
+### D. Tożsamość przez magazyn biblioteki (`LinuxYamlConfig`)
+
+- Plusy: brak własnego kodu.
+- Minusy: zapis nieatomowy i automatyczne wygenerowanie nowej tożsamości przy
+  uszkodzonym pliku (SDA 4.6–4.7) łamią FR5.5.
+- Odrzucone dla GUID i AUTHKEY. Backend biblioteki może dalej przechowywać
+  konfigurację kanałów (`config_storage.bin`, zapis atomowy).
+
+## Konsekwencje
+
+- Pierwsza rejestracja w Cloud musi już używać podurządzeń. Późniejsza zmiana
+  z A na B (albo odwrotnie) zmienia strukturę zarejestrowanych kanałów i może
+  dać konflikt kanałów (`HYPOTHESIS`, wniosek z SDA 5.3 i 6.1).
+- `make e2e-cloud` (Step 24) używa osobnego wolumenu, więc test modelu B w
+  Cloud nie dotyka docelowej rejestracji.
+- Zakres 8 nie wystarczy na wszystkie 11 kanałów (4 dla MVP i S, 7 funkcji C),
+  jeśli każda funkcja C dostanie osobny kanał. Zmiana `range_size` działa
+  tylko dla nowych przydziałów (BR1.2), więc dla już przydzielonych
+  klimatyzatorów jest wiążąca. Do decyzji autora przy zatrzymaniu: zostawić
+  8 (funkcje C łączone albo tylko część) albo zmienić domyślną wartość na 16
+  przed pierwszą rejestracją (128 / 16 = 8 klimatyzatorów).
+- Liczba funkcji dostępnych w konkretnym klimatyzatorze nie jest znana
+  (`REQUIRES_PHYSICAL_DEVICE`).
+
+## Ryzyka i otwarte punkty
+
+| # | Twierdzenie | Etykieta |
+|---|---|---|
+| R1 | SUPLA Cloud i aplikacje pokazują podurządzenia z kanałem HVAC poprawnie. | UNVERIFIED (SDA 6.7, Z2S 4.1); sprawdzenie w `make e2e-cloud` |
+| R2 | Kanał HVAC bez przypisanego termometru rejestruje się i działa. | UNVERIFIED (HVM 3.1) |
+| R3 | Jeśli R1 się nie potwierdzi, wracamy do alternatywy A przed pierwszą docelową rejestracją; zmiana dotyczy tylko kodu procesu SUPLA. | HYPOTHESIS |
+| R4 | Kolejność wysyłania szczegółów podurządzeń (po jednym na iterację, jak w bibliotece i Z2S) wystarcza dla kilku klimatyzatorów. | HYPOTHESIS (SDA 6.3, Z2S 2.2) |

@@ -1,0 +1,5 @@
+# supla-device pin (SD7, NFR6.2). Change together with the submodule commit.
+# Checked by tools/check_submodule.py (offline) and `make check-online`.
+tag=v26.12
+sha=1617de330c4f817887558d1abb4c9ae19451ea91
+url=https://github.com/SUPLA/supla-device.git
