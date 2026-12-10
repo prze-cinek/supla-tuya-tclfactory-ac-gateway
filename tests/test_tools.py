@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import io
 import json
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -13,9 +15,11 @@ from tools import (
     check_dockerfile_pins,
     check_forbidden_identifiers,
     check_helpers_untracked,
+    check_image_files,
     check_notices,
     check_submodule,
     check_workflow_pins,
+    e2e_cloud,
 )
 
 TERMS = ["rotenso", "tcl", "tpro", "kaisai"]
@@ -471,3 +475,121 @@ def test_notices_rows_needed_for_every_version_file(tmp_path: Path) -> None:
 
 def test_repository_submodules_match_version_files() -> None:
     assert check_submodule.main([]) == 0
+
+
+# --- image files (SD6) ---------------------------------------------------------
+
+
+def export_tar(path: Path, files: dict[str, bytes], directories: list[str]) -> Path:
+    """Write a tar shaped like the output of docker export."""
+    with tarfile.open(path, "w") as archive:
+        for name in directories:
+            info = tarfile.TarInfo(name)
+            info.type = tarfile.DIRTYPE
+            archive.addfile(info)
+        for name, content in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+    return path
+
+
+ALLOWLIST = """
+/app/
+/etc/ packaged
+/etc/hostname
+/.dockerenv
+/data/ empty
+"""
+
+
+def test_image_with_allowed_files_passes(tmp_path: Path) -> None:
+    tar = export_tar(
+        tmp_path / "ok.tar",
+        {
+            ".dockerenv": b"",
+            "app/gateway/cli.py": b"x",
+            "etc/os-release": b"x",
+            "etc/hostname": b"x",
+            "var/lib/dpkg/info/base-files.list": b"/.\n/etc\n/etc/os-release\n",
+        },
+        ["data/", "app/"],
+    )
+    (tmp_path / "allow.txt").write_text(ALLOWLIST + "/var/lib/dpkg/\n", encoding="utf-8")
+    assert check_image_files.main(["--allowlist", str(tmp_path / "allow.txt"), str(tar)]) == 0
+
+
+def test_image_problems_are_reported(tmp_path: Path) -> None:
+    tar = export_tar(
+        tmp_path / "bad.tar",
+        {
+            "app/.env": b"SUPLA_EMAIL=x",
+            "app/helpers/devices.json": b"{}",
+            "app/x.key": b"k",
+            "etc/unowned.conf": b"x",
+            "data/channels.json": b"{}",
+            "srv/extra": b"x",
+        },
+        ["app/", "data/"],
+    )
+    allowlist = check_image_files.parse_allowlist(ALLOWLIST)
+    with tar.open("rb") as stream:
+        entries, owned = check_image_files.read_export(stream)
+    problems = check_image_files.find_problems(entries, owned, allowlist)
+    assert problems == [
+        "/app/.env: an .env file is never allowed in the image",
+        "/app/helpers/devices.json: a file from helpers/ is never allowed in the image",
+        "/app/x.key: a key file is never allowed in the image",
+        "/etc/unowned.conf: not owned by a Debian package of the image",
+        "/data/channels.json: directory must be empty",
+        "/srv/extra: not on the allowlist",
+    ]
+
+
+def test_image_check_reports_missing_empty_dir_and_bad_allowlist(tmp_path: Path) -> None:
+    tar = export_tar(tmp_path / "empty.tar", {}, [])
+    allowlist = check_image_files.parse_allowlist(ALLOWLIST)
+    with tar.open("rb") as stream:
+        entries, owned = check_image_files.read_export(stream)
+    assert check_image_files.find_problems(entries, owned, allowlist) == [
+        "/data/: required empty directory is missing"
+    ]
+    with pytest.raises(ValueError, match="must start with"):
+        check_image_files.parse_allowlist("app/\n")
+    with pytest.raises(ValueError, match="unknown allowlist mode"):
+        check_image_files.parse_allowlist("/app/ maybe\n")
+    (tmp_path / "allow.txt").write_text("/app/ maybe\n", encoding="utf-8")
+    assert check_image_files.main(["--allowlist", str(tmp_path / "allow.txt"), str(tar)]) == 2
+
+
+def test_repository_allowlist_parses() -> None:
+    allowlist = check_image_files.parse_allowlist(
+        check_image_files.DEFAULT_ALLOWLIST.read_text(encoding="utf-8")
+    )
+    assert "/data/" in allowlist.empty
+    assert "/etc/" in allowlist.packaged
+
+
+# --- make e2e-cloud (BR9.2): only the checks that need no Docker and no account ---
+
+
+def test_e2e_cloud_reads_environment_then_env_file(tmp_path: Path) -> None:
+    env_file = write(
+        tmp_path / ".env",
+        "# comment\nSUPLA_EMAIL='author@example.invalid'\nnot a line\nSUPLA_SERVER=\n",
+    )
+    settings, missing = e2e_cloud.supla_settings({}, env_file)
+    assert settings["SUPLA_EMAIL"] == "author@example.invalid"
+    assert missing == ["SUPLA_SERVER"]
+    settings, missing = e2e_cloud.supla_settings({"SUPLA_SERVER": "svr.example.invalid"}, env_file)
+    assert missing == []
+    assert e2e_cloud.read_env_file(tmp_path / "missing") == {}
+
+
+def test_e2e_cloud_stops_when_variables_are_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("SUPLA_EMAIL", raising=False)
+    monkeypatch.delenv("SUPLA_SERVER", raising=False)
+    assert e2e_cloud.main(["--env-file", str(tmp_path / "none")]) == 2
+    assert "missing SUPLA_EMAIL, SUPLA_SERVER" in capsys.readouterr().err

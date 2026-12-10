@@ -1,5 +1,7 @@
 # CI runs the same `make check` gate as the author's machine
 # (infrastructure-design/cicd-pipeline.md), plus `make check-online`.
+# The C++ tools (CMake, compiler, clang-format, clang-tidy, gcovr) run in the
+# pinned `cpp-dev` stage of the Dockerfile, as they do locally.
 # Every action is pinned to a full commit SHA; tools/check_workflow_pins.py
 # rejects tag references. Nothing is published from this workflow.
 name: ci
@@ -36,11 +38,6 @@ jobs:
           version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: uv.lock
-
-      - name: Install C++ tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-format clang-tidy gcovr
 
       - name: 1 repository
         run: make repo

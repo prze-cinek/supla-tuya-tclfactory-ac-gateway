@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bridge-v1.schema.json",
+  "title": "GatewayBridge messages used by the walking skeleton (contract C3, version 1, subset)",
+  "$comment": "Owner of C3: U5. U1 uses this subset (BR5.1): hello, welcome, heartbeat, snapshot, state_update, command, command_result, supla_status, error. Transport: Unix domain socket, JSON Lines, at most 64 KiB per line. Unknown fields are ignored. GUID, AUTHKEY, local_key and the Tuya device_id never cross the bridge.",
+  "oneOf": [
+    {"$ref": "#/$defs/hello"},
+    {"$ref": "#/$defs/welcome"},
+    {"$ref": "#/$defs/heartbeat"},
+    {"$ref": "#/$defs/snapshot"},
+    {"$ref": "#/$defs/state_update"},
+    {"$ref": "#/$defs/command"},
+    {"$ref": "#/$defs/command_result"},
+    {"$ref": "#/$defs/supla_status"},
+    {"$ref": "#/$defs/error"}
+  ],
+  "$defs": {
+    "HvacState": {
+      "type": "object",
+      "properties": {
+        "power": {"type": "boolean"},
+        "mode": {"type": "string"},
+        "target_temperature": {"type": "number"},
+        "current_temperature": {"type": ["number", "null"]},
+        "fan_speed": {"type": ["string", "null"]},
+        "swing": {"type": ["string", "null"]},
+        "features": {
+          "type": "object",
+          "additionalProperties": {"type": ["boolean", "string", "number"]}
+        }
+      }
+    },
+    "ConnectionState": {
+      "enum": ["online", "offline", "connecting", "config_error", "auth_error", "disabled"]
+    },
+    "Capabilities": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["access"],
+        "properties": {
+          "access": {"enum": ["writable", "read_only", "hidden"]},
+          "values": {"type": "array", "items": {"type": "string"}},
+          "minimum": {"type": "number"},
+          "maximum": {"type": "number"},
+          "step": {"type": "number"}
+        }
+      }
+    },
+    "ChannelRange": {
+      "type": "object",
+      "required": ["first", "size"],
+      "properties": {
+        "first": {"type": "integer", "minimum": 0},
+        "size": {"type": "integer", "minimum": 1}
+      }
+    },
+    "CommandStatus": {
+      "enum": [
+        "confirmed",
+        "timeout",
+        "superseded",
+        "rejected_unconfirmed_function",
+        "device_offline",
+        "invalid",
+        "duplicate"
+      ]
+    },
+    "DeviceEntry": {
+      "type": "object",
+      "required": [
+        "device_id",
+        "name",
+        "channel_range",
+        "capabilities",
+        "state",
+        "connection_state",
+        "state_revision"
+      ],
+      "properties": {
+        "device_id": {"type": "string", "description": "Fixed id from gateway.yaml, never the Tuya device_id."},
+        "name": {"type": "string"},
+        "channel_range": {"$ref": "#/$defs/ChannelRange"},
+        "capabilities": {"$ref": "#/$defs/Capabilities"},
+        "state": {"$ref": "#/$defs/HvacState"},
+        "connection_state": {"$ref": "#/$defs/ConnectionState"},
+        "state_revision": {"type": "integer", "minimum": 0}
+      }
+    },
+    "hello": {
+      "type": "object",
+      "required": ["v", "type", "client", "supported_versions"],
+      "properties": {
+        "v": {"const": 1},
+        "type": {"const": "hello"},
+        "client": {"type": "string"},
+        "supported_versions": {"type": "array", "items": {"type": "integer"}}
+      }
+    },
+    "welcome": {
+      "type": "object",
+      "required": ["v", "type", "session_id", "version", "timeouts"],
+      "properties": {
+        "v": {"const": 1},
+        "type": {"const": "welcome"},
+        "session_id": {"type": "string"},
+        "version": {"type": "integer"},
+        "timeouts": {
+          "type": "object",
+          "required": ["command_confirm_s", "heartbeat_interval_s", "heartbeat_timeout_s"],
+          "properties": {
+            "command_confirm_s": {"type": "number"},
+            "heartbeat_interval_s": {"type": "number"},
+            "heartbeat_timeout_s": {"type": "number"}
+          }
+        }
+      }
+    },
+    "heartbeat": {
+      "type": "object",
+      "required": ["v", "type", "ts"],
+      "properties": {
+        "v": {"const": 1},
+        "type": {"const": "heartbeat"},
+        "ts": {"type": "string"}
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "required": ["v", "type", "devices"],
+      "properties": {
+        "v": {"const": 1},
+        "type": {"const": "snapshot"},
+        "devices": {"type": "array", "items": {"$ref": "#/$defs/DeviceEntry"}}
+      }
+    },
+    "state_update": {
+      "type": "object",
+      "required": ["v", "type", "device_id", "state", "connection_state", "state_revision"],
+      "properties": {
+        "v": {"const": 1},
+        "type": {"const": "state_update"},
+        "device_id": {"type": "string"},
+        "state": {"$ref": "#/$defs/HvacState"},
+        "connection_state": {"$ref": "#/$defs/ConnectionState"},
+        "state_revision": {"type": "integer", "minimum": 0}
+      }
+    },
+    "command": {
+      "type": "object",
+      "required": ["v", "type", "command_id", "device_id", "changes"],
+      "properties": {
+        "v": {"const": 1},
+        "type": {"const": "command"},
+        "command_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "device_id": {"type": "string"},
+        "changes": {"$ref": "#/$defs/HvacState"}
+      }
+    },
+    "command_result": {
+      "type": "object",
+      "required": ["v", "type", "command_id", "status"],
+      "properties": {
+        "v": {"const": 1},
+        "type": {"const": "command_result"},
+        "command_id": {"type": "string"},
+        "status": {"$ref": "#/$defs/CommandStatus"},
+        "state": {"$ref": "#/$defs/HvacState"}
+      }
+    },
+    "supla_status": {
+      "type": "object",
+      "required": ["v", "type", "cloud_connection", "registration"],
+      "properties": {
+        "v": {"const": 1},
+        "type": {"const": "supla_status"},
+        "cloud_connection": {"enum": ["connected", "connecting", "disconnected"]},
+        "registration": {
+          "enum": [
+            "registered",
+            "pending",
+            "rejected_device_removed",
+            "rejected_registration_disabled",
+            "error"
+          ]
+        },
+        "last_error": {"type": "string"}
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["v", "type", "code", "message"],
+      "properties": {
+        "v": {"const": 1},
+        "type": {"const": "error"},
+        "code": {
+          "enum": [
+            "unsupported_version",
+            "malformed_json",
+            "message_too_large",
+            "unknown_type",
+            "unknown_device"
+          ]
+        },
+        "message": {"type": "string"}
+      }
+    }
+  }
+}

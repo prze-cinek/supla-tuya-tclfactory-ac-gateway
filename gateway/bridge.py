@@ -1,0 +1,305 @@
+"""Bridge version zero: the core side of contract C3 used by the skeleton (BR5.1-BR5.3).
+
+Unix domain socket, one JSON object per line, at most 64 KiB per line. The
+socket file gets mode 0600 before ``listen``. After ``hello`` with
+version 1 the gateway answers ``welcome`` and then ``snapshot``. A too long
+line, broken JSON or an unknown type gets an ``error`` and the connection
+stays open. Messages carry only the fixed device ids from ``gateway.yaml``;
+GUID, AUTHKEY, ``local_key`` and the Tuya ``device_id`` never cross the
+bridge.
+
+Several sessions may be connected (the SUPLA process and, in tests, the test
+bridge client). ``state_update`` goes to every session; ``command_result``
+goes to the session that sent the command.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import os
+import socket
+import time
+import uuid
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+from jsonschema import Draft202012Validator, FormatChecker
+
+from gateway.logging_setup import utc_timestamp
+from gateway.state import CommandResult, StateSync, StateUpdate, UnknownDeviceError
+from gateway.validation import load_schema, validate
+
+LOG = logging.getLogger("gateway.bridge")
+
+BRIDGE_SCHEMA = "bridge-v1.schema.json"
+PROTOCOL_VERSION = 1
+MAX_LINE_BYTES = 64 * 1024
+READ_CHUNK = 64 * 1024
+HEARTBEAT_INTERVAL_S = 5.0
+HEARTBEAT_TIMEOUT_S = 15.0
+INCOMING_TYPES = frozenset({"hello", "heartbeat", "command", "supla_status"})
+
+SuplaStatusHandler = Callable[[dict[str, Any]], None]
+
+
+@cache
+def message_validator(message_type: str) -> Draft202012Validator:
+    """Validator for one message definition of the bridge schema."""
+    schema = load_schema(BRIDGE_SCHEMA)
+    subschema = {"$defs": schema["$defs"], **schema["$defs"][message_type]}
+    return Draft202012Validator(subschema, format_checker=FormatChecker())
+
+
+def encode(message: dict[str, Any]) -> bytes:
+    return (json.dumps(message, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+
+
+async def read_lines(reader: asyncio.StreamReader) -> AsyncIterator[bytes | None]:
+    """Yield complete lines; ``None`` stands for a line longer than 64 KiB (skipped)."""
+    buffer = bytearray()
+    discarding = False
+    while chunk := await reader.read(READ_CHUNK):
+        buffer += chunk
+        while (index := buffer.find(b"\n")) >= 0:
+            line = bytes(buffer[:index])
+            del buffer[: index + 1]
+            if discarding:
+                discarding = False
+            elif len(line) > MAX_LINE_BYTES:
+                yield None
+            else:
+                yield line
+        if len(buffer) > MAX_LINE_BYTES:
+            buffer.clear()
+            if not discarding:
+                discarding = True
+                yield None
+
+
+@dataclass
+class BridgeSession:
+    """One connection (entities.md ``BridgeSession``)."""
+
+    writer: asyncio.StreamWriter
+    session_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    connected_at: float = field(default_factory=time.monotonic)
+    protocol_version: int | None = None
+    client: str | None = None
+    last_heartbeat: float | None = None
+    tasks: set[asyncio.Task[None]] = field(default_factory=set)
+
+    def send(self, message: dict[str, Any]) -> None:
+        if not self.writer.is_closing():
+            self.writer.write(encode(message))
+
+
+class BridgeServer:
+    """Accepts sessions and connects them to StateSync."""
+
+    def __init__(
+        self,
+        path: Path,
+        state: StateSync,
+        command_confirm_s: float,
+        on_supla_status: SuplaStatusHandler | None = None,
+        heartbeat: tuple[float, float] = (HEARTBEAT_INTERVAL_S, HEARTBEAT_TIMEOUT_S),
+    ) -> None:
+        self.path = path
+        self.state = state
+        self.command_confirm_s = command_confirm_s
+        self.on_supla_status = on_supla_status
+        self.heartbeat_interval_s, self.heartbeat_timeout_s = heartbeat
+        self.sessions: dict[str, BridgeSession] = {}
+        self.last_heartbeat: float | None = None
+        self._server: asyncio.AbstractServer | None = None
+        state.subscribe(self._broadcast_state)
+
+    async def start(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.unlink(missing_ok=True)
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        old_umask = os.umask(0o177)
+        try:
+            sock.bind(str(self.path))
+        finally:
+            os.umask(old_umask)
+        os.chmod(self.path, 0o600)  # before listen (BR5.3); start_unix_server calls listen
+        self._server = await asyncio.start_unix_server(self._serve, sock=sock)
+        LOG.info("bridge listening socket=%s", self.path)
+
+    async def close(self) -> None:
+        if self._server is not None:
+            self._server.close()
+        for session in list(self.sessions.values()):
+            session.writer.close()
+        if self._server is not None:
+            await self._server.wait_closed()
+            self._server = None
+        self.path.unlink(missing_ok=True)
+
+    @property
+    def connected(self) -> bool:
+        return any(session.protocol_version is not None for session in self.sessions.values())
+
+    # --- one session ---------------------------------------------------------
+
+    async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        session = BridgeSession(writer)
+        self.sessions[session.session_id] = session
+        LOG.info("bridge session opened session=%s", session.session_id)
+        heartbeat = asyncio.create_task(self._heartbeat(session))
+        try:
+            async for line in read_lines(reader):
+                if line is None:
+                    self._error(
+                        session, "message_too_large", f"line longer than {MAX_LINE_BYTES} bytes"
+                    )
+                    continue
+                self._handle_line(session, line)
+                await writer.drain()
+        except (ConnectionError, OSError) as error:
+            LOG.info(
+                "bridge session error session=%s error=%s", session.session_id, type(error).__name__
+            )
+        finally:
+            heartbeat.cancel()
+            for task in list(session.tasks):
+                task.cancel()
+            self.sessions.pop(session.session_id, None)
+            writer.close()
+            with contextlib.suppress(ConnectionError, OSError):
+                await writer.wait_closed()
+            LOG.info("bridge session closed session=%s", session.session_id)
+
+    async def _heartbeat(self, session: BridgeSession) -> None:
+        while True:
+            await asyncio.sleep(self.heartbeat_interval_s)
+            if session.protocol_version is not None:
+                session.send({"v": PROTOCOL_VERSION, "type": "heartbeat", "ts": utc_timestamp()})
+            seen = session.last_heartbeat or session.connected_at
+            if time.monotonic() - seen > self.heartbeat_timeout_s:
+                LOG.warning("bridge heartbeat missing, closing session=%s", session.session_id)
+                session.writer.close()
+                return
+
+    def _error(self, session: BridgeSession, code: str, message: str) -> None:
+        LOG.warning("bridge error sent session=%s code=%s", session.session_id, code)
+        session.send({"v": PROTOCOL_VERSION, "type": "error", "code": code, "message": message})
+
+    def _handle_line(self, session: BridgeSession, line: bytes) -> None:
+        try:
+            message = json.loads(line)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self._error(session, "malformed_json", "the line is not valid JSON")
+            return
+        if not isinstance(message, dict):
+            self._error(session, "malformed_json", "the line is not a JSON object")
+            return
+        message_type = message.get("type")
+        if message_type not in INCOMING_TYPES:
+            self._error(session, "unknown_type", "unknown or unexpected message type")
+            return
+        if message_type == "hello":
+            self._hello(session, message)
+            return
+        if session.protocol_version is None:
+            self._error(session, "unsupported_version", "send hello with version 1 first")
+            return
+        issues = validate(message_validator(str(message_type)), message)
+        if issues:
+            self._error(session, "malformed_json", "; ".join(issue.render() for issue in issues))
+            return
+        if message_type == "heartbeat":
+            session.last_heartbeat = self.last_heartbeat = time.monotonic()
+        elif message_type == "command":
+            self._command(session, message)
+        else:
+            self._supla_status(message)
+
+    def _hello(self, session: BridgeSession, message: dict[str, Any]) -> None:
+        issues = validate(message_validator("hello"), message)
+        if issues or PROTOCOL_VERSION not in message["supported_versions"]:
+            self._error(
+                session, "unsupported_version", f"the gateway supports version {PROTOCOL_VERSION}"
+            )
+            session.writer.close()
+            return
+        session.protocol_version = PROTOCOL_VERSION
+        session.client = str(message["client"])
+        session.last_heartbeat = self.last_heartbeat = time.monotonic()
+        LOG.info("bridge hello session=%s client=%s", session.session_id, session.client)
+        session.send(
+            {
+                "v": PROTOCOL_VERSION,
+                "type": "welcome",
+                "session_id": session.session_id,
+                "version": PROTOCOL_VERSION,
+                "timeouts": {
+                    "command_confirm_s": self.command_confirm_s,
+                    "heartbeat_interval_s": self.heartbeat_interval_s,
+                    "heartbeat_timeout_s": self.heartbeat_timeout_s,
+                },
+            }
+        )
+        session.send({"v": PROTOCOL_VERSION, "type": "snapshot", "devices": self.state.snapshot()})
+
+    def _command(self, session: BridgeSession, message: dict[str, Any]) -> None:
+        device_id = str(message["device_id"])
+        if not self.state.knows(device_id):
+            self._error(session, "unknown_device", f"device {device_id} is not configured")
+            return
+        task = asyncio.create_task(self._run_command(session, message))
+        session.tasks.add(task)
+        task.add_done_callback(session.tasks.discard)
+
+    async def _run_command(self, session: BridgeSession, message: dict[str, Any]) -> None:
+        try:
+            result = await self.state.submit_command(
+                str(message["command_id"]), str(message["device_id"]), message["changes"]
+            )
+        except UnknownDeviceError:
+            self._error(
+                session, "unknown_device", f"device {message['device_id']} is not configured"
+            )
+            return
+        session.send(command_result_message(result))
+
+    def _supla_status(self, message: dict[str, Any]) -> None:
+        status: dict[str, Any] = {
+            key: message[key]
+            for key in ("cloud_connection", "registration", "last_error")
+            if key in message
+        }
+        if self.on_supla_status is not None:
+            self.on_supla_status(status)
+
+    def _broadcast_state(self, update: StateUpdate) -> None:
+        message = {
+            "v": PROTOCOL_VERSION,
+            "type": "state_update",
+            "device_id": update.device_id,
+            "state": update.state,
+            "connection_state": update.connection_state.value,
+            "state_revision": update.state_revision,
+        }
+        for session in list(self.sessions.values()):
+            if session.protocol_version is not None:
+                session.send(message)
+
+
+def command_result_message(result: CommandResult) -> dict[str, Any]:
+    message: dict[str, Any] = {
+        "v": PROTOCOL_VERSION,
+        "type": "command_result",
+        "command_id": result.command_id,
+        "status": result.status.value,
+    }
+    if result.state is not None:
+        message["state"] = result.state
+    return message

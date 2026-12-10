@@ -80,6 +80,12 @@ absent). They have not been reviewed by a lawyer; see the disclaimer in
 | cxxopts | v3.2.0 (3bf268481da8208d171d8908e6491459de3651d7) | MIT, Copyright (c) 2014 Jarryd Beck | https://github.com/jarro2783/cxxopts (git submodule `third_party/cxxopts`) |
 | mqtt-c | v1.1.6 (f69ce1e7fd54f3b1834c9c9137ce0ec5d703cb4d) | MIT, Copyright (c) 2018 Liam Bindle | https://github.com/LiamBindle/MQTT-C (git submodule `third_party/mqtt-c`) |
 
+## C++ test components (not linked into the image binary)
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| googletest | v1.18.0 (063de7e9578f82b369302001269680b4b1553359) | BSD-3-Clause, Copyright 2008 Google Inc. | https://github.com/google/googletest (git submodule `third_party/googletest`) |
+
 supla-device declares nlohmann/json, cxxopts and MQTT-C with `FetchContent`.
 The build gives CMake the pinned submodules above through
 `FETCHCONTENT_SOURCE_DIR_<NAME>` with `FETCHCONTENT_FULLY_DISCONNECTED=ON`, so

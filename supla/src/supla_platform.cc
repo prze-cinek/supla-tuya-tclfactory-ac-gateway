@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: MIT
+#include "supla_platform.h"
+
+#include <SuplaDevice.h>
+#include <supla/protocol/supla_srpc.h>
+#include <syslog.h>
+
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <string>
+
+namespace gateway {
+namespace {
+
+constexpr const char* kDeviceName = "SUPLA Tuya AC gateway";
+
+void CopyText(char* target, std::size_t size, const std::string& text) {
+  if (std::snprintf(target, size, "%s", text.c_str()) < 0 && size > 0) {
+    *target = '\0';
+  }
+}
+
+}  // namespace
+
+SuplaDevicePlatform::SuplaDevicePlatform(Level level) {
+  SuplaDevice.setLogLevel(level == Level::kDebug ? LOG_DEBUG : LOG_INFO);
+  SuplaDevice.setProtoVerboseLog(false);  // SRPC dumps may contain secrets
+}
+
+std::unique_ptr<HvacPort> SuplaDevicePlatform::CreateHvac(int channel_number,
+                                                          std::uint8_t subdevice_id) {
+  return std::make_unique<GatewayHvac>(channel_number, subdevice_id);
+}
+
+bool SuplaDevicePlatform::Begin(const Identity& identity, const std::string& server,
+                                const std::string& email) {
+  network_ = std::make_unique<Supla::LinuxNetwork>();
+  SuplaDevice.setName(kDeviceName);
+  std::array<char, kIdentityBytes> guid{};
+  std::array<char, kIdentityBytes> authkey{};
+  std::memcpy(guid.data(), identity.guid.data(), guid.size());
+  std::memcpy(authkey.data(), identity.authkey.data(), authkey.size());
+  return SuplaDevice.begin(guid.data(), server.c_str(), email.c_str(), authkey.data(),
+                           kSuplaProtocolVersion);
+}
+
+void SuplaDevicePlatform::Iterate() { SuplaDevice.iterate(); }
+
+int SuplaDevicePlatform::Status() { return SuplaDevice.getCurrentStatus(); }
+
+void SuplaDevicePlatform::SendSubdeviceDetails(std::uint8_t subdevice_id, const std::string& name,
+                                               const std::string& serial) {
+  auto* srpc = SuplaDevice.getSrpcLayer();
+  if (srpc == nullptr) {
+    return;
+  }
+  TDS_SubdeviceDetails details = {};
+  details.SubDeviceId = subdevice_id;
+  CopyText(static_cast<char*>(details.Name), sizeof(details.Name), name);
+  CopyText(static_cast<char*>(details.SerialNumber), sizeof(details.SerialNumber), serial);
+  srpc->sendSubdeviceDetails(&details);
+}
+
+}  // namespace gateway

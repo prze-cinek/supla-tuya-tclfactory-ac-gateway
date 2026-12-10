@@ -1,0 +1,28 @@
+# Walking skeleton (plan Step 23). One container: tini -> gateway run -> supla-gateway.
+# Prepare the data directory first (owner 10001:10001), see
+# docs/next-steps/nas-deployment.md. Secrets only through .env, never here.
+services:
+  gateway:
+    image: gateway:${GATEWAY_IMAGE_TAG:-dev}
+    container_name: supla-tuya-gateway
+    network_mode: host
+    # Device secrets (the variables gateway.yaml names) come from .env.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SUPLA_EMAIL: ${SUPLA_EMAIL:-}
+      SUPLA_SERVER: ${SUPLA_SERVER:-}
+      GATEWAY_TRANSPORT: ${GATEWAY_TRANSPORT:-tinytuya}
+      GATEWAY_LOG_LEVEL: ${GATEWAY_LOG_LEVEL:-INFO}
+    volumes:
+      - ${GATEWAY_DATA_HOST_DIR:-./data}:/data
+      - ./config/gateway.yaml:/config/gateway.yaml:ro
+    tmpfs:
+      - /run/gateway:mode=0700,uid=10001,gid=10001
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

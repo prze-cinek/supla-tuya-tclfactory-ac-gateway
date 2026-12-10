@@ -17,8 +17,9 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Faza | Stan | Commit |
 |---|---|---|
 | Faza 0: szkielet repozytorium, narzędzia, CI | ukończona | `phase-0: repository skeleton, tooling and CI` |
-| Faza 1: badania SUPLA i Z2S, licencje, ADR 0001 i 0002 | ukończona, czeka na decyzję autora | `phase-1: SUPLA and Z2S research, licensing, ADR 0001 and 0002` |
-| Walking skeleton (część B jednostki U1) | czeka na zgodę autora po Fazie 1 | — |
+| Faza 1: badania SUPLA i Z2S, licencje, ADR 0001 i 0002 | ukończona, ADR przyjęte przez autora | `phase-1: SUPLA and Z2S research, licensing, ADR 0001 and 0002` |
+| Przygotowanie części B (Step 11a) | ukończone | `skeleton-prep: pinned C++ dependencies, typing stubs, range size 16` |
+| Walking skeleton (część B jednostki U1) | ukończony lokalnie; `make e2e-cloud` czeka na autora | `skeleton: end-to-end slice with fake transport and SUPLA app` |
 
 ---
 
@@ -192,6 +193,161 @@ Faza 1: submoduł `supla-device`, badania SUPLA i Z2S, licencje, ADR 0001
 Zatrzymanie. Część B (walking skeleton, plan Step 12–25) startuje dopiero po
 zgodzie autora i decyzjach z `docs/next-steps/part-b-plan-adjustments.md`.
 Faza 2 (TinyTuya, rodzina TCL, profile Tuya HVAC) według planu jednostek.
+
+---
+
+## Walking skeleton (część B jednostki U1)
+
+Decyzja autora po podsumowaniu A–G Faz 0 i 1: „Start Part B with all
+proposed adjustments and range size 16”
+(`docs/next-steps/part-b-plan-adjustments.md`).
+
+### Ukończone elementy
+
+- **Przygotowanie (Step 11a):** submoduły `third_party/nlohmann-json`
+  (v3.12.0), `third_party/cxxopts` (v3.2.0), `third_party/mqtt-c` (v1.1.6)
+  i `third_party/googletest` (v1.18.0) przypięte do SHA tagów, każdy z plikiem
+  `.version`; `tools/check_submodule.py` i `tools/check_notices.py`
+  sprawdzają wszystkie submoduły; `types-jsonschema` w zależnościach
+  deweloperskich; ADR 0001 i 0002 zaakceptowane; domyślna wielkość zakresu
+  kanałów 16.
+- **Kontrakty:** `contracts/gateway-config.schema.json` (C6 z
+  `gateway.channels.range_size` i `gateway.shutdown_grace_s`,
+  `additionalProperties: false` według SD3),
+  `contracts/device-profile.schema.json` (C2 z `profile.test_only`),
+  `contracts/bridge-v1.schema.json` (podzbiór C3).
+- **Rdzeń w Pythonie (`gateway/`):** konfiguracja z walidacją per wpis i
+  komunikatami bez wartości (`config.py`, `validation.py`), sekrety ze
+  zmiennych i lista redagowania (`secrets_env.py`), stałe zakresy kanałów w
+  `/data/channels.json` z zapisem atomowym (`registry.py`), interfejs C1 i
+  `FakeTuyaTransport` (`transport/`), profile C2 i reguła zapisywalności
+  (`profiles.py`, `profiles/test-sim-ac.yaml`), StateSync z potwierdzeniem,
+  timeoutem, `superseded` i `duplicate` (`state.py`), most v0 na UDS
+  (`bridge.py`), format logów i redagowanie (`logging_setup.py`), nadzorca
+  procesu SUPLA, healthcheck i zatrzymanie (`runtime.py`), polecenia
+  `gateway run` i `gateway health` (`cli.py`).
+- **Proces SUPLA w C++ (`supla/`):** `supla-gateway` na `supla-device`
+  v26.12 bez zmian w bibliotece. Klient mostu (`bridge_client`), własny
+  magazyn GUID i AUTHKEY z zapisem atomowym (`identity_store`), kanał HVAC w
+  pierwszym numerze zakresu z `SubDeviceId` z kolejności zakresów
+  (`hvac_channel`), logika aplikacji i `supla_status` (`app`), połączenie z
+  biblioteką (`supla_platform`), `main.cc` z `begin(27)`. Biblioteka loguje
+  przez własną implementację `supla_vlog` (`log.cc`), więc jej linie, w tym
+  `GUID: ...`, przechodzą przez filtr redagowania.
+- **Obraz i uruchomienie:** `Dockerfile` (etapy `cpp-toolchain`, `cpp-dev`,
+  `builder-cpp`, `builder-python`, `runtime`; obrazy z digestem, pakiety
+  `apt` z wersją, użytkownik 10001, `tini`, `HEALTHCHECK`),
+  `docker-compose.yml`, `config/gateway.example.yaml`, `.env.example`,
+  `tools/image-allowlist.txt` i `tools/check_image_files.py` (lista plików
+  obrazu, `/etc/` i `/var/` zawężone do plików pakietów Debiana i jawnej
+  listy).
+- **Testy:** 154 testy Pythona (jednostkowe i integracyjne), 43 testy C++
+  (GoogleTest), 6 testów end-to-end w kontenerze
+  (`tests/e2e/test_container.py`, testowy klient mostu
+  `tests/e2e/bridge_test_client.py`), `tools/e2e_cloud.py` dla
+  `make e2e-cloud`.
+- **Dokumentacja:** `docs/next-steps/nas-deployment.md`,
+  `docs/next-steps/supla-cloud-first-run.md`.
+
+### Polecenia i testy
+
+| Polecenie | Co sprawdza |
+|---|---|
+| `make check` | kroki 1–9 z `cicd-pipeline.md`, teraz wszystkie aktywne |
+| `make cov-python` | 154 testy Pythona, próg pokrycia 80% |
+| `make cov-cpp` | 43 testy C++ w kontenerze `cpp-dev`, `gcovr --fail-under-line 80` |
+| `make image` | kontrola submodułów, budowa obrazu, lista plików obrazu, gitleaks na systemie plików obrazu |
+| `make e2e` | kontener z `GATEWAY_TRANSPORT=fake`, scenariusze WF7, restarty z tym samym wolumenem, `docker stop -t 15` |
+| `make check-online` | tagi wszystkich pięciu submodułów w repozytoriach źródłowych |
+| `make e2e-cloud` | ręcznie przez autora: rejestracja w SUPLA Cloud i stała tożsamość |
+
+### Wyniki
+
+- `make check`: zielone, wszystkie 9 kroków (repozytorium, lint i format,
+  typy, zależności, sekrety, podatności, testy z pokryciem, obraz, test
+  end-to-end).
+- Pokrycie Pythona: 96,06% (1666 instrukcji, `pytest-cov`, gałęzie
+  włączone). Pokrycie C++: 88% linii (777 z 875, `gcovr`, filtr
+  `supla/src`, z `main.cc`; niepokryte są `main.cc` i `supla_platform.cc`,
+  które wymagają działającej biblioteki z serwerem SUPLA).
+- Test end-to-end: kontener `healthy` w kilka sekund (próg 30 s); komendy
+  power i temperatury `confirmed`, czas od `command` do zapisu w
+  symulatorze poniżej 1 s; `drop_writes` daje `timeout`, `mode` daje
+  `rejected_unconfirmed_function` bez zapisu; zmiana zewnętrzna daje
+  `state_update`; środowisko procesu SUPLA zawiera tylko zmienne z listy
+  SD2; brak `SUPLA_EMAIL` albo `SUPLA_SERVER` daje w logu tylko nazwę
+  zmiennej; testowe `local_key`, `device_id`, e-mail, GUID i AUTHKEY nie
+  występują w ruchu mostu ani w logach; restart z tym samym wolumenem
+  zachowuje skróty `channels.json` i pliku tożsamości; `docker stop -t 15`
+  kończy oba procesy kodem 0.
+- `make check-online`: zielone dla wszystkich pięciu submodułów.
+- gitleaks (historia, zmiany w indeksie, system plików obrazu), pip-audit i
+  OSV-Scanner: brak znalezisk.
+- Wykluczenia z pokrycia: bez nowych `# pragma: no cover` w części B.
+
+### Ograniczenia
+
+- `make check` uruchamia narzędzia C++ (CMake, kompilator, `clang-format` 14,
+  `clang-tidy` 14, `gcovr` 5.2) w etapie `cpp-dev` obrazu Debian bookworm, a
+  nie na hoście: host nie ma `libssl-dev`, `libyaml-cpp-dev` ani `gcovr`.
+  Dzięki temu lokalnie i w CI działają te same przypięte wersje. Workflow CI
+  nie instaluje już tych narzędzi z `apt`.
+- OSV-Scanner pomija katalog `third_party/nlohmann-json/docs`: to wymagania
+  `mkdocs` dokumentacji tej biblioteki, nieużywane przy budowie ani w
+  obrazie (znalazł w nich podatności pakietów `mkdocs-material`,
+  `pymdown-extensions`, `certifi`, `idna`, `wheel`).
+- Proces SUPLA tworzy kanały z pierwszego `snapshot`. Urządzenie dodane do
+  `gateway.yaml` później wymaga restartu kontenera (`device_added` należy do
+  U5 i U6).
+- Urządzenie usunięte z `gateway.yaml` zachowuje zakres w `channels.json`,
+  ale nie trafia do `snapshot`, więc proces SUPLA nie tworzy jego kanału.
+  Zgodnie z dokumentacją `supla-device` usunięcie kanału może dać konflikt
+  kanałów w Cloud; obsługa należy do U4 i U6.
+- Bez obiektu konfiguracji `supla-device` (świadomie: tożsamość trzyma
+  własny magazyn) ustawienia kanału HVAC z Cloud nie są zapisywane na
+  wolumenie; po restarcie kanał bierze stan z mostu.
+- Gdy komenda z SUPLI czeka na wynik, kolejna zmiana w aplikacji jest
+  nadpisywana stanem potwierdzonym po wyniku (szkielet obsługuje jedną
+  komendę na urządzenie naraz po stronie procesu SUPLA).
+- Tryby `dry` i `fan` z profilu są w kanale SUPLA pokazywane jako
+  chłodzenie (kanał nie ma włączonego wsparcia tych trybów; tryb jest w
+  szkielecie tylko do odczytu).
+- Test end-to-end łączy się z mostem jako druga sesja obok procesu SUPLA i
+  steruje symulatorem przez gniazdo `/run/gateway/fake-control.sock`
+  (0600), które istnieje tylko przy `GATEWAY_TRANSPORT=fake`.
+- Workflow CI nadal nie był uruchomiony (brak zdalnego repozytorium).
+
+### UNVERIFIED
+
+- Rejestracja w SUPLA Cloud, prezentacja podurządzenia i kanału HVAC w
+  Cloud i aplikacjach oraz sterowanie z aplikacji: wymaga `make e2e-cloud`
+  z kontem autora (`docs/next-steps/supla-cloud-first-run.md`).
+- Kanał HVAC bez kanału termometru: rejestruje się w bibliotece lokalnie,
+  działanie w Cloud niesprawdzone.
+- Mapowanie kodów statusu `supla-device` na `registration`: kody 25 i 33 na
+  `rejected_device_removed`, 31 na `rejected_registration_disabled`
+  (`HYPOTHESIS` do sprawdzenia z Cloud).
+- Zachowanie biblioteki przy utracie połączenia z Cloud (ponowne łączenie):
+  lokalnie widać ponawianie połączenia z nieosiągalnym serwerem, z Cloud
+  niesprawdzone.
+- `network_mode: host` w Docker Desktop na Windows; powiadomienia UGOS Pro o
+  stanie `unhealthy`.
+- Czas pełnego przebiegu CI z cache (cel poniżej 20 min). Lokalnie
+  `make check` z ciepłym cache trwa kilka minut.
+
+### REQUIRES_PHYSICAL_DEVICE
+
+- Mapa DPS prawdziwego klimatyzatora, prawdziwy transport TinyTuya (U3) i
+  liczba funkcji dodatkowych. Szkielet działa wyłącznie z symulatorem i
+  profilem testowym `test-sim-ac`.
+
+### Następny etap
+
+Punkt kontrolny szkieletu: autor uruchamia `make check` (polecenie
+weryfikacji) i `make e2e-cloud`, sprawdza aplikację SUPLA według
+`docs/next-steps/supla-cloud-first-run.md` i zatwierdza szkielet. Potem
+autor wybiera tryb kolejnych punktów kontrolnych i startuje Faza 2
+(TinyTuya, rodzina TCL, profile Tuya HVAC).
 
 ---
 

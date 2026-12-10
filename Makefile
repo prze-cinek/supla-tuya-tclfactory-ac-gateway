@@ -15,8 +15,20 @@ PY := $(UV) run --locked python
 CPP_SOURCES := $(shell find supla/src supla/tests -type f \( -name '*.h' -o -name '*.cc' \) 2>/dev/null)
 CPP_BUILD_DIR := build/supla
 AUDIT_DIR := build/audit
+HOST_UID := $(shell id -u)
+HOST_GID := $(shell id -g)
+
+# C++ tools (CMake, compiler, clang-format, clang-tidy, gcovr) run in the
+# `cpp-dev` stage of the Dockerfile, so the host and CI use the same pinned
+# versions. The stage needs no build context, so it is built from stdin.
+CPP_DEV_IMAGE := gateway-cpp-dev:local
+CPP_RUN := docker run --rm --user $(HOST_UID):$(HOST_GID) -v "$(CURDIR)":/src -w /src $(CPP_DEV_IMAGE)
+CPP_CONFIGURE := cmake -S supla -B $(CPP_BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGATEWAY_COVERAGE=ON
+CPP_BUILD := cmake --build $(CPP_BUILD_DIR) --target u1_tests supla-gateway
 
 GATEWAY_IMAGE_TAG ?= dev
+GIT_SHA := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo nogit)
+IMAGE_DIR := build/image
 # Layer cache for `make image`. CI sets these to type=gha (cicd-pipeline.md);
 # locally they stay empty and buildx uses its local cache.
 IMAGE_CACHE_FROM ?=
@@ -24,11 +36,9 @@ IMAGE_CACHE_TO ?=
 GATEWAY_DATA_HOST_DIR ?= ./data
 BACKUP_DIR ?= .
 BACKUP_IMAGE ?= gateway:$(GATEWAY_IMAGE_TAG)
-HOST_UID := $(shell id -u)
-HOST_GID := $(shell id -g)
 
 .PHONY: help check check-online repo lint typecheck deps secrets audit test cov-python \
-        cov-cpp image image-export e2e e2e-cloud backup-data restore-data
+        cov-cpp cpp-dev-image image image-export e2e e2e-cloud backup-data restore-data
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -58,12 +68,15 @@ lint: ## Step 2: Ruff, clang-format, clang-tidy, workflow and Dockerfile pins
 ifeq ($(strip $(CPP_SOURCES)),)
 	@echo "lint: no C++ sources yet; clang-format and clang-tidy skipped"
 else
-	clang-format --dry-run --Werror $(CPP_SOURCES)
-	cmake -S supla -B $(CPP_BUILD_DIR) -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON >/dev/null
-	clang-tidy -p $(CPP_BUILD_DIR) --quiet $(filter %.cc,$(CPP_SOURCES))
+	@$(MAKE) cpp-dev-image
+	$(CPP_RUN) clang-format --dry-run --Werror $(CPP_SOURCES)
+	$(CPP_RUN) sh -c '$(CPP_CONFIGURE) >/dev/null && clang-tidy -p $(CPP_BUILD_DIR) --quiet $(filter %.cc,$(CPP_SOURCES))'
 endif
 	$(PY) tools/check_workflow_pins.py
 	$(PY) tools/check_dockerfile_pins.py
+
+cpp-dev-image: ## Build the pinned C++ tool image (Dockerfile stage cpp-dev)
+	docker build --quiet --target cpp-dev --tag $(CPP_DEV_IMAGE) - < Dockerfile >/dev/null
 
 typecheck: ## Step 3: mypy --strict
 	$(UV) run --locked mypy --strict
@@ -103,9 +116,9 @@ audit: ## Step 6: pip-audit and OSV-Scanner under the SD7 policy
 test: ## Unit and integration tests without coverage thresholds
 	$(UV) run --locked pytest --ignore=tests/e2e
 ifneq ($(strip $(CPP_SOURCES)),)
-	cmake -S supla -B $(CPP_BUILD_DIR) -DCMAKE_BUILD_TYPE=Debug
-	cmake --build $(CPP_BUILD_DIR) --target u1_tests
-	ctest --test-dir $(CPP_BUILD_DIR) --output-on-failure
+	@$(MAKE) cpp-dev-image
+	$(CPP_RUN) sh -c '$(CPP_CONFIGURE) >/dev/null && $(CPP_BUILD) \
+	  && ctest --test-dir $(CPP_BUILD_DIR) -R "^u1_" --output-on-failure'
 endif
 
 cov-python: ## Step 7a: pytest with the 80% line-coverage floor
@@ -116,23 +129,42 @@ cov-cpp: ## Step 7b: GoogleTest with the 80% line-coverage floor (gcovr)
 ifeq ($(strip $(CPP_SOURCES)),)
 	@echo "cov-cpp: no C++ sources yet; reported as no sources, not blocking (BR9.3)"
 else
-	cmake -S supla -B $(CPP_BUILD_DIR) -DCMAKE_BUILD_TYPE=Debug -DGATEWAY_COVERAGE=ON
-	cmake --build $(CPP_BUILD_DIR) --target u1_tests
-	ctest --test-dir $(CPP_BUILD_DIR) -R "^u1_" --output-on-failure
-	gcovr --root supla --filter supla/src --fail-under-line 80 $(CPP_BUILD_DIR)
+	@$(MAKE) cpp-dev-image
+	$(CPP_RUN) sh -c '$(CPP_CONFIGURE) >/dev/null && $(CPP_BUILD) \
+	  && find $(CPP_BUILD_DIR) -name "*.gcda" -delete \
+	  && ctest --test-dir $(CPP_BUILD_DIR) -R "^u1_" --output-on-failure \
+	  && gcovr --root supla --filter supla/src --fail-under-line 80 $(CPP_BUILD_DIR)'
 endif
 
-image: ## Step 8: build the image, check its files and scan it (plan Step 23)
-	@echo "image: not yet available (walking skeleton, plan Step 23)"
+image: ## Step 8: pin check, build the image, check its files and scan it for secrets
+	$(PY) tools/check_submodule.py
+	docker buildx build --load \
+	  $(if $(IMAGE_CACHE_FROM),--cache-from $(IMAGE_CACHE_FROM)) \
+	  $(if $(IMAGE_CACHE_TO),--cache-to $(IMAGE_CACHE_TO)) \
+	  --label org.opencontainers.image.revision=$(GIT_SHA) \
+	  --tag gateway:$(GATEWAY_IMAGE_TAG) --tag gateway:$(GIT_SHA) .
+	@mkdir -p $(IMAGE_DIR)
+	@cid=$$(docker create gateway:$(GATEWAY_IMAGE_TAG)); \
+	  docker export "$$cid" > $(IMAGE_DIR)/export.tar; status=$$?; \
+	  docker rm "$$cid" >/dev/null; exit $$status
+	$(PY) tools/check_image_files.py $(IMAGE_DIR)/export.tar
+	rm -rf $(IMAGE_DIR)/rootfs && mkdir -p $(IMAGE_DIR)/rootfs
+	tar -xf $(IMAGE_DIR)/export.tar -C $(IMAGE_DIR)/rootfs --no-same-owner --no-same-permissions --exclude=dev
+	docker run --rm -v "$(CURDIR)":/repo:ro $(GITLEAKS_IMAGE) dir /repo/$(IMAGE_DIR)/rootfs \
+	  --config /repo/.gitleaks.toml --redact --no-banner --exit-code 1
+	rm -rf $(IMAGE_DIR)/rootfs $(IMAGE_DIR)/export.tar
+	@echo "image: gateway:$(GATEWAY_IMAGE_TAG) and gateway:$(GIT_SHA) built and checked"
 
-image-export: ## Save the image as dist/gateway-<sha>.tar.gz (plan Step 23)
-	@echo "image-export: not yet available (walking skeleton, plan Step 23)"
+image-export: ## Save the image as dist/gateway-<sha>.tar.gz (copy to the NAS, docker load -i)
+	@mkdir -p dist
+	docker save gateway:$(GIT_SHA) | gzip > dist/gateway-$(GIT_SHA).tar.gz
+	@echo "image-export: wrote dist/gateway-$(GIT_SHA).tar.gz"
 
-e2e: ## Step 9: end-to-end test in the container (plan Step 24)
-	@echo "e2e: not yet available (walking skeleton, plan Step 24)"
+e2e: ## Step 9: end-to-end test in the container (fake transport, no SUPLA Cloud)
+	$(UV) run --locked pytest tests/e2e/test_container.py
 
-e2e-cloud: ## Manual end-to-end test against SUPLA Cloud (plan Step 24)
-	@echo "e2e-cloud: not yet available (walking skeleton, plan Step 24)"
+e2e-cloud: ## Manual end-to-end test against SUPLA Cloud with the author's .env (not in make check)
+	$(PY) tools/e2e_cloud.py
 
 backup-data: ## Archive the data directory (owner and modes kept) into BACKUP_DIR
 	@mkdir -p "$(BACKUP_DIR)"

@@ -1,0 +1,34 @@
+# Test configuration (C6): three simulated devices, no secret values.
+gateway:
+  id: test-gateway
+  name: Test gateway
+  supla_server: ${SUPLA_SERVER}
+  channels:
+    range_size: 16
+  shutdown_grace_s: 5
+  timeouts:
+    command_confirm_s: 0.5
+devices:
+  - id: living-room
+    name: Living room
+    profile: test-sim-ac
+    connection:
+      address: 192.0.2.10
+      device_id_env: TEST_LIVING_DEVICE_ID
+      local_key_env: TEST_LIVING_LOCAL_KEY
+  - id: bedroom
+    name: Bedroom
+    profile: test-sim-ac
+    connection:
+      address: 192.0.2.11
+      protocol_version: "3.3"
+      device_id_env: TEST_BEDROOM_DEVICE_ID
+      local_key_env: TEST_BEDROOM_LOCAL_KEY
+  - id: office
+    name: Office
+    profile: test-sim-ac
+    enabled: false
+    connection:
+      address: 192.0.2.12
+      device_id_env: TEST_OFFICE_DEVICE_ID
+      local_key_env: TEST_OFFICE_LOCAL_KEY

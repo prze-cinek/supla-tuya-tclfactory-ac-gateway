@@ -1,0 +1,5 @@
+# GoogleTest pin (SD7, NFR6.2), used only by the C++ unit tests (not in the image).
+# Checked by tools/check_submodule.py.
+tag=v1.18.0
+sha=063de7e9578f82b369302001269680b4b1553359
+url=https://github.com/google/googletest.git

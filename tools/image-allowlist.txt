@@ -1,18 +1,108 @@
 # Paths allowed in the exported runtime image filesystem (SD6, NFR3.6).
+# Checked by tools/check_image_files.py (make image).
 #
 # One entry per line:
-#   <prefix>         any file under this path is allowed
-#   <prefix> empty   the directory must exist and contain no files
-# Anything else in the image (and any .env file, any file from helpers/, or a
-# non-empty /data/) fails the image check.
-#
-# Initial list from security-design.md SD6. Plan Step 23 extends it with the
-# files a real Debian bookworm-slim image needs (/var/lib/dpkg, the /bin,
-# /sbin and /lib64 links, /.dockerenv) and narrows /etc/ to package files.
+#   /prefix/           any file under this directory is allowed
+#   /exact/path        this one file or link is allowed
+#   /prefix/ empty     the directory must exist and contain no files
+#   /prefix/ packaged  a file is allowed only when a Debian package of the
+#                      image owns it, or another line allows it
+# Always rejected: any .env file, any file from helpers/, *.key files.
+
+# Gateway code, Python environment and the SUPLA process binary.
 /app/
 /opt/gateway/bin/
+
+# Base system: Debian bookworm-slim (merged /usr) with the official Python build.
 /usr/
-/lib/
-/etc/
+/bin
+/sbin
+/lib
+/lib64
+/.dockerenv
+/dev/console
+
+# /etc: package files, plus what the base images and package scripts generate.
+/etc/ packaged
+/etc/alternatives/
+/etc/ssl/certs/
+/etc/.pwd.lock
+/etc/apt/apt.conf.d/docker-autoremove-suggests
+/etc/apt/apt.conf.d/docker-clean
+/etc/apt/apt.conf.d/docker-gzip-indexes
+/etc/apt/apt.conf.d/docker-no-languages
+/etc/apt/sources.list.d/debian.sources
+/etc/ca-certificates.conf
+/etc/dpkg/dpkg.cfg.d/docker
+/etc/dpkg/dpkg.cfg.d/docker-apt-speedup
+/etc/dpkg/origins/default
+/etc/environment
+/etc/fstab
+/etc/group
+/etc/group-
+/etc/gshadow
+/etc/gshadow-
+/etc/hostname
+/etc/hosts
+/etc/inputrc
+/etc/ld.so.cache
+/etc/localtime
+/etc/motd
+/etc/mtab
+/etc/networks
+/etc/nsswitch.conf
+/etc/pam.d/common-account
+/etc/pam.d/common-auth
+/etc/pam.d/common-password
+/etc/pam.d/common-session
+/etc/pam.d/common-session-noninteractive
+/etc/passwd
+/etc/passwd-
+/etc/profile
+/etc/rc0.d/K01hwclock.sh
+/etc/rc6.d/K01hwclock.sh
+/etc/rcS.d/S01hwclock.sh
+/etc/resolv.conf
+/etc/security/opasswd
+/etc/shadow
+/etc/shadow-
+/etc/shells
+/etc/subgid
+/etc/subgid-
+/etc/subuid
+/etc/subuid-
+/etc/systemd/system/multi-user.target.wants/e2scrub_reap.service
+/etc/systemd/system/timers.target.wants/apt-daily.timer
+/etc/systemd/system/timers.target.wants/apt-daily-upgrade.timer
+/etc/systemd/system/timers.target.wants/dpkg-db-backup.timer
+/etc/systemd/system/timers.target.wants/e2scrub_all.timer
+/etc/systemd/system/timers.target.wants/fstrim.timer
+/etc/timezone
+
+# /var: package files and the package manager's own state.
+/var/ packaged
+/var/lib/dpkg/
+/var/lib/apt/
+/var/lib/pam/
+/var/lib/systemd/deb-systemd-helper-enabled/
+/var/lib/shells.state
+/var/cache/apt/archives/lock
+/var/cache/debconf/
+/var/cache/ldconfig/
+/var/log/alternatives.log
+/var/log/btmp
+/var/log/faillog
+/var/log/lastlog
+/var/log/wtmp
+/var/spool/mail
+
+# Files the official Python image leaves in /root (shell defaults, wget state).
+/root/.bashrc
+/root/.profile
+/root/.wget-hsts
+
+# Mount points: empty in the image.
 /data/ empty
 /run/gateway/ empty
+/config/ empty
+/tmp/ empty

@@ -1,0 +1,42 @@
+# Test profile for the simulated air conditioner behind FakeTuyaTransport (BR4.2).
+# The DP numbers come from SIMULATED_SCHEMA in gateway/transport/fake.py, the
+# schema of that one simulated device, so power and target_temperature have
+# confidence device_schema. This is not the DP map of any real air
+# conditioner; real profiles must not copy these values.
+# mode is described with confidence hypothesis and writable false, so a mode
+# command is rejected (BR3.6).
+schema_version: 1
+profile:
+  id: test-sim-ac
+  display_name: Simulated air conditioner (tests only)
+  model_family: simulated
+  test_only: true
+datapoints:
+  power:
+    dp: "1"
+    type: boolean
+    writable: true
+    confidence: device_schema
+    physical_confirmation: none
+  target_temperature:
+    dp: "2"
+    type: integer
+    writable: true
+    scale: 0
+    minimum: 16
+    maximum: 31
+    step: 1
+    confidence: device_schema
+    physical_confirmation: none
+  mode:
+    dp: "4"
+    type: enum
+    writable: false
+    values:
+      cool: cool
+      heat: heat
+      dry: dry
+      fan: fan
+      auto: auto
+    confidence: hypothesis
+    physical_confirmation: none

@@ -1,0 +1,26 @@
+# Example gateway configuration (contract C6, schema contracts/gateway-config.schema.json).
+# Copy to config/gateway.yaml. This file never holds secret values: device
+# secrets come from the environment variables named below (.env, outside git).
+#
+# The walking skeleton has one simulated air conditioner (test-sim) on the
+# test profile test-sim-ac, which works only with GATEWAY_TRANSPORT=fake.
+gateway:
+  id: home-gateway
+  name: Home gateway
+  # Host of the SUPLA server; ${SUPLA_SERVER} takes it from the environment.
+  supla_server: ${SUPLA_SERVER}
+  channels:
+    # Channels reserved for each new device; fixed once a device has a range.
+    range_size: 16
+  shutdown_grace_s: 10
+  timeouts:
+    command_confirm_s: 10
+devices:
+  - id: test-sim
+    name: Simulated air conditioner
+    profile: test-sim-ac
+    enabled: true
+    connection:
+      address: 192.0.2.10
+      device_id_env: TEST_SIM_DEVICE_ID
+      local_key_env: TEST_SIM_LOCAL_KEY

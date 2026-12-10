@@ -10,3 +10,6 @@
 [submodule "third_party/mqtt-c"]
 	path = third_party/mqtt-c
 	url = https://github.com/LiamBindle/MQTT-C.git
+[submodule "third_party/googletest"]
+	path = third_party/googletest
+	url = https://github.com/google/googletest.git
