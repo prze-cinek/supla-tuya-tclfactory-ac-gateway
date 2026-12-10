@@ -1,6 +1,6 @@
 # ADR 0001: Model urządzenia SUPLA dla bramki klimatyzatorów
 
-- **Status:** zaproponowany (do zatwierdzenia przez autora przy zatrzymaniu po Fazie 1)
+- **Status:** zaakceptowany (autor, po podsumowaniu A–G Faz 0 i 1: „Start Part B with all proposed adjustments and range size 16”)
 - **Data:** 2026-12-10
 - **Wymagania:** FR5.2, FR5.4, FR5.5, BR1.2, BR1.3, BR6.1, NFR3.4
 - **Źródła:** `docs/research/supla-device-analysis.md` (dalej „SDA”),
@@ -50,10 +50,13 @@ Fakty, na których opiera się decyzja:
    plus 1. Zakresy nie są usuwane (wyłączone urządzenie rezerwuje zakres,
    BR1.4), więc ta pozycja się nie zmienia. Przy 128 kanałach mieści się w
    `uint8_t`. Nie dodajemy nowego pola do `ChannelAllocation`.
-4. **Domyślna wielkość zakresu 8 zostaje.** 8 kanałów mieści kanał HVAC,
-   termometr, prędkość wentylatora i swing (4 kanały dla MVP i funkcji S) i 4
-   z 7 funkcji dodatkowych (C). 128 / 8 = 16 klimatyzatorów na bramkę.
-   Szczegóły i ryzyko w „Konsekwencjach”.
+4. **Domyślna wielkość zakresu to 16.** Decyzja autora po Fazie 1, przed
+   pierwszą rejestracją. 16 kanałów mieści kanał HVAC, termometr, prędkość
+   wentylatora i swing (4 kanały dla MVP i funkcji S), wszystkie 7 funkcji
+   dodatkowych (C) i 5 numerów zapasu. 128 / 16 = 8 klimatyzatorów na
+   bramkę. Wartość dalej da się zmienić kluczem `gateway.channels.range_size`
+   (zmienna `GATEWAY_CHANNEL_RANGE_SIZE`), ale tylko dla nowych przydziałów
+   (BR1.2).
 5. **Własny magazyn tożsamości.** GUID i AUTHKEY są na wolumenie `/data`:
    - tworzone raz, z `umask 077`, w trybie 0600, w katalogu 0700;
    - zapisywane atomowo: plik tymczasowy w tym samym katalogu, `fsync`,
@@ -113,12 +116,16 @@ Każdy klimatyzator to osobny proces SUPLA z własnym GUID i AUTHKEY.
   dać konflikt kanałów (`HYPOTHESIS`, wniosek z SDA 5.3 i 6.1).
 - `make e2e-cloud` (Step 24) używa osobnego wolumenu, więc test modelu B w
   Cloud nie dotyka docelowej rejestracji.
-- Zakres 8 nie wystarczy na wszystkie 11 kanałów (4 dla MVP i S, 7 funkcji C),
-  jeśli każda funkcja C dostanie osobny kanał. Zmiana `range_size` działa
-  tylko dla nowych przydziałów (BR1.2), więc dla już przydzielonych
-  klimatyzatorów jest wiążąca. Do decyzji autora przy zatrzymaniu: zostawić
-  8 (funkcje C łączone albo tylko część) albo zmienić domyślną wartość na 16
-  przed pierwszą rejestracją (128 / 16 = 8 klimatyzatorów).
+- Przy zakresie 16 jedna bramka obsługuje najwyżej 8 klimatyzatorów (autor
+  ma trzy). Każdy klimatyzator ma miejsce na wszystkie 11 kanałów (4 dla MVP
+  i S, 7 funkcji C). Wcześniejsza propozycja (zakres 8, 16 klimatyzatorów)
+  nie mieściła wszystkich funkcji C i została odrzucona przez autora.
+  Zmiana `range_size` działa tylko dla nowych przydziałów (BR1.2), więc dla
+  już przydzielonych klimatyzatorów jest wiążąca.
+- Szkielet (część B) wylicza `SubDeviceId` w procesie SUPLA z kolejności
+  zakresów w wiadomości `snapshot` mostu (pozycja w kolejności rosnących
+  `first` plus 1), wysyła `TDS_SubdeviceDetails` po rejestracji i wywołuje
+  `begin(27)`.
 - Liczba funkcji dostępnych w konkretnym klimatyzatorze nie jest znana
   (`REQUIRES_PHYSICAL_DEVICE`).
 

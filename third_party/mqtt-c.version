@@ -1,0 +1,5 @@
+# MQTT-C pin (SD7, NFR6.2), the version supla-device v26.12 fetches.
+# Given to CMake as FETCHCONTENT_SOURCE_DIR_MQTTC; checked by tools/check_submodule.py.
+tag=v1.1.6
+sha=f69ce1e7fd54f3b1834c9c9137ce0ec5d703cb4d
+url=https://github.com/LiamBindle/MQTT-C.git

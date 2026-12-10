@@ -1,0 +1,5 @@
+# nlohmann/json pin (SD7, NFR6.2), the version supla-device v26.12 fetches.
+# Given to CMake as FETCHCONTENT_SOURCE_DIR_JSON; checked by tools/check_submodule.py.
+tag=v3.12.0
+sha=55f93686c01528224f448c19128836e7df245f72
+url=https://github.com/nlohmann/json.git

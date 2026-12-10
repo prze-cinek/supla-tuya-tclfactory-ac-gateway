@@ -1,3 +1,12 @@
 [submodule "third_party/supla-device"]
 	path = third_party/supla-device
 	url = https://github.com/SUPLA/supla-device.git
+[submodule "third_party/nlohmann-json"]
+	path = third_party/nlohmann-json
+	url = https://github.com/nlohmann/json.git
+[submodule "third_party/cxxopts"]
+	path = third_party/cxxopts
+	url = https://github.com/jarro2783/cxxopts.git
+[submodule "third_party/mqtt-c"]
+	path = third_party/mqtt-c
+	url = https://github.com/LiamBindle/MQTT-C.git

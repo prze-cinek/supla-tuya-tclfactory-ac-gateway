@@ -67,6 +67,7 @@ absent). They have not been reviewed by a lawyer; see the disclaimer in
 | sortedcontainers | 2.4.0 | Apache-2.0 | https://pypi.org/project/sortedcontainers/ |
 | tomli | 2.5.0 | MIT | https://pypi.org/project/tomli/ |
 | tomli-w | 1.2.0 | MIT | https://pypi.org/project/tomli-w/ |
+| types-jsonschema | 4.26.0.20261006 | Apache-2.0 | https://pypi.org/project/types-jsonschema/ |
 | types-pyyaml | 6.0.12.20261206 | Apache-2.0 | https://pypi.org/project/types-PyYAML/ |
 | urllib3 | 2.8.0 | MIT | https://pypi.org/project/urllib3/ |
 
@@ -75,11 +76,16 @@ absent). They have not been reviewed by a lawyer; see the disclaimer in
 | Component | Version | License | Source |
 |---|---|---|---|
 | supla-device | v26.12 (1617de330c4f817887558d1abb4c9ae19451ea91) | GPL-2.0-or-later (file headers; LICENSE file is GPL-2.0, see docs/research/licensing.md) | https://github.com/SUPLA/supla-device (git submodule `third_party/supla-device`) |
+| nlohmann-json | v3.12.0 (55f93686c01528224f448c19128836e7df245f72) | MIT, Copyright (c) 2013-2025 Niels Lohmann | https://github.com/nlohmann/json (git submodule `third_party/nlohmann-json`) |
+| cxxopts | v3.2.0 (3bf268481da8208d171d8908e6491459de3651d7) | MIT, Copyright (c) 2014 Jarryd Beck | https://github.com/jarro2783/cxxopts (git submodule `third_party/cxxopts`) |
+| mqtt-c | v1.1.6 (f69ce1e7fd54f3b1834c9c9137ce0ec5d703cb4d) | MIT, Copyright (c) 2018 Liam Bindle | https://github.com/LiamBindle/MQTT-C (git submodule `third_party/mqtt-c`) |
 
-Fetched by the supla-device build (`FetchContent`) and added here when the
-walking skeleton builds them: nlohmann/json v3.12.0 (MIT), cxxopts v3.2.0
-(MIT), MQTT-C v1.1.6 (MIT). System libraries from Debian: OpenSSL 3
-(Apache-2.0), yaml-cpp (MIT).
+supla-device declares nlohmann/json, cxxopts and MQTT-C with `FetchContent`.
+The build gives CMake the pinned submodules above through
+`FETCHCONTENT_SOURCE_DIR_<NAME>` with `FETCHCONTENT_FULLY_DISCONNECTED=ON`, so
+nothing is downloaded at build time (SD7). The MIT license text is in
+`LICENSES/MIT.txt`; the copyright lines are in the table. System libraries
+from Debian: OpenSSL 3 (Apache-2.0), yaml-cpp (MIT).
 
 ## Tools run as containers (not shipped in the image)
 

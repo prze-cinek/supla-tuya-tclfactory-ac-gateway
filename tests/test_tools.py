@@ -392,7 +392,7 @@ def test_version_file_parsing() -> None:
 
 
 def test_submodule_check_before_submodule_exists(git_repo: Path) -> None:
-    assert check_submodule.check_offline(git_repo) is None
+    assert check_submodule.check_offline(git_repo) == []
     assert check_submodule.main(["--repo", str(git_repo)]) == 0
 
 
@@ -430,6 +430,44 @@ def test_submodule_gitlink_must_match_version_file(git_repo: Path) -> None:
         '[submodule "third_party/supla-device"]\n\tpath = third_party/supla-device\n'
         "\turl = https://example.invalid/x.git\n",
     )
-    pin = check_submodule.check_offline(git_repo)
-    assert pin is not None
-    assert pin.sha == other
+    pins = check_submodule.check_offline(git_repo)
+    assert [item.path for item in pins] == ["third_party/supla-device"]
+    assert pins[0].pin.sha == other
+
+
+def test_every_third_party_submodule_needs_a_version_file(git_repo: Path) -> None:
+    git(
+        git_repo,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        f"160000,{FULL_SHA},third_party/mqtt-c",
+    )
+    with pytest.raises(check_submodule.PinError, match=r"mqtt-c\.version is missing"):
+        check_submodule.check_offline(git_repo)
+    write(
+        git_repo / "third_party" / "mqtt-c.version",
+        f"tag=v1.1.6\nsha={FULL_SHA}\nurl=https://example.invalid/mqtt-c.git\n",
+    )
+    write(
+        git_repo / ".gitmodules",
+        '[submodule "third_party/mqtt-c"]\n\tpath = third_party/mqtt-c\n'
+        "\turl = https://example.invalid/mqtt-c.git\n",
+    )
+    pins = check_submodule.check_offline(git_repo)
+    assert [(item.path, item.pin.tag) for item in pins] == [("third_party/mqtt-c", "v1.1.6")]
+
+
+def test_notices_rows_needed_for_every_version_file(tmp_path: Path) -> None:
+    repo = make_notice_repo(tmp_path)
+    write(repo / "third_party" / "cxxopts.version", f"tag=v3.2.0\nsha={FULL_SHA}\nurl=x\n")
+    assert check_notices.find_problems(repo) == ["cxxopts: no row in THIRD_PARTY_NOTICES.md"]
+    with (repo / "THIRD_PARTY_NOTICES.md").open("a", encoding="utf-8") as notices:
+        notices.write("| cxxopts | v3.2.0 | MIT | url |\n")
+    assert check_notices.find_problems(repo) == [
+        f"cxxopts: row must name tag v3.2.0 and SHA {FULL_SHA} from third_party/cxxopts.version"
+    ]
+
+
+def test_repository_submodules_match_version_files() -> None:
+    assert check_submodule.main([]) == 0

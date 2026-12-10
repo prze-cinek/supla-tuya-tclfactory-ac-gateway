@@ -89,10 +89,13 @@ audit: ## Step 6: pip-audit and OSV-Scanner under the SD7 policy
 	@mkdir -p $(AUDIT_DIR)
 	$(UV) run --locked pip-audit --local --skip-editable --progress-spinner off \
 	  --format json --output $(AUDIT_DIR)/pip-audit.json || [ $$? -eq 1 ]
+	# nlohmann-json/docs holds that project's own mkdocs requirements; nothing
+	# here installs or ships them, so they are left out of the scan.
 	docker run --rm -v "$(CURDIR)":/src:ro \
 	  -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
 	  $(OSV_IMAGE) scan source --recursive --format json --verbosity error \
 	  --x-exclude helpers --x-exclude .venv --x-exclude build --x-exclude aidlc --x-exclude .kiro \
+	  --x-exclude 'r:third_party/nlohmann-json/docs' \
 	  /src > $(AUDIT_DIR)/osv.json || [ $$? -eq 1 ]
 	$(PY) tools/audit_vulnerabilities.py --pip-audit $(AUDIT_DIR)/pip-audit.json \
 	  --osv $(AUDIT_DIR)/osv.json --security-md SECURITY.md

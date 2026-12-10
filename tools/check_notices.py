@@ -2,8 +2,9 @@
 
 Every package in ``uv.lock`` (except this project itself) needs a table row
 in ``THIRD_PARTY_NOTICES.md`` whose first cell is the package name and whose
-second cell is the locked version. When ``third_party/supla-device.version``
-exists, the ``supla-device`` row must name the same tag and SHA.
+second cell is the locked version. Every submodule version file
+``third_party/<name>.version`` needs a row named ``<name>`` that names the
+same tag and SHA.
 
 Usage: ``python tools/check_notices.py [--repo DIR]``
 """
@@ -21,7 +22,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 NOTICES_FILE = "THIRD_PARTY_NOTICES.md"
 LOCK_FILE = "uv.lock"
-SUPLA_VERSION_FILE = "third_party/supla-device.version"
+THIRD_PARTY = "third_party"
 
 
 @dataclass(frozen=True)
@@ -65,16 +66,20 @@ def notice_rows(notices_text: str) -> dict[str, NoticeRow]:
     return rows
 
 
-def _supla_pin(repo: Path) -> tuple[str, str] | None:
-    path = repo / SUPLA_VERSION_FILE
-    if not path.exists():
-        return None
-    values = {}
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
-        key, _, value = raw_line.split("#", 1)[0].partition("=")
-        if value:
-            values[key.strip()] = value.strip()
-    return values.get("tag", ""), values.get("sha", "")
+def _submodule_pins(repo: Path) -> dict[str, tuple[str, str]]:
+    """Return ``{name: (tag, sha)}`` for every ``third_party/<name>.version``."""
+    third_party = repo / THIRD_PARTY
+    if not third_party.is_dir():
+        return {}
+    pins: dict[str, tuple[str, str]] = {}
+    for path in sorted(third_party.glob("*.version")):
+        values = {}
+        for raw_line in path.read_text(encoding="utf-8").splitlines():
+            key, _, value = raw_line.split("#", 1)[0].partition("=")
+            if value:
+                values[key.strip()] = value.strip()
+        pins[path.name.removesuffix(".version")] = (values.get("tag", ""), values.get("sha", ""))
+    return pins
 
 
 def find_problems(repo: Path) -> list[str]:
@@ -88,16 +93,13 @@ def find_problems(repo: Path) -> list[str]:
             problems.append(f"{name} {version}: no row in {NOTICES_FILE}")
         elif row.version != version:
             problems.append(f"{name}: {NOTICES_FILE} says {row.version}, {LOCK_FILE} has {version}")
-    pin = _supla_pin(repo)
-    if pin is not None:
-        tag, sha = pin
-        row = rows.get("supla-device")
+    for name, (tag, sha) in _submodule_pins(repo).items():
+        row = rows.get(normalize(name))
+        version_file = f"{THIRD_PARTY}/{name}.version"
         if row is None:
-            problems.append(f"supla-device: no row in {NOTICES_FILE}")
+            problems.append(f"{name}: no row in {NOTICES_FILE}")
         elif tag not in row.version or sha not in row.text:
-            problems.append(
-                f"supla-device: row must name tag {tag} and SHA {sha} from {SUPLA_VERSION_FILE}"
-            )
+            problems.append(f"{name}: row must name tag {tag} and SHA {sha} from {version_file}")
     return problems
 
 

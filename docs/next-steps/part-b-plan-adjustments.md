@@ -6,6 +6,10 @@ Step 21. Poniższe punkty zmieniają szczegóły części B albo wymagają decyz
 autora. Każdy ma propozycję. Część B może wystartować dopiero po zgodzie
 autora; jeśli autor przyjmie któryś punkt, plan trzeba poprawić przed Step 12.
 
+**Decyzja autora (po podsumowaniu A–G Faz 0 i 1):** „Start Part B with all
+proposed adjustments and range size 16”. Wszystkie punkty 1–6 są przyjęte, a
+domyślna wielkość zakresu to 16. Plan U1 zapisuje je jako Step 11a.
+
 ## 1. Zależności pobierane przez `FetchContent` (Step 21, Step 23)
 
 - **Fakt:** `supla-device` przy konfiguracji CMake pobiera z GitHuba

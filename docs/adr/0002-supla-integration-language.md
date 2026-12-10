@@ -1,6 +1,6 @@
 # ADR 0002: Język integracji z SUPLĄ
 
-- **Status:** zaproponowany (do zatwierdzenia przez autora przy zatrzymaniu po Fazie 1)
+- **Status:** zaakceptowany (autor, po podsumowaniu A–G Faz 0 i 1)
 - **Data:** 2026-12-10
 - **Wymagania:** ograniczenie z `requirements.md` (własna aplikacja C++ na
   `supla-device`), FR5.1, NFR11, `tech-stack-decisions.md` („C++ na
@@ -97,8 +97,10 @@ Gotowy program `supla-device-linux`, sterowany plikami albo MQTT.
 - **Zależności z `FetchContent`.** `nlohmann/json`, `cxxopts` i `MQTT-C` są
   pobierane przy konfiguracji CMake i przypięte do tagów, a nie do SHA
   (`FACT`, SDA 2.3). To kłóci się z SD7 (budowa bez sieci do repozytoriów
-  źródłowych, przypięcie do niezmiennych wersji). Rozwiązanie należy do
-  Step 21 i Step 23 i jest opisane w
-  `docs/next-steps/part-b-plan-adjustments.md`.
+  źródłowych, przypięcie do niezmiennych wersji). Rozwiązanie przyjęte przez
+  autora (`docs/next-steps/part-b-plan-adjustments.md`, punkt 1): te trzy
+  biblioteki są submodułami w `third_party/` przypiętymi do SHA tagów, a
+  budowa podaje je CMake przez `FETCHCONTENT_SOURCE_DIR_<NAZWA>` z
+  `FETCHCONTENT_FULLY_DISCONNECTED=ON`.
 - **Jakość.** Kod C++ podlega `clang-format` (Google), `clang-tidy` i progowi
   pokrycia 80% (`gcovr`), zgodnie z `team.md`.

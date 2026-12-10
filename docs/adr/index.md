@@ -6,8 +6,8 @@ dwie), konsekwencje. Twierdzenia mają etykiety `FACT` (ze źródłem),
 
 | Numer | Tytuł | Status | Data |
 |---|---|---|---|
-| [0001](0001-supla-device-model.md) | Model urządzenia SUPLA dla bramki klimatyzatorów | zaproponowany | 2026-12-10 |
-| [0002](0002-supla-integration-language.md) | Język integracji z SUPLĄ | zaproponowany | 2026-12-10 |
+| [0001](0001-supla-device-model.md) | Model urządzenia SUPLA dla bramki klimatyzatorów | zaakceptowany | 2026-12-10 |
+| [0002](0002-supla-integration-language.md) | Język integracji z SUPLĄ | zaakceptowany | 2026-12-10 |
 
 Planowane (Faza 3, numery od 0003): architektura procesów, protokół IPC,
 format profilu urządzenia, synchronizacja stanu, tożsamość kanałów.

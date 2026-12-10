@@ -1,0 +1,5 @@
+# cxxopts pin (SD7, NFR6.2), the version supla-device v26.12 fetches.
+# Given to CMake as FETCHCONTENT_SOURCE_DIR_CXXOPTS; checked by tools/check_submodule.py.
+tag=v3.2.0
+sha=3bf268481da8208d171d8908e6491459de3651d7
+url=https://github.com/jarro2783/cxxopts.git
