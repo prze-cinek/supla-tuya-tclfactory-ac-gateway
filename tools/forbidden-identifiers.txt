@@ -1,0 +1,28 @@
+# Brand names that must not appear in code identifiers (FR3.7, NFR5.4, SD8).
+# Brands may appear in comments, strings and documentation only.
+#
+# One lowercase term per line. Matching (tools/check_forbidden_identifiers.py):
+# - every identifier is split into word parts (snake_case, camelCase, digits);
+# - a term hits when it equals one word part or two adjacent parts joined
+#   (so "TPro" -> "t" + "pro" -> "tpro");
+# - a term of 5 or more letters also hits as a substring of the identifier
+#   with separators removed (so "rotensoRoni" and "my_rotenso2" both hit).
+#
+# Air conditioner brands and platform names from the project description.
+rotenso
+tcl
+tclac
+tpro
+roni
+# Other air conditioner brands listed for research in Phase 2.
+airton
+chigo
+costway
+arlec
+nedis
+qlima
+warmtec
+meaco
+vivax
+kaisai
+sendo

@@ -1,0 +1,34 @@
+# gitleaks configuration (NFR3.2, SD9).
+# Runs on the full git history in `make secrets`, in `make check` and in CI,
+# and on the exported image filesystem in `make image` (SD6).
+
+title = "supla-tuya-gateway gitleaks config"
+
+[extend]
+useDefault = true
+
+# Tuya local keys are 16 characters. Matching any 16-character string would
+# flag hashes and ids everywhere, so this rule fires only when the value is
+# assigned to a key named local_key, localKey or key in a JSON or YAML file.
+[[rules]]
+id = "tuya-local-key"
+description = "Tuya device local key assigned in JSON or YAML"
+path = '''(?i)\.(json|ya?ml)$'''
+regex = '''(?i)["']?(?:local_key|localkey|key)["']?\s*[:=]\s*["']([^\s"']{16})["']'''
+secretGroup = 1
+keywords = ["key"]
+
+[[rules]]
+id = "tuya-local-key-unquoted-yaml"
+description = "Tuya device local key assigned without quotes in YAML"
+path = '''(?i)\.ya?ml$'''
+regex = '''(?im)^\s*(?:local_key|localkey|key)\s*:\s*([^\s"'#{}\[\],]{16})\s*(?:#.*)?$'''
+secretGroup = 1
+keywords = ["key"]
+
+[allowlist]
+description = "Vendored third-party sources and lock files are not ours to scan"
+paths = [
+  '''^third_party/''',
+  '''^uv\.lock$''',
+]

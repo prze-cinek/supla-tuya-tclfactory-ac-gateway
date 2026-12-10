@@ -1,0 +1,435 @@
+"""Tests for the repository check scripts in tools/ (plan Step 5)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tools import (
+    audit_vulnerabilities,
+    check_dockerfile_pins,
+    check_forbidden_identifiers,
+    check_helpers_untracked,
+    check_notices,
+    check_submodule,
+    check_workflow_pins,
+)
+
+TERMS = ["rotenso", "tcl", "tpro", "kaisai"]
+FULL_SHA = "0123456789abcdef0123456789abcdef01234567"
+DIGEST = "sha256:" + "a" * 64
+
+
+# --- brand names in identifiers ---------------------------------------------
+
+
+def write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_python_identifier_with_brand_is_reported(tmp_path: Path) -> None:
+    source = write(tmp_path / "profile.py", "class TclTProProfile:\n    pass\n")
+    findings = check_forbidden_identifiers.scan([source], TERMS)
+    assert [(f.line, f.identifier, f.term) for f in findings] == [(1, "TclTProProfile", "tcl")]
+
+
+def test_python_brand_in_comment_docstring_and_string_is_allowed(tmp_path: Path) -> None:
+    source = write(
+        tmp_path / "ok.py",
+        '"""Talks to Rotenso units."""\n# TCL T-PRO family\nlabel = "Rotenso Roni"\n',
+    )
+    assert check_forbidden_identifiers.scan([source], TERMS) == []
+
+
+def test_python_function_argument_and_import_alias_are_checked(tmp_path: Path) -> None:
+    source = write(
+        tmp_path / "mod.py",
+        "import json as rotenso_json\n\ndef send(kaisai_unit: int) -> int:\n"
+        "    return kaisai_unit\n",
+    )
+    found = {(f.line, f.identifier) for f in check_forbidden_identifiers.scan([source], TERMS)}
+    assert (1, "rotenso_json") in found
+    assert (3, "kaisai_unit") in found
+
+
+def test_cpp_identifier_hits_but_comments_and_strings_do_not(tmp_path: Path) -> None:
+    source = write(
+        tmp_path / "channel.cc",
+        "// Rotenso comment\n"
+        "/* TCL block\n   comment */\n"
+        'const char* kLabel = "TCL unit";\n'
+        'auto raw = R"(rotenso raw)";\n'
+        "int rotensoChannel = 1;\n",
+    )
+    findings = check_forbidden_identifiers.scan([source], TERMS)
+    assert [(f.line, f.identifier) for f in findings] == [(6, "rotensoChannel")]
+
+
+def test_code_file_name_is_checked(tmp_path: Path) -> None:
+    source = write(tmp_path / "tcl_profile.py", "value = 1\n")
+    findings = check_forbidden_identifiers.scan([source], TERMS)
+    assert [f.identifier for f in findings] == ["tcl_profile.py"]
+
+
+def test_short_term_does_not_match_inside_unrelated_word() -> None:
+    assert check_forbidden_identifiers.match_term("article_count", TERMS) is None
+    assert check_forbidden_identifiers.match_term("my_tcl_value", TERMS) == "tcl"
+    assert check_forbidden_identifiers.match_term("myRotensoUnit2", TERMS) == "rotenso"
+
+
+def test_forbidden_identifiers_main_exit_codes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    terms = write(tmp_path / "terms.txt", "# comment\nrotenso\n")
+    clean = write(tmp_path / "clean" / "a.py", "x = 1\n")
+    dirty = write(tmp_path / "dirty" / "b.py", "rotenso = 1\n")
+    assert check_forbidden_identifiers.main(["--terms", str(terms), str(clean.parent)]) == 0
+    assert check_forbidden_identifiers.main(["--terms", str(terms), str(dirty.parent)]) == 1
+    assert "b.py:1: identifier 'rotenso'" in capsys.readouterr().err
+
+
+def test_repository_code_has_no_brand_identifiers() -> None:
+    assert check_forbidden_identifiers.main([]) == 0
+
+
+# --- THIRD_PARTY_NOTICES.md against uv.lock ---------------------------------
+
+LOCK = """version = 1
+[[package]]
+name = "supla-tuya-gateway"
+version = "0.1.0"
+source = { editable = "." }
+
+[[package]]
+name = "PyYAML"
+version = "6.0.4"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "jsonschema"
+version = "4.26.0"
+source = { registry = "https://pypi.org/simple" }
+"""
+
+NOTICES = """# Third-party notices
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| pyyaml | 6.0.4 | MIT | https://pypi.org/project/PyYAML/ |
+| `jsonschema` | 4.26.0 | MIT | https://pypi.org/project/jsonschema/ |
+"""
+
+
+def make_notice_repo(tmp_path: Path, notices: str = NOTICES) -> Path:
+    write(tmp_path / "uv.lock", LOCK)
+    write(tmp_path / "THIRD_PARTY_NOTICES.md", notices)
+    return tmp_path
+
+
+def test_notices_complete(tmp_path: Path) -> None:
+    assert check_notices.find_problems(make_notice_repo(tmp_path)) == []
+
+
+def test_notices_missing_package_row(tmp_path: Path) -> None:
+    jsonschema_row = "| `jsonschema` | 4.26.0 | MIT | https://pypi.org/project/jsonschema/ |\n"
+    notices = NOTICES.replace(jsonschema_row, "")
+    problems = check_notices.find_problems(make_notice_repo(tmp_path, notices))
+    assert problems == ["jsonschema 4.26.0: no row in THIRD_PARTY_NOTICES.md"]
+
+
+def test_notices_version_mismatch(tmp_path: Path) -> None:
+    notices = NOTICES.replace("| pyyaml | 6.0.4 |", "| pyyaml | 6.0.1 |")
+    problems = check_notices.find_problems(make_notice_repo(tmp_path, notices))
+    assert problems == ["pyyaml: THIRD_PARTY_NOTICES.md says 6.0.1, uv.lock has 6.0.4"]
+
+
+def test_notices_supla_device_row_must_match_version_file(tmp_path: Path) -> None:
+    repo = make_notice_repo(tmp_path)
+    write(repo / "third_party" / "supla-device.version", f"tag=v1.0\nsha={FULL_SHA}\nurl=x\n")
+    assert check_notices.find_problems(repo) == ["supla-device: no row in THIRD_PARTY_NOTICES.md"]
+    with (repo / "THIRD_PARTY_NOTICES.md").open("a", encoding="utf-8") as notices:
+        notices.write(f"| supla-device | v1.0 ({FULL_SHA}) | GPL-2.0-or-later | url |\n")
+    assert check_notices.find_problems(repo) == []
+
+
+def test_repository_notices_match_lock() -> None:
+    assert check_notices.main([]) == 0
+
+
+# --- vulnerability policy (SD7) ----------------------------------------------
+
+
+def pip_audit_report(fix_versions: list[str]) -> dict[str, object]:
+    return {
+        "dependencies": [
+            {
+                "name": "PyYAML",
+                "version": "6.0.0",
+                "vulns": [
+                    {
+                        "id": "PYSEC-2099-1",
+                        "aliases": ["GHSA-aaaa-bbbb-cccc"],
+                        "fix_versions": fix_versions,
+                    }
+                ],
+            },
+            {"name": "jsonschema", "version": "4.26.0", "vulns": []},
+        ]
+    }
+
+
+def osv_report(with_fix: bool) -> dict[str, object]:
+    events: list[dict[str, str]] = [{"introduced": "0"}]
+    if with_fix:
+        events.append({"fixed": "6.0.1"})
+    return {
+        "results": [
+            {
+                "packages": [
+                    {
+                        "package": {"name": "pyyaml", "version": "6.0.0", "ecosystem": "PyPI"},
+                        "vulnerabilities": [
+                            {
+                                "id": "GHSA-aaaa-bbbb-cccc",
+                                "aliases": ["PYSEC-2099-1"],
+                                "affected": [
+                                    {
+                                        "package": {"name": "pyyaml"},
+                                        "ranges": [{"type": "ECOSYSTEM", "events": events}],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ]
+            }
+        ]
+    }
+
+
+def test_vulnerability_with_fix_blocks_and_is_merged_across_tools() -> None:
+    vulns = audit_vulnerabilities.merge(
+        [
+            *audit_vulnerabilities.parse_pip_audit(pip_audit_report(["6.0.1"])),
+            *audit_vulnerabilities.parse_osv(osv_report(with_fix=True)),
+        ]
+    )
+    assert len(vulns) == 1
+    assert vulns[0].sources == {"pip-audit", "osv-scanner"}
+    exit_code, lines = audit_vulnerabilities.evaluate(vulns, security_md="")
+    assert exit_code == 1
+    assert lines[0].startswith("BLOCK GHSA-aaaa-bbbb-cccc in pyyaml 6.0.0: fixed in 6.0.1")
+
+
+def test_vulnerability_without_fix_warns_and_asks_for_security_entry() -> None:
+    vulns = audit_vulnerabilities.parse_osv(osv_report(with_fix=False))
+    exit_code, lines = audit_vulnerabilities.evaluate(vulns, security_md="")
+    assert exit_code == 0
+    assert any(line.startswith("WARN  GHSA-aaaa-bbbb-cccc") for line in lines)
+    assert any("has no entry in SECURITY.md" in line for line in lines)
+
+
+def test_documented_vulnerability_without_fix_warns_once() -> None:
+    security_md = (
+        "# Security\n\n## Known vulnerabilities without a fix\n\n"
+        "| ID | Package | Date | Impact | Review |\n|---|---|---|---|---|\n"
+        "| PYSEC-2099-1 | pyyaml 6.0.0 | 2026-12-10 | none | 2027-01-10 |\n"
+    )
+    vulns = audit_vulnerabilities.parse_pip_audit(pip_audit_report([]))
+    exit_code, lines = audit_vulnerabilities.evaluate(vulns, security_md)
+    assert exit_code == 0
+    assert len(lines) == 1
+
+
+def test_audit_main_reads_json_files(tmp_path: Path) -> None:
+    pip_path = write(tmp_path / "pip.json", json.dumps(pip_audit_report([])))
+    osv_path = write(tmp_path / "osv.json", json.dumps({"results": []}))
+    args = ["--pip-audit", str(pip_path), "--osv", str(osv_path)]
+    assert audit_vulnerabilities.main([*args, "--security-md", str(tmp_path / "none.md")]) == 0
+    write(pip_path, json.dumps(pip_audit_report(["6.0.1"])))
+    assert audit_vulnerabilities.main(args) == 1
+    write(osv_path, "[1, 2]")
+    assert audit_vulnerabilities.main(args) == 2
+
+
+# --- workflow and Dockerfile pins --------------------------------------------
+
+
+def test_action_pinned_to_tag_is_reported() -> None:
+    workflow = (
+        "jobs:\n"
+        "  build:\n"
+        "    steps:\n"
+        "      - uses: actions/checkout@v4\n"
+        f"      - uses: actions/setup-python@{FULL_SHA} # v5.3.0\n"
+        f"      - uses: docker://alpine@{DIGEST}\n"
+        "      - uses: ./.github/actions/local\n"
+        "        with:\n          uses: not-a-step\n"
+        "  reuse:\n"
+        "    uses: owner/repo/.github/workflows/x.yml@v1\n"
+    )
+    assert check_workflow_pins.unpinned_uses(workflow) == [
+        (4, "actions/checkout@v4"),
+        (11, "owner/repo/.github/workflows/x.yml@v1"),
+    ]
+
+
+def test_action_pinned_to_short_sha_or_branch_is_reported() -> None:
+    workflow = (
+        "jobs:\n  a:\n    steps:\n"
+        "      - uses: actions/cache@0123456\n      - uses: 'owner/repo@main'\n"
+    )
+    assert [ref for _, ref in check_workflow_pins.unpinned_uses(workflow)] == [
+        "actions/cache@0123456",
+        "owner/repo@main",
+    ]
+
+
+def test_workflow_main(tmp_path: Path) -> None:
+    write(tmp_path / "ci.yml", "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n")
+    assert check_workflow_pins.main([str(tmp_path)]) == 1
+    assert check_workflow_pins.main([str(tmp_path / "missing")]) == 0
+    write(tmp_path / "ci.yml", "jobs: [unclosed\n")
+    assert check_workflow_pins.main([str(tmp_path)]) == 2
+
+
+def test_from_without_digest_is_reported() -> None:
+    dockerfile = (
+        "FROM debian:bookworm-slim AS builder\n"
+        f"FROM python:3.12-slim@{DIGEST} AS runtime\n"
+        "FROM builder AS again\n"
+    )
+    assert check_dockerfile_pins.find_problems(dockerfile) == [
+        (1, "image 'debian:bookworm-slim' is not pinned with @sha256:<digest>")
+    ]
+
+
+def test_from_with_variable_and_platform_flag() -> None:
+    dockerfile = f"ARG BASE=x\nFROM --platform=linux/amd64 debian@{DIGEST}\nFROM ${{BASE}}\n"
+    assert check_dockerfile_pins.find_problems(dockerfile) == [
+        (3, "image '${BASE}' uses a variable; write the digest literally")
+    ]
+
+
+def test_apt_packages_need_versions() -> None:
+    dockerfile = (
+        f"FROM debian@{DIGEST}\n"
+        "RUN apt-get update \\\n"
+        "    && apt-get install -y --no-install-recommends \\\n"
+        "       tini=0.19.0-1 \\\n"
+        "       ca-certificates \\\n"
+        "    && rm -rf /var/lib/apt/lists/*\n"
+    )
+    assert check_dockerfile_pins.find_problems(dockerfile) == [
+        (2, "apt package 'ca-certificates' has no pinned version (name=ver)")
+    ]
+
+
+def test_dockerfile_main(tmp_path: Path) -> None:
+    good = write(tmp_path / "Dockerfile", f"FROM debian@{DIGEST}\n")
+    bad = write(tmp_path / "Dockerfile.bad", "FROM debian:12\n")
+    assert check_dockerfile_pins.main([str(good)]) == 0
+    assert check_dockerfile_pins.main([str(bad)]) == 1
+    assert check_dockerfile_pins.main([str(tmp_path / "none")]) == 0
+
+
+# --- helpers/ and submodule pin ----------------------------------------------
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def git_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.email", "test@example.invalid")
+    git(repo, "config", "user.name", "test")
+    return repo
+
+
+def test_helpers_check_passes_when_ignored(git_repo: Path) -> None:
+    write(git_repo / ".gitignore", "helpers/\n")
+    write(git_repo / "helpers" / "devices.json", "{}\n")
+    git(git_repo, "add", ".")
+    assert check_helpers_untracked.main(["--repo", str(git_repo)]) == 0
+
+
+def test_helpers_check_fails_when_staged(git_repo: Path) -> None:
+    write(git_repo / "helpers" / "devices.json", "{}\n")
+    git(git_repo, "add", ".")
+    assert check_helpers_untracked.tracked_helper_files(git_repo) == ["helpers/devices.json"]
+    assert check_helpers_untracked.main(["--repo", str(git_repo)]) == 1
+
+
+def test_helpers_check_fails_when_in_history(git_repo: Path) -> None:
+    write(git_repo / "helpers" / "devices.json", "{}\n")
+    git(git_repo, "add", ".")
+    git(git_repo, "commit", "-q", "-m", "oops")
+    git(git_repo, "rm", "-q", "--cached", "-r", "helpers")
+    git(git_repo, "commit", "-q", "-m", "remove")
+    assert check_helpers_untracked.tracked_helper_files(git_repo) == []
+    assert check_helpers_untracked.history_helper_files(git_repo) == ["helpers/devices.json"]
+    assert check_helpers_untracked.main(["--repo", str(git_repo)]) == 1
+
+
+def test_version_file_parsing() -> None:
+    pin = check_submodule.parse_version_file(
+        f"# comment\ntag = v26.12\nsha={FULL_SHA}\nurl=https://example.invalid/x.git\n"
+    )
+    assert pin == check_submodule.Pin("v26.12", FULL_SHA, "https://example.invalid/x.git")
+    with pytest.raises(check_submodule.PinError, match="missing url"):
+        check_submodule.parse_version_file(f"tag=v1\nsha={FULL_SHA}\n")
+    with pytest.raises(check_submodule.PinError, match="40 lowercase hex"):
+        check_submodule.parse_version_file("tag=v1\nsha=abc\nurl=x\n")
+
+
+def test_submodule_check_before_submodule_exists(git_repo: Path) -> None:
+    assert check_submodule.check_offline(git_repo) is None
+    assert check_submodule.main(["--repo", str(git_repo)]) == 0
+
+
+def test_submodule_check_fails_when_version_file_has_no_gitlink(git_repo: Path) -> None:
+    write(
+        git_repo / "third_party" / "supla-device.version",
+        f"tag=v1\nsha={FULL_SHA}\nurl=https://example.invalid/x.git\n",
+    )
+    assert check_submodule.main(["--repo", str(git_repo)]) == 1
+
+
+def test_submodule_gitlink_must_match_version_file(git_repo: Path) -> None:
+    other = "f" * 40
+    git(
+        git_repo,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        f"160000,{other},third_party/supla-device",
+    )
+    write(
+        git_repo / "third_party" / "supla-device.version",
+        f"tag=v1\nsha={FULL_SHA}\nurl=https://example.invalid/x.git\n",
+    )
+    with pytest.raises(check_submodule.PinError, match="git index pins"):
+        check_submodule.check_offline(git_repo)
+    write(
+        git_repo / "third_party" / "supla-device.version",
+        f"tag=v1\nsha={other}\nurl=https://example.invalid/x.git\n",
+    )
+    with pytest.raises(check_submodule.PinError, match=r"\.gitmodules url"):
+        check_submodule.check_offline(git_repo)
+    write(
+        git_repo / ".gitmodules",
+        '[submodule "third_party/supla-device"]\n\tpath = third_party/supla-device\n'
+        "\turl = https://example.invalid/x.git\n",
+    )
+    pin = check_submodule.check_offline(git_repo)
+    assert pin is not None
+    assert pin.sha == other

@@ -1,0 +1,94 @@
+# CI runs the same `make check` gate as the author's machine
+# (infrastructure-design/cicd-pipeline.md), plus `make check-online`.
+# Every action is pinned to a full commit SHA; tools/check_workflow_pins.py
+# rejects tag references. Nothing is published from this workflow.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: checks (make check steps 1-7, check-online)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out with full history and submodules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install C++ tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-format clang-tidy gcovr
+
+      - name: 1 repository
+        run: make repo
+      - name: 2 lint and format
+        run: make lint
+      - name: 3 types
+        run: make typecheck
+      - name: 4 dependencies
+        run: make deps
+      - name: 5 secrets (full history)
+        run: make secrets
+      - name: 6 vulnerabilities
+        run: make audit
+      - name: 7 tests with coverage floors
+        run: make cov-python cov-cpp
+      - name: supla-device tag upstream
+        run: make check-online
+
+  image-e2e:
+    name: image-e2e (make check steps 8-9)
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write # GitHub Actions cache for buildx layers
+    steps:
+      - name: Check out with full history and submodules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Expose the Actions cache runtime to buildx
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
+
+      - name: 8 image
+        run: make image IMAGE_CACHE_FROM=type=gha IMAGE_CACHE_TO=type=gha,mode=max
+      - name: 9 end-to-end in the container
+        run: make e2e

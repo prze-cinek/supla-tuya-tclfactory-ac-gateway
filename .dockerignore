@@ -1,0 +1,27 @@
+# SD6: nothing secret or local may enter the build context.
+helpers/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+data/
+.git
+.gitmodules
+
+# Local tooling and outputs
+.venv/
+build/
+dist/
+**/__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage*.xml
+
+# Workflow record and editor/agent trees are not part of the image
+aidlc/
+.kiro/
+.github/
+docs/

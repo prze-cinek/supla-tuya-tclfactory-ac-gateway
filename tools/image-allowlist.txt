@@ -1,0 +1,18 @@
+# Paths allowed in the exported runtime image filesystem (SD6, NFR3.6).
+#
+# One entry per line:
+#   <prefix>         any file under this path is allowed
+#   <prefix> empty   the directory must exist and contain no files
+# Anything else in the image (and any .env file, any file from helpers/, or a
+# non-empty /data/) fails the image check.
+#
+# Initial list from security-design.md SD6. Plan Step 23 extends it with the
+# files a real Debian bookworm-slim image needs (/var/lib/dpkg, the /bin,
+# /sbin and /lib64 links, /.dockerenv) and narrows /etc/ to package files.
+/app/
+/opt/gateway/bin/
+/usr/
+/lib/
+/etc/
+/data/ empty
+/run/gateway/ empty

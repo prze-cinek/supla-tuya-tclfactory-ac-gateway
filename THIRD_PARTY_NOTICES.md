@@ -1,0 +1,78 @@
+# Third-party notices
+
+This file lists every third-party component this repository depends on, with
+its version, license and source. `tools/check_notices.py` (run by
+`make check`) fails when a package from `uv.lock` has no row here or the
+version differs. The license analysis is in `docs/research/licensing.md`;
+license texts are in `LICENSES/`.
+
+License identifiers are SPDX expressions taken from each package's published
+metadata (`License-Expression`, or the license classifier when that field is
+absent). They have not been reviewed by a lawyer; see the disclaimer in
+`docs/research/licensing.md`.
+
+## Runtime Python dependencies (shipped in the image)
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| pyyaml | 6.0.4 | MIT | https://pypi.org/project/PyYAML/ |
+| jsonschema | 4.26.0 | MIT | https://pypi.org/project/jsonschema/ |
+| jsonschema-specifications | 2025.9.1 | MIT | https://pypi.org/project/jsonschema-specifications/ |
+| referencing | 0.37.0 | MIT | https://pypi.org/project/referencing/ |
+| rpds-py | 2026.9.1 | MIT | https://pypi.org/project/rpds-py/ |
+| attrs | 26.1.0 | MIT | https://pypi.org/project/attrs/ |
+| typing-extensions | 4.16.0 | PSF-2.0 | https://pypi.org/project/typing-extensions/ |
+
+## Development and CI Python dependencies (not shipped in the image)
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| ast-serialize | 0.13.1 | MIT | https://pypi.org/project/ast-serialize/ |
+| boolean-py | 5.0 | BSD-2-Clause | https://pypi.org/project/boolean.py/ |
+| cachecontrol | 0.15.0 | Apache-2.0 | https://pypi.org/project/CacheControl/ |
+| certifi | 2026.11.20 | MPL-2.0 | https://pypi.org/project/certifi/ |
+| charset-normalizer | 3.5.3 | MIT | https://pypi.org/project/charset-normalizer/ |
+| colorama | 0.4.6 | BSD-3-Clause | https://pypi.org/project/colorama/ (Windows only, not installed on Linux) |
+| coverage | 7.18.0 | Apache-2.0 | https://pypi.org/project/coverage/ |
+| cyclonedx-python-lib | 11.14.0 | Apache-2.0 | https://pypi.org/project/cyclonedx-python-lib/ |
+| defusedxml | 0.7.1 | PSF-2.0 | https://pypi.org/project/defusedxml/ |
+| filelock | 4.4.2 | MIT | https://pypi.org/project/filelock/ |
+| idna | 3.21 | BSD-3-Clause | https://pypi.org/project/idna/ |
+| iniconfig | 2.3.1 | MIT | https://pypi.org/project/iniconfig/ |
+| librt | 0.17.0 | MIT | https://pypi.org/project/librt/ |
+| license-expression | 30.4.4 | Apache-2.0 | https://pypi.org/project/license-expression/ |
+| markdown-it-py | 4.3.0 | MIT | https://pypi.org/project/markdown-it-py/ |
+| mdurl | 0.1.2 | MIT | https://pypi.org/project/mdurl/ |
+| msgpack | 1.2.4 | Apache-2.0 | https://pypi.org/project/msgpack/ |
+| mypy | 2.4.1 | MIT | https://pypi.org/project/mypy/ |
+| mypy-extensions | 1.2.0 | MIT | https://pypi.org/project/mypy-extensions/ |
+| packageurl-python | 0.17.6 | MIT | https://pypi.org/project/packageurl-python/ |
+| packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | https://pypi.org/project/packaging/ |
+| pathspec | 1.1.1 | MPL-2.0 | https://pypi.org/project/pathspec/ |
+| pip | 26.3.1 | MIT | https://pypi.org/project/pip/ |
+| pip-api | 0.0.35 | Apache-2.0 | https://pypi.org/project/pip-api/ |
+| pip-audit | 2.10.1 | Apache-2.0 | https://pypi.org/project/pip-audit/ |
+| pip-requirements-parser | 32.0.1 | MIT | https://pypi.org/project/pip-requirements-parser/ |
+| platformdirs | 4.14.10 | MIT | https://pypi.org/project/platformdirs/ |
+| pluggy | 1.7.0 | MIT | https://pypi.org/project/pluggy/ |
+| py-serializable | 2.2.0 | Apache-2.0 | https://pypi.org/project/py-serializable/ |
+| pygments | 2.21.0 | BSD-2-Clause | https://pypi.org/project/Pygments/ |
+| pyparsing | 3.3.3 | MIT | https://pypi.org/project/pyparsing/ |
+| pytest | 9.2.0 | MIT | https://pypi.org/project/pytest/ |
+| pytest-asyncio | 1.5.0 | Apache-2.0 | https://pypi.org/project/pytest-asyncio/ |
+| pytest-cov | 7.1.0 | MIT | https://pypi.org/project/pytest-cov/ |
+| requests | 2.34.2 | Apache-2.0 | https://pypi.org/project/requests/ |
+| rich | 15.0.0 | MIT | https://pypi.org/project/rich/ |
+| ruff | 0.17.7 | MIT | https://pypi.org/project/ruff/ |
+| sortedcontainers | 2.4.0 | Apache-2.0 | https://pypi.org/project/sortedcontainers/ |
+| tomli | 2.5.0 | MIT | https://pypi.org/project/tomli/ |
+| tomli-w | 1.2.0 | MIT | https://pypi.org/project/tomli-w/ |
+| types-pyyaml | 6.0.12.20261206 | Apache-2.0 | https://pypi.org/project/types-PyYAML/ |
+| urllib3 | 2.8.0 | MIT | https://pypi.org/project/urllib3/ |
+
+## Tools run as containers (not shipped in the image)
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| gitleaks | v8.30.1 | MIT | https://github.com/gitleaks/gitleaks (image pinned by digest in `Makefile`) |
+| osv-scanner | v2.7.1 | Apache-2.0 | https://github.com/google/osv-scanner (image pinned by digest in `Makefile`) |
