@@ -90,6 +90,7 @@ async def bridge(
         ProfileLibrary().get("test-sim-ac"),
         transport,
         ConnectionState.CONNECTING,
+        subdevice_id=2,
     )
     sync = StateSync([device], 0.5)
     statuses: list[dict[str, Any]] = []
@@ -130,7 +131,10 @@ async def test_hello_gives_welcome_then_snapshot_with_capabilities(setup: Setup)
     assert snapshot["type"] == "snapshot"
     entry = snapshot["devices"][0]
     assert entry["channel_range"] == {"first": 16, "size": 16}
+    assert entry["subdevice_id"] == 2
     assert entry["capabilities"]["power"] == {"access": "writable"}
+    assert entry["capabilities"]["current_temperature"]["access"] == "read_only"
+    assert entry["state"]["current_temperature"] == 25
     for message in (welcome, snapshot):
         assert validate(message_validator(message["type"]), message) == []
     assert setup.server.connected

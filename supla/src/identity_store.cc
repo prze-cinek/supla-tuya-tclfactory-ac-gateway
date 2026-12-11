@@ -75,22 +75,27 @@ bool SyncDirectory(const std::string& directory) {
   return synced;
 }
 
+enum class WriteOutcome { kFailed, kWritten, kWrittenNotSynced };
+
 // Temporary file in the same directory, fsync, rename, fsync of the directory.
-bool WriteAtomic(const std::string& directory, const std::string& path, const std::string& data) {
+// After a successful rename the file is in place even when the directory
+// fsync fails: that is kWrittenNotSynced, not a failed write.
+WriteOutcome WriteAtomic(const std::string& directory, const std::string& path,
+                         const std::string& data) {
   const std::string temporary = path + ".tmp";
   const int descriptor =
       open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, kFileMode);
   if (descriptor < 0) {
-    return false;
+    return WriteOutcome::kFailed;
   }
   const bool written =
       WriteAll(descriptor, data) && fchmod(descriptor, kFileMode) == 0 && fsync(descriptor) == 0;
   close(descriptor);
   if (!written || rename(temporary.c_str(), path.c_str()) != 0) {
     unlink(temporary.c_str());
-    return false;
+    return WriteOutcome::kFailed;
   }
-  return SyncDirectory(directory);
+  return SyncDirectory(directory) ? WriteOutcome::kWritten : WriteOutcome::kWrittenNotSynced;
 }
 
 IdentityResult Failure(IdentityStatus status, std::string message) {
@@ -208,9 +213,15 @@ IdentityResult IdentityStore::Create() const {
   std::ostringstream content;
   content << "guid=" << ToHex(result.identity.guid) << "\n"
           << "authkey=" << ToHex(result.identity.authkey) << "\n";
-  if (!WriteAtomic(directory_, FilePath(), content.str())) {
+  const WriteOutcome outcome = WriteAtomic(directory_, FilePath(), content.str());
+  if (outcome == WriteOutcome::kFailed) {
     return Failure(IdentityStatus::kIoError,
                    FilePath() + ": cannot be written (" + ErrnoText() + ")");
+  }
+  if (outcome == WriteOutcome::kWrittenNotSynced) {
+    Log(Level::kWarning, "identity",
+        directory_ + ": identity written, but the directory could not be synced (" + ErrnoText() +
+            "); the file is used, a power loss now could lose it");
   }
   result.status = IdentityStatus::kCreated;
   result.message = FilePath() + ": new identity created";

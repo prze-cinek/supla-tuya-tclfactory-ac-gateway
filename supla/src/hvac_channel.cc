@@ -3,11 +3,10 @@
 
 #include <supla/channels/channel.h>
 
-#include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
 #include <string>
-#include <vector>
 
 namespace gateway {
 namespace {
@@ -105,29 +104,41 @@ HvacState ChangesBetween(const HvacState& before, const HvacState& after) {
   return changes;
 }
 
-std::uint8_t SubDeviceIdFor(const std::vector<DeviceEntry>& devices, const std::string& device_id) {
-  std::vector<int> firsts;
-  int own = -1;
-  for (const auto& device : devices) {
-    firsts.push_back(device.first_channel);
-    if (device.device_id == device_id) {
-      own = device.first_channel;
-    }
+HvacState KeepWritable(const HvacState& changes,
+                       const std::map<std::string, Capability>& capabilities) {
+  auto writable = [&capabilities](const char* function) {
+    const auto found = capabilities.find(function);
+    return found != capabilities.end() && found->second.access == "writable";
+  };
+  HvacState kept;
+  if (changes.power && writable("power")) {
+    kept.power = changes.power;
   }
-  if (own < 0) {
-    return 0;
+  if (changes.mode && writable("mode")) {
+    kept.mode = changes.mode;
   }
-  std::sort(firsts.begin(), firsts.end());
-  const auto position = std::lower_bound(firsts.begin(), firsts.end(), own) - firsts.begin();
-  return static_cast<std::uint8_t>(position + 1);
+  if (changes.target_temperature && writable("target_temperature")) {
+    kept.target_temperature = changes.target_temperature;
+  }
+  return kept;
 }
 
-GatewayHvac::GatewayHvac(int channel_number, std::uint8_t subdevice_id) {
+int ThermometerChannelFor(int first_channel, int range_size) {
+  return range_size >= 2 ? first_channel + 1 : kNoThermometer;
+}
+
+GatewayHvac::GatewayHvac(int channel_number, std::uint8_t subdevice_id,
+                         int main_thermometer_channel) {
   addPrimaryOutput(&heat_output_);
   addSecondaryOutput(&cool_output_);
   getChannel()->setChannelNumber(channel_number);
   getChannel()->setSubDeviceId(subdevice_id);
   getChannel()->setStateOffline();
+  // Before onInit this only records the default; onInit checks that the
+  // channel is a thermometer and keeps it as the main thermometer.
+  if (main_thermometer_channel != kNoThermometer) {
+    setMainThermometerChannelNo(static_cast<std::int16_t>(main_thermometer_channel));
+  }
   parameterFlags.UsedAlgorithmHidden = 1;
   parameterFlags.UsedAlgorithmReadonly = 1;
   parameterFlags.MinOnTimeSHidden = 1;
@@ -149,6 +160,26 @@ HvacSettings GatewayHvac::Read() {
 }
 
 void GatewayHvac::SetOnline(bool online) {
+  if (online) {
+    getChannel()->setStateOnline();
+  } else {
+    getChannel()->setStateOffline();
+  }
+}
+
+GatewayThermometer::GatewayThermometer(int channel_number, std::uint8_t subdevice_id) {
+  getChannel()->setChannelNumber(channel_number);
+  getChannel()->setSubDeviceId(subdevice_id);
+  getChannel()->setStateOffline();
+  getChannel()->setNewValue(getValue());
+}
+
+void GatewayThermometer::SetTemperature(std::optional<double> celsius) {
+  setValue(celsius.value_or(TEMPERATURE_NOT_AVAILABLE));
+  getChannel()->setNewValue(getValue());  // at once, not only at the next refresh
+}
+
+void GatewayThermometer::SetOnline(bool online) {
   if (online) {
     getChannel()->setStateOnline();
   } else {

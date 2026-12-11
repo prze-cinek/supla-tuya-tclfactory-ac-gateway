@@ -40,13 +40,24 @@ domyślna wielkość zakresu to 16. Plan U1 zapisuje je jako Step 11a.
   domyślnie używa 23 (`supla-device-analysis.md`, 6.6).
 - **Propozycja:** `main.cc` wywołuje `begin(27)` (wartość domyślna sd4linux).
 
-## 4. Kanał termometru (Step 21)
+## 4. Kanał termometru (Step 21, zmienione w Step 26)
 
-- **Stan:** `UNVERIFIED`, czy kanał HVAC bez termometru rejestruje się i daje
-  się sterować (`supla-hvac-model.md`, 3.1).
-- **Propozycja:** szkielet zostaje przy jednym kanale HVAC, jak w planie.
-  Jeśli `make e2e-cloud` pokaże problem, drugi numer zakresu dostaje kanał
-  termometru (temperatura aktualna z symulatora).
+- **Stan:** `FACT` z testu autora w SUPLA Cloud (2026-12-11): kanał HVAC bez
+  termometru się rejestruje, ale aplikacja pokazuje „Główny termometr musi być
+  ustawiony by termostat działał” (`supla-hvac-model.md`, 3.1).
+- **Decyzja autora:** „Reopen Code Generation for u1-foundation-skeleton now”.
+  Drugi numer zakresu każdego urządzenia ma kanał termometru
+  (`Supla::Sensor::VirtualThermometer`) z tym samym `SubDeviceId`, ustawiony
+  jako termometr główny kanału HVAC. Pokazuje `current_temperature` ze stanu
+  mostu; wartość nieznana daje „brak wartości”, nigdy liczbę zastępczą
+  (AC2.3.2). Profil testowy ma funkcję `current_temperature` tylko do odczytu
+  (DP `"3"` symulowanego urządzenia).
+- **Włączanie i wyłączanie:** przyczyną braku zmiany stanu był tryb `auto`,
+  który `supla-device` wybiera przy włączaniu kanału z funkcją
+  `HVAC_THERMOSTAT_HEAT_COOL`. Proces SUPLA wysyła teraz tylko funkcje, które
+  `capabilities` oznacza jako `writable` (`supla-hvac-model.md`, 3).
+- **Do sprawdzenia:** następny `make e2e-cloud` (`UNVERIFIED` w
+  `PROJECT_STATUS.md`).
 
 ## 5. Wielkość zakresu kanałów (decyzja autora)
 

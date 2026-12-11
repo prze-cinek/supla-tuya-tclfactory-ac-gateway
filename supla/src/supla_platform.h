@@ -18,7 +18,10 @@ namespace gateway {
 class SuplaDevicePlatform : public SuplaPlatform {
  public:
   explicit SuplaDevicePlatform(Level level);
-  std::unique_ptr<HvacPort> CreateHvac(int channel_number, std::uint8_t subdevice_id) override;
+  std::unique_ptr<HvacPort> CreateHvac(int channel_number, std::uint8_t subdevice_id,
+                                       int main_thermometer_channel) override;
+  std::unique_ptr<ThermometerPort> CreateThermometer(int channel_number,
+                                                     std::uint8_t subdevice_id) override;
   bool Begin(const Identity& identity, const std::string& server,
              const std::string& email) override;
   void Iterate() override;

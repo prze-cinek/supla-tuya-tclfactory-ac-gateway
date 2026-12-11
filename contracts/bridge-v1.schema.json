@@ -72,6 +72,7 @@
         "device_id",
         "name",
         "channel_range",
+        "subdevice_id",
         "capabilities",
         "state",
         "connection_state",
@@ -81,6 +82,12 @@
         "device_id": {"type": "string", "description": "Fixed id from gateway.yaml, never the Tuya device_id."},
         "name": {"type": "string"},
         "channel_range": {"$ref": "#/$defs/ChannelRange"},
+        "subdevice_id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255,
+          "description": "SUPLA SubDeviceId of the device (ADR 0001): position of its channel range among all ranges in channels.json (active and reserved), ordered by first channel, from 1. Does not change when another device is removed from gateway.yaml or has a configuration error. Extension of C3 v1 added in plan Step 26."
+        },
         "capabilities": {"$ref": "#/$defs/Capabilities"},
         "state": {"$ref": "#/$defs/HvacState"},
         "connection_state": {"$ref": "#/$defs/ConnectionState"},

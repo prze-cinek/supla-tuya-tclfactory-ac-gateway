@@ -30,8 +30,14 @@ SuplaDevicePlatform::SuplaDevicePlatform(Level level) {
 }
 
 std::unique_ptr<HvacPort> SuplaDevicePlatform::CreateHvac(int channel_number,
-                                                          std::uint8_t subdevice_id) {
-  return std::make_unique<GatewayHvac>(channel_number, subdevice_id);
+                                                          std::uint8_t subdevice_id,
+                                                          int main_thermometer_channel) {
+  return std::make_unique<GatewayHvac>(channel_number, subdevice_id, main_thermometer_channel);
+}
+
+std::unique_ptr<ThermometerPort> SuplaDevicePlatform::CreateThermometer(int channel_number,
+                                                                        std::uint8_t subdevice_id) {
+  return std::make_unique<GatewayThermometer>(channel_number, subdevice_id);
 }
 
 bool SuplaDevicePlatform::Begin(const Identity& identity, const std::string& server,

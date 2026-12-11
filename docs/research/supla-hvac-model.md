@@ -48,22 +48,38 @@ więc te kolumny są `UNVERIFIED` i zostaną sprawdzone w `make e2e-cloud`.
 
 ## 3. Szkielet (część B)
 
-Szkielet obsługuje tylko `power` i `target_temperature` (plan Step 21):
+Szkielet obsługuje `power` i `target_temperature`, a od Step 26 pokazuje też
+`current_temperature`:
 
-- jeden kanał HVAC w pierwszym numerze zakresu urządzenia;
+- kanał HVAC w pierwszym numerze zakresu urządzenia;
+- kanał termometru w drugim numerze zakresu, ustawiony jako termometr główny
+  kanału HVAC; pokazuje `current_temperature` ze stanu mostu, a gdy wartość
+  jest nieznana, „brak wartości” (`TEMPERATURE_NOT_AVAILABLE`), nigdy liczbę
+  zastępczą (AC2.3.2);
 - `power` jako `OFF` i `CMD_TURN_ON`;
 - `target_temperature` jako temperatura zadana w setnych °C;
 - tryb `mode` w profilu testowym ma `confidence: hypothesis` i
   `writable: false`, więc komenda trybu daje
-  `rejected_unconfirmed_function` (BR4.2).
+  `rejected_unconfirmed_function` (BR4.2). Proces SUPLA nie wysyła trybu,
+  gdy `capabilities` nie oznacza go jako `writable`.
 
-Szkielet nie tworzy kanału termometru. To zgodne z planem (jeden kanał HVAC),
-ale według 1.10 natywny kanał może wymagać kanału termometru. Jeśli
-`HvacBase` bez termometru nie da się zarejestrować albo pokazać w aplikacji,
-Step 21 zgłosi to jako zmianę planu.
+Pierwsza wersja szkieletu nie tworzyła kanału termometru. Test autora w SUPLA
+Cloud pokazał, że to nie wystarcza (3.1), więc Step 26 dodał kanał termometru.
+
+Włączanie z aplikacji nie zmieniało stanu kanału. Przyczyna wynika z kodu
+(`FACT`, `supla-device` `v26.12`): `HvacBase::initDefaultFunction` wybiera
+funkcję `HVAC_THERMOSTAT_HEAT_COOL`, gdy kanał ma wyjście główne i dodatkowe
+(`control/hvac_base.cpp`, `initDefaultFunction`). Polecenie włączenia
+(`CMD_TURN_ON`) bez zapamiętanego trybu pracy ustawia domyślny tryb ręczny tej
+funkcji, czyli `HEAT_COOL` (`turnOn`, `getDefaultManualMode`). Proces SUPLA
+wysyłał więc zmianę „włącz + tryb auto”. Rdzeń odrzucał całą komendę z
+`rejected_unconfirmed_function`, bo `mode` nie jest zapisywalny, a kanał
+wracał do stanu wyłączonego. Test `GatewayHvacTest.TurnOnFromSuplaPicksAutoAndOnlyPowerIsKept`
+sprawdza to na prawdziwym `HvacBase`.
 
 | # | Twierdzenie | Etykieta | Źródło |
 |---|---|---|---|
-| 3.1 | `HvacBase` bez przypisanego termometru rejestruje się w SUPLA Server i daje się sterować z aplikacji. | UNVERIFIED | do sprawdzenia w `make e2e-cloud` |
+| 3.1 | `HvacBase` bez przypisanego termometru rejestruje się w SUPLA Server, ale aplikacja pokazuje „Główny termometr musi być ustawiony by termostat działał”. W trybach `COOL`, `HEAT` i `HEAT_COOL` kanał bez poprawnej temperatury ma błąd termometru (`checkThermometersStatusForCurrentMode`). | FACT | test autora `make e2e-cloud`, 2026-12-11; `control/hvac_base.cpp` (`iterateAlways`, `checkThermometersStatusForCurrentMode`) w `v26.12` |
+| 3.1a | Po dodaniu kanału termometru aplikacja nie pokazuje już tego komunikatu, a włączanie i wyłączanie zmienia stan kanału. | UNVERIFIED | do sprawdzenia w następnym `make e2e-cloud` |
 | 3.2 | Mapa DPS fizycznego klimatyzatora (power, tryb, temperatura, skala) nie jest znana i nie jest częścią tej fazy. | REQUIRES_PHYSICAL_DEVICE | Faza 2 i Faza 9 |
 | 3.3 | Sposób, w jaki aplikacja SUPLA pokazuje kanał HVAC z funkcją `HVAC_THERMOSTAT_HEAT_COOL` dla klimatyzatora (np. czy pokazuje przyciski trybów `DRY` i `FAN_ONLY`). | UNVERIFIED | wymaga testu z kontem SUPLA |

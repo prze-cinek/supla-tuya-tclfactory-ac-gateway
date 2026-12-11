@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import time
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pytest
 
@@ -55,6 +55,7 @@ def managed(
         profile=ProfileLibrary().get("test-sim-ac"),
         transport=transport,
         initial_state=initial,
+        subdevice_id=first // 16 + 1,
     )
 
 
@@ -83,7 +84,13 @@ async def test_first_read_gives_revision_1_and_snapshot(harness: Harness) -> Non
     entry = harness.sync.snapshot()[0]
     assert entry["device_id"] == "test-sim"
     assert entry["channel_range"] == {"first": 0, "size": 16}
-    assert entry["state"] == {"power": False, "target_temperature": 24, "mode": "cool"}
+    assert entry["subdevice_id"] == 1
+    assert entry["state"] == {
+        "power": False,
+        "target_temperature": 24,
+        "current_temperature": 25,
+        "mode": "cool",
+    }
     assert entry["state_revision"] == 1
     assert entry["connection_state"] == "online"
     assert entry["capabilities"]["mode"]["access"] == "read_only"
@@ -98,7 +105,12 @@ async def test_command_is_written_within_1s_and_confirmed(harness: Harness) -> N
     assert write.monotonic - started < 1.0
     assert write.values == {"1": True, "2": 21}
     assert result.status is CommandStatus.CONFIRMED
-    assert result.state == {"power": True, "target_temperature": 21, "mode": "cool"}
+    assert result.state == {
+        "power": True,
+        "target_temperature": 21,
+        "current_temperature": 25,
+        "mode": "cool",
+    }
     last = harness.updates[-1]
     assert last.state_revision == 2
     assert last.state["target_temperature"] == 21
@@ -119,6 +131,43 @@ async def test_mode_without_evidence_is_rejected_and_not_written(harness: Harnes
     result = await harness.sync.submit_command("c3", "test-sim", {"mode": "heat"})
     assert result.status is CommandStatus.REJECTED_UNCONFIRMED_FUNCTION
     assert harness.transport.recorded_writes() == []
+
+
+async def test_current_temperature_is_read_only_and_follows_the_device(harness: Harness) -> None:
+    result = await harness.sync.submit_command("c3t", "test-sim", {"current_temperature": 20})
+    assert result.status is CommandStatus.REJECTED_UNCONFIRMED_FUNCTION
+    assert harness.transport.recorded_writes() == []
+    harness.transport.inject_external_change({"3": 19})
+    await harness.wait_for(lambda: harness.updates[-1].state.get("current_temperature") == 19)
+    assert harness.sync.snapshot()[0]["state"]["current_temperature"] == 19
+
+
+async def test_current_temperature_change_does_not_supersede_a_command() -> None:
+    async with start(delay=0.3) as harness:
+        pending = asyncio.ensure_future(
+            harness.sync.submit_command("c3s", "test-sim", {"target_temperature": 20})
+        )
+        await harness.wait_for(lambda: bool(harness.transport.recorded_writes()))
+        harness.transport.inject_external_change({"3": 27})
+        assert (await pending).status is CommandStatus.CONFIRMED
+
+
+async def test_snapshot_carries_the_given_subdevice_ids() -> None:
+    # Devices that are disabled or have a configuration error keep their number.
+    disabled = managed("off", None, first=16, initial=ConnectionState.DISABLED)
+    broken = managed("broken", None, first=32, initial=ConnectionState.CONFIG_ERROR)
+    async with start(disabled, broken) as harness:
+        numbers = {item["device_id"]: item["subdevice_id"] for item in harness.sync.snapshot()}
+        assert numbers == {"test-sim": 1, "off": 2, "broken": 3}
+
+
+async def test_device_without_subdevice_id_is_left_out_of_the_snapshot(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    missing = replace(managed("odd", None, first=16), subdevice_id=None)
+    async with start(missing) as harness:
+        assert [item["device_id"] for item in harness.sync.snapshot()] == ["test-sim"]
+    assert "no subdevice id device=odd" in caplog.text
 
 
 @pytest.mark.parametrize(

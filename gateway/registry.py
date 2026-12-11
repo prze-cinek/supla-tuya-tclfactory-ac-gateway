@@ -162,6 +162,17 @@ def _overlapping(allocations: Sequence[ChannelAllocation]) -> bool:
     return any(left.end > right.first_channel for left, right in itertools.pairwise(ordered))
 
 
+def subdevice_ids(allocations: Mapping[str, ChannelAllocation]) -> dict[str, int]:
+    """SUPLA SubDeviceId per device id: position of its range by first channel, from 1 (ADR 0001).
+
+    Every allocation counts, active and reserved, so a device that is
+    disabled, has a configuration error or was removed from ``gateway.yaml``
+    keeps its number and never shifts the numbers of the other devices.
+    """
+    ordered = sorted(allocations.values(), key=lambda item: item.first_channel)
+    return {allocation.device_id: index for index, allocation in enumerate(ordered, start=1)}
+
+
 @dataclass(frozen=True)
 class RegisteredDevice:
     """A valid device entry with its allocation, or the issue that blocks it."""
@@ -169,6 +180,7 @@ class RegisteredDevice:
     config: DeviceConfig
     allocation: ChannelAllocation | None
     issue: ValidationIssue | None = None
+    subdevice_id: int | None = None
 
 
 def _utc_now() -> str:
@@ -227,11 +239,13 @@ class DeviceRegistry:
         if allocations != existing:
             self.store.save(allocations)
             LOG.info("channel ranges saved file=%s devices=%d", self.store.path, len(allocations))
+        numbers = subdevice_ids(allocations)
         return [
             RegisteredDevice(
                 config=device,
                 allocation=allocations.get(device.device_id),
                 issue=issues.get(device.device_id),
+                subdevice_id=numbers.get(device.device_id),
             )
             for device in config.devices
         ]

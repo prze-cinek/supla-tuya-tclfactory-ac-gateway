@@ -47,6 +47,50 @@ TEST(BridgeParse, SnapshotWithRangesStateAndCapabilities) {
   EXPECT_EQ(bedroom.state.target_temperature, 22.0);
   EXPECT_EQ(bedroom.capabilities.at("power").access, "writable");
   EXPECT_EQ(bedroom.capabilities.at("target_temperature").maximum, 31.0);
+  EXPECT_EQ(bedroom.subdevice_id, 3);
+  EXPECT_EQ(bedroom.state.current_temperature, 23.5);
+  EXPECT_EQ(message->devices[1].subdevice_id, 1);
+  EXPECT_FALSE(message->devices[1].state.current_temperature.has_value());
+}
+
+// The subdevice id comes from the core; a snapshot without a valid one is not used.
+TEST(BridgeParse, SnapshotWithoutValidSubdeviceIdIsRejected) {
+  const std::string head = R"({"v":1,"type":"snapshot","devices":[{"device_id":"a","name":"A",)"
+                           R"("channel_range":{"first":0,"size":16},)";
+  const std::string tail =
+      R"("capabilities":{},"state":{},"connection_state":"online","state_revision":1}]})";
+  auto snapshot_with = [&head, &tail](const std::string& field) {
+    std::string line = head;
+    line += field;
+    line += tail;
+    return line;
+  };
+  for (const std::string& field :
+       {std::string(), std::string(R"("subdevice_id":0,)"), std::string(R"("subdevice_id":256,)"),
+        std::string(R"("subdevice_id":"2",)")}) {
+    std::string error;
+    EXPECT_FALSE(ParseMessage(snapshot_with(field), &error).has_value()) << field;
+    EXPECT_FALSE(error.empty()) << field;
+  }
+  std::string error;
+  const auto message = ParseMessage(snapshot_with(R"("subdevice_id":255,)"), &error);
+  ASSERT_TRUE(message.has_value()) << error;
+  EXPECT_EQ(message->devices[0].subdevice_id, 255);
+}
+
+TEST(BridgeParse, CurrentTemperatureNullIsUnknownAndNeverSentInACommand) {
+  std::string error;
+  const auto message = ParseMessage(
+      R"({"v":1,"type":"state_update","device_id":"bedroom","state":{"current_temperature":null},)"
+      R"("connection_state":"online","state_revision":5})",
+      &error);
+  ASSERT_TRUE(message.has_value()) << error;
+  EXPECT_FALSE(message->state.current_temperature.has_value());
+  HvacState changes;
+  changes.power = true;
+  changes.current_temperature = 20.0;
+  EXPECT_EQ(CommandMessage("c1", "bedroom", changes).find("current_temperature"),
+            std::string::npos);
 }
 
 TEST(BridgeParse, CommandResultWithAndWithoutState) {

@@ -306,6 +306,9 @@ async def test_gateway_runs_with_stand_in_and_stops_cleanly(
     assert document["devices"]["living-room"] in {"online", "connecting"}
     assert document["devices"]["office"] == "disabled"
     assert document["devices"]["broken"] == "config_error"
+    assert gateway.state is not None
+    numbers = {entry["device_id"]: entry["subdevice_id"] for entry in gateway.state.snapshot()}
+    assert numbers == {"living-room": 1, "bedroom": 2, "office": 3, "broken": 4}
     await wait_until(lambda: gateway.health.supla_status.get("registration") == "error")
     await wait_until(lambda: paths.health_file.exists())
     write_health(paths.health_file, gateway.health_document())  # the loop writes every 5 s

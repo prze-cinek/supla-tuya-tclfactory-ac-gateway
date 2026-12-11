@@ -2,6 +2,7 @@
 
 - **Status:** zaakceptowany (autor, po podsumowaniu A–G Faz 0 i 1: „Start Part B with all proposed adjustments and range size 16”)
 - **Data:** 2026-12-10
+- **Zmiana:** 2026-12-11 (Step 26, decyzja autora po punkcie kontrolnym szkieletu): termometr główny w drugim numerze zakresu, `SubDeviceId` liczony w rdzeniu ze wszystkich przydziałów (punkty 2 i 3)
 - **Wymagania:** FR5.2, FR5.4, FR5.5, BR1.2, BR1.3, BR6.1, NFR3.4
 - **Źródła:** `docs/research/supla-device-analysis.md` (dalej „SDA”),
   `docs/research/supla-hvac-model.md` („HVM”),
@@ -43,13 +44,22 @@ Fakty, na których opiera się decyzja:
    25.
 2. **Stałe numery kanałów z zakresu.** Każde urządzenie dostaje trwały zakres
    kanałów z `channels.json` (BR1.2, BR1.3). Kanał HVAC to pierwszy numer
-   zakresu, kolejne numery są dla kanałów dodatkowych w stałej kolejności.
-   Numer kanału jest zawsze ustawiany ręcznie (`setChannelNumber`).
-3. **`SubDeviceId` bez nowego pola danych.** `SubDeviceId` wynika z istniejącego
-   przydziału: pozycja zakresu urządzenia w kolejności rosnących `first`
-   plus 1. Zakresy nie są usuwane (wyłączone urządzenie rezerwuje zakres,
-   BR1.4), więc ta pozycja się nie zmienia. Przy 128 kanałach mieści się w
-   `uint8_t`. Nie dodajemy nowego pola do `ChannelAllocation`.
+   zakresu, a drugi numer to kanał termometru (`Supla::Sensor::VirtualThermometer`)
+   ustawiony jako termometr główny kanału HVAC (`setMainThermometerChannelNo`).
+   Kolejne numery są dla kanałów dodatkowych w stałej kolejności. Oba kanały
+   mają ten sam `SubDeviceId`. Numer kanału jest zawsze ustawiany ręcznie
+   (`setChannelNumber`). Przy zakresie o wielkości 1 kanał termometru nie
+   powstaje, a proces SUPLA zapisuje ostrzeżenie w logu (Step 26).
+3. **`SubDeviceId` liczony w rdzeniu ze wszystkich przydziałów.** `SubDeviceId`
+   to pozycja zakresu urządzenia wśród wszystkich zakresów w `channels.json`
+   (aktywnych i zarezerwowanych), w kolejności rosnących `first`, liczona od 1.
+   Liczy go rdzeń w Pythonie (`gateway/registry.py`, `subdevice_ids`) i wysyła
+   w polu `subdevice_id` wpisu urządzenia w `snapshot` mostu (rozszerzenie C3 v1,
+   `contracts/bridge-v1.schema.json`). Zakresy nie są usuwane (wyłączone albo
+   usunięte z YAML urządzenie rezerwuje zakres, BR1.4), więc numer się nie
+   zmienia, także gdy inne urządzenie zniknie z `gateway.yaml` albo ma błąd
+   konfiguracji. Przy 128 kanałach mieści się w `uint8_t`. Nie dodajemy nowego
+   pola do `ChannelAllocation` ani do `channels.json`.
 4. **Domyślna wielkość zakresu to 16.** Decyzja autora po Fazie 1, przed
    pierwszą rejestracją. 16 kanałów mieści kanał HVAC, termometr, prędkość
    wentylatora i swing (4 kanały dla MVP i funkcji S), wszystkie 7 funkcji
@@ -122,10 +132,14 @@ Każdy klimatyzator to osobny proces SUPLA z własnym GUID i AUTHKEY.
   nie mieściła wszystkich funkcji C i została odrzucona przez autora.
   Zmiana `range_size` działa tylko dla nowych przydziałów (BR1.2), więc dla
   już przydzielonych klimatyzatorów jest wiążąca.
-- Szkielet (część B) wylicza `SubDeviceId` w procesie SUPLA z kolejności
-  zakresów w wiadomości `snapshot` mostu (pozycja w kolejności rosnących
-  `first` plus 1), wysyła `TDS_SubdeviceDetails` po rejestracji i wywołuje
-  `begin(27)`.
+- Szkielet (część B) dostaje `SubDeviceId` w polu `subdevice_id` wiadomości
+  `snapshot` mostu, wysyła `TDS_SubdeviceDetails` po rejestracji i wywołuje
+  `begin(27)`. Pierwsza wersja liczyła numer w procesie SUPLA tylko z urządzeń
+  obecnych w `snapshot`; usunięcie urządzenia z YAML przesuwało wtedy numery
+  pozostałych (uwaga Major z recenzji kodu, poprawione w Step 26).
+- Termometr główny w drugim numerze zakresu jest wymagany: test autora w SUPLA
+  Cloud (2026-12-11) pokazał przy kanale HVAC bez termometru komunikat
+  „Główny termometr musi być ustawiony by termostat działał”.
 - Liczba funkcji dostępnych w konkretnym klimatyzatorze nie jest znana
   (`REQUIRES_PHYSICAL_DEVICE`).
 
@@ -134,6 +148,7 @@ Każdy klimatyzator to osobny proces SUPLA z własnym GUID i AUTHKEY.
 | # | Twierdzenie | Etykieta |
 |---|---|---|
 | R1 | SUPLA Cloud i aplikacje pokazują podurządzenia z kanałem HVAC poprawnie. | UNVERIFIED (SDA 6.7, Z2S 4.1); sprawdzenie w `make e2e-cloud` |
-| R2 | Kanał HVAC bez przypisanego termometru rejestruje się i działa. | UNVERIFIED (HVM 3.1) |
+| R2 | Kanał HVAC bez przypisanego termometru nie działa poprawnie: aplikacja pokazuje „Główny termometr musi być ustawiony by termostat działał”. Dlatego drugi numer zakresu ma kanał termometru. | FACT: test autora `make e2e-cloud`, 2026-12-11 (HVM 3.1) |
+| R5 | Po zmianie układu kanałów (nowy kanał termometru) urządzenie zarejestrowane wcześniej w SUPLA Cloud przyjmuje nowy kanał bez konfliktu i bierze termometr główny z konfiguracji urządzenia. | UNVERIFIED; sprawdzenie w następnym `make e2e-cloud` |
 | R3 | Jeśli R1 się nie potwierdzi, wracamy do alternatywy A przed pierwszą docelową rejestracją; zmiana dotyczy tylko kodu procesu SUPLA. | HYPOTHESIS |
 | R4 | Kolejność wysyłania szczegółów podurządzeń (po jednym na iterację, jak w bibliotece i Z2S) wystarcza dla kilku klimatyzatorów. | HYPOTHESIS (SDA 6.3, Z2S 2.2) |

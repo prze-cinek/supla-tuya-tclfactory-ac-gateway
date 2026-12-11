@@ -114,6 +114,7 @@ class ManagedDevice:
     profile: DeviceProfile | None
     transport: TuyaTransport | None
     initial_state: ConnectionState
+    subdevice_id: int | None = None
 
 
 def _now() -> str:
@@ -302,10 +303,18 @@ class StateSync:
         }
 
     def snapshot(self) -> list[dict[str, Any]]:
-        """C3 ``DeviceEntry`` for every device with a channel range, ordered by range."""
+        """C3 ``DeviceEntry`` for every device with a channel range, ordered by range.
+
+        ``subdevice_id`` comes from all ranges in ``channels.json``
+        (``registry.subdevice_ids``), so it does not depend on which devices
+        are in the snapshot.
+        """
         entries = []
         for device_id, device in self._devices.items():
             if device.allocation is None:
+                continue
+            if device.subdevice_id is None:
+                LOG.error("device has a channel range but no subdevice id device=%s", device_id)
                 continue
             state = self._states[device_id]
             entries.append(
@@ -316,6 +325,7 @@ class StateSync:
                         "first": device.allocation.first_channel,
                         "size": device.allocation.range_size,
                     },
+                    "subdevice_id": device.subdevice_id,
                     "capabilities": device.profile.capabilities() if device.profile else {},
                     "state": dict(state.confirmed_state),
                     "connection_state": state.connection_state.value,

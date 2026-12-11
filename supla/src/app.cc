@@ -136,7 +136,7 @@ void GatewayApp::OnConnection(bool connected) {
     return;
   }
   for (auto& [id, device] : devices_) {
-    device.port->SetOnline(false);
+    SetDeviceOnline(&device, false);
     if (device.pending_command) {
       device.pending_command.reset();
       ApplyConfirmed(&device);
@@ -184,14 +184,21 @@ void GatewayApp::CreateChannels(const std::vector<DeviceEntry>& devices) {
     Device device;
     device.entry = entry;
     device.confirmed = entry.state;
-    device.subdevice_id = SubDeviceIdFor(devices, entry.device_id);
-    device.port = platform_->CreateHvac(entry.first_channel, device.subdevice_id);
+    const int thermometer = ThermometerChannelFor(entry.first_channel, entry.range_size);
+    if (thermometer == kNoThermometer) {
+      Log(Level::kWarning, kModule,
+          "device " + entry.device_id + " has a range of one channel; no main thermometer");
+    } else {
+      device.thermometer = platform_->CreateThermometer(thermometer, entry.subdevice_id);
+    }
+    device.port = platform_->CreateHvac(entry.first_channel, entry.subdevice_id, thermometer);
     ApplyConfirmed(&device);
-    device.port->SetOnline(entry.connection_state == "online");
+    ShowTemperature(&device);
+    SetDeviceOnline(&device, entry.connection_state == "online");
     Log(Level::kInfo, kModule,
-        "hvac channel created device=" + entry.device_id +
-            " channel=" + std::to_string(entry.first_channel) +
-            " subdevice=" + std::to_string(device.subdevice_id));
+        "hvac channel created device=" + entry.device_id + " channel=" +
+            std::to_string(entry.first_channel) + " thermometer=" + std::to_string(thermometer) +
+            " subdevice=" + std::to_string(entry.subdevice_id));
     devices_.emplace(entry.device_id, std::move(device));
   }
   channels_created_ = true;
@@ -236,7 +243,8 @@ void GatewayApp::UpdateDevice(const std::string& device_id, const HvacState& sta
   auto& device = found->second;
   device.confirmed = state;
   device.entry.connection_state = connection_state;
-  device.port->SetOnline(connection_state == "online");
+  SetDeviceOnline(&device, connection_state == "online");
+  ShowTemperature(&device);  // also while a command waits: the room temperature is not commanded
   if (!device.pending_command) {
     ApplyConfirmed(&device);
   }
@@ -250,6 +258,7 @@ void GatewayApp::FinishCommand(const BridgeMessage& message) {
     device.pending_command.reset();
     if (message.has_state) {
       device.confirmed = message.state;
+      ShowTemperature(&device);
     }
     ApplyConfirmed(&device);
     const Level level = message.status == "confirmed" ? Level::kInfo : Level::kWarning;
@@ -265,6 +274,19 @@ void GatewayApp::ApplyConfirmed(Device* device) {
   device->synced = device->port->Read();
 }
 
+void GatewayApp::ShowTemperature(Device* device) {
+  if (device->thermometer) {
+    device->thermometer->SetTemperature(device->confirmed.current_temperature);
+  }
+}
+
+void GatewayApp::SetDeviceOnline(Device* device, bool online) {
+  device->port->SetOnline(online);
+  if (device->thermometer) {
+    device->thermometer->SetOnline(online);
+  }
+}
+
 void GatewayApp::PollUserChanges(std::uint64_t now_ms) {
   for (auto& [id, device] : devices_) {
     if (device.pending_command) {
@@ -274,10 +296,16 @@ void GatewayApp::PollUserChanges(std::uint64_t now_ms) {
     if (current == device.synced) {
       continue;
     }
-    const HvacState changes = ChangesBetween(ViewFromSettings(device.synced, device.confirmed),
-                                             ViewFromSettings(current, device.confirmed));
+    const HvacState requested = ChangesBetween(ViewFromSettings(device.synced, device.confirmed),
+                                               ViewFromSettings(current, device.confirmed));
+    const HvacState changes = KeepWritable(requested, device.entry.capabilities);
     device.synced = current;
     if (IsEmpty(changes)) {
+      if (!IsEmpty(requested)) {
+        Log(Level::kWarning, kModule,
+            "change of a function that is not writable undone device=" + id);
+        ApplyConfirmed(&device);
+      }
       continue;
     }
     if (!bridge_.Connected()) {
@@ -318,7 +346,7 @@ void GatewayApp::ExpireCommands(std::uint64_t now_ms) {
 void GatewayApp::SendNextSubdeviceDetails() {
   for (auto& [id, device] : devices_) {
     if (!device.details_sent) {
-      platform_->SendSubdeviceDetails(device.subdevice_id, device.entry.name, id);
+      platform_->SendSubdeviceDetails(device.entry.subdevice_id, device.entry.name, id);
       device.details_sent = true;
       return;
     }

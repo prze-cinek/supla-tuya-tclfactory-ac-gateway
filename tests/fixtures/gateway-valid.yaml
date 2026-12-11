@@ -7,7 +7,7 @@ gateway:
     range_size: 16
   shutdown_grace_s: 5
   timeouts:
-    command_confirm_s: 0.5
+    command_confirm_s: 1
 devices:
   - id: living-room
     name: Living room

@@ -40,9 +40,14 @@ HvacState StateFromJson(const json& object) {
       target != object.end() && target->is_number()) {
     state.target_temperature = target->get<double>();
   }
+  if (const auto current = object.find("current_temperature");
+      current != object.end() && current->is_number()) {
+    state.current_temperature = current->get<double>();
+  }
   return state;
 }
 
+// Commands carry only writable functions; current_temperature is never sent.
 json StateToJson(const HvacState& state) {
   json object = json::object();
   if (state.power) {
@@ -57,12 +62,18 @@ json StateToJson(const HvacState& state) {
   return object;
 }
 
+constexpr int kMaxSubdeviceId = 255;
+
 DeviceEntry DeviceFromJson(const json& object) {
   DeviceEntry entry;
   entry.device_id = object.at("device_id").get<std::string>();
   entry.name = object.at("name").get<std::string>();
   entry.first_channel = object.at("channel_range").at("first").get<int>();
   entry.range_size = object.at("channel_range").at("size").get<int>();
+  const int subdevice_id = object.at("subdevice_id").get<int>();
+  if (subdevice_id >= 1 && subdevice_id <= kMaxSubdeviceId) {
+    entry.subdevice_id = static_cast<std::uint8_t>(subdevice_id);
+  }
   entry.state = StateFromJson(object.at("state"));
   entry.connection_state = object.at("connection_state").get<std::string>();
   entry.state_revision = object.at("state_revision").get<std::int64_t>();
@@ -86,13 +97,14 @@ std::string Line(const json& message) { return message.dump() + "\n"; }
 
 bool operator==(const HvacState& left, const HvacState& right) {
   return left.power == right.power && left.mode == right.mode &&
-         left.target_temperature == right.target_temperature;
+         left.target_temperature == right.target_temperature &&
+         left.current_temperature == right.current_temperature;
 }
 
 bool operator!=(const HvacState& left, const HvacState& right) { return !(left == right); }
 
 bool IsEmpty(const HvacState& state) {
-  return !state.power && !state.mode && !state.target_temperature;
+  return !state.power && !state.mode && !state.target_temperature && !state.current_temperature;
 }
 
 std::optional<BridgeMessage> ParseMessage(const std::string& line, std::string* error) {
@@ -117,6 +129,10 @@ std::optional<BridgeMessage> ParseMessage(const std::string& line, std::string* 
       result.type = MessageType::kSnapshot;
       for (const auto& device : message.at("devices")) {
         result.devices.push_back(DeviceFromJson(device));
+        if (result.devices.back().subdevice_id == 0) {
+          *error = "snapshot device without a valid subdevice_id (1-255)";
+          return std::nullopt;
+        }
       }
     } else if (type == "state_update") {
       result.type = MessageType::kStateUpdate;

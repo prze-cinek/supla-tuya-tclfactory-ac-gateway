@@ -5,6 +5,9 @@
 # conditioner; real profiles must not copy these values.
 # mode is described with confidence hypothesis and writable false, so a mode
 # command is rejected (BR3.6).
+# current_temperature is the room temperature the simulated device reports
+# (DP "3", read only in SIMULATED_SCHEMA); the SUPLA process shows it in the
+# main thermometer channel of the HVAC channel (plan Step 26).
 schema_version: 1
 profile:
   id: test-sim-ac
@@ -26,6 +29,15 @@ datapoints:
     minimum: 16
     maximum: 31
     step: 1
+    confidence: device_schema
+    physical_confirmation: none
+  current_temperature:
+    dp: "3"
+    type: integer
+    writable: false
+    scale: 0
+    minimum: -20
+    maximum: 60
     confidence: device_schema
     physical_confirmation: none
   mode:

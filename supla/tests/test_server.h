@@ -119,14 +119,20 @@ inline std::string Welcome(double confirm_s = 0.5) {
          "\n";
 }
 
+// bedroom has subdevice 3 although it has the second range: the core counts a
+// removed device's range too (ADR 0001), and the SUPLA process must use the
+// number it is given.
 inline std::string Snapshot() {
   return R"({"v":1,"type":"snapshot","devices":[)"
          R"({"device_id":"bedroom","name":"Bedroom","channel_range":{"first":16,"size":16},)"
+         R"("subdevice_id":3,)"
          R"("capabilities":{"power":{"access":"writable"},)"
-         R"("target_temperature":{"access":"writable","minimum":16,"maximum":31}},)"
-         R"("state":{"power":true,"target_temperature":22,"mode":"cool"},)"
+         R"("target_temperature":{"access":"writable","minimum":16,"maximum":31},)"
+         R"("current_temperature":{"access":"read_only"},"mode":{"access":"read_only"}},)"
+         R"("state":{"power":true,"target_temperature":22,"current_temperature":23.5,"mode":"cool"},)"
          R"("connection_state":"online","state_revision":3},)"
          R"({"device_id":"living-room","name":"Living room","channel_range":{"first":0,"size":16},)"
+         R"("subdevice_id":1,)"
          R"("capabilities":{},"state":{"power":false,"target_temperature":24,"mode":"cool"},)"
          R"("connection_state":"offline","state_revision":1}]})"
          "\n";

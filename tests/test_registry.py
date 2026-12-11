@@ -7,16 +7,18 @@ import logging
 import os
 import stat
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from gateway.config import DeviceConfig, GatewayConfig, SecretSource, TransportKind
+from gateway.config import DeviceConfig, GatewayConfig, SecretSource, TransportKind, parse_config
 from gateway.registry import (
     AllocationStatus,
     ChannelStore,
     ChannelStoreError,
     DeviceRegistry,
     assign_ranges,
+    subdevice_ids,
 )
 
 
@@ -95,6 +97,61 @@ def test_disabled_device_keeps_its_range_reserved(tmp_path: Path) -> None:
     assert ChannelStore(tmp_path).load()["b"].status is AllocationStatus.RESERVED
     ranges(tmp_path, device("a"), device("b"))
     assert ChannelStore(tmp_path).load()["b"].status is AllocationStatus.ACTIVE
+
+
+def subdevices(data_dir: Path, *devices: DeviceConfig) -> dict[str, int | None]:
+    registered = DeviceRegistry(ChannelStore(data_dir)).register(gateway(*devices))
+    return {item.config.device_id: item.subdevice_id for item in registered}
+
+
+def test_subdevice_ids_follow_the_range_order_from_one(tmp_path: Path) -> None:
+    assert subdevices(tmp_path, device("a"), device("b"), device("c")) == {"a": 1, "b": 2, "c": 3}
+    # The YAML order does not matter, only the order of the ranges.
+    assert subdevices(tmp_path, device("c"), device("a"), device("b")) == {"c": 3, "a": 1, "b": 2}
+
+
+def test_removed_device_does_not_shift_the_subdevice_ids_of_the_others(tmp_path: Path) -> None:
+    subdevices(tmp_path, device("a"), device("b"), device("c"))
+    assert subdevices(tmp_path, device("a"), device("c")) == {"a": 1, "c": 3}
+    # A new device gets the next number; the removed one keeps its range and number.
+    assert subdevices(tmp_path, device("a"), device("c"), device("d")) == {"a": 1, "c": 3, "d": 4}
+    assert subdevice_ids(ChannelStore(tmp_path).load())["b"] == 2
+
+
+def test_device_with_a_schema_error_does_not_shift_the_others(tmp_path: Path) -> None:
+    devices: list[dict[str, Any]] = [
+        {
+            "id": name,
+            "name": name.title(),
+            "profile": "test-sim-ac",
+            "connection": {
+                "address": "192.0.2.10",
+                "device_id_env": "TEST_ID",
+                "local_key_env": "TEST_KEY",
+            },
+        }
+        for name in ("a", "b", "c")
+    ]
+    document: dict[str, Any] = {
+        "gateway": {"id": "test-gateway", "name": "Test", "supla_server": "svr.example.invalid"},
+        "devices": devices,
+    }
+    registry = DeviceRegistry(ChannelStore(tmp_path))
+    registry.register(parse_config(document, {"GATEWAY_TRANSPORT": "fake"}))
+    devices[1]["unknown_key"] = True  # the entry of "b" no longer passes the schema
+    config = parse_config(document, {"GATEWAY_TRANSPORT": "fake"})
+    assert [item.label for item in config.rejected_devices] == ["b"]
+    numbers = {item.config.device_id: item.subdevice_id for item in registry.register(config)}
+    assert numbers == {"a": 1, "c": 3}
+
+
+def test_disabled_device_keeps_its_subdevice_id(tmp_path: Path) -> None:
+    subdevices(tmp_path, device("a"), device("b"), device("c"))
+    assert subdevices(tmp_path, device("a", enabled=False), device("b"), device("c")) == {
+        "a": 1,
+        "b": 2,
+        "c": 3,
+    }
 
 
 def test_unchanged_allocations_are_not_rewritten(tmp_path: Path) -> None:

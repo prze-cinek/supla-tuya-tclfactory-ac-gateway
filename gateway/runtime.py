@@ -404,10 +404,12 @@ class Gateway:
         factory: TransportFactory,
         config: GatewayConfig,
     ) -> ManagedDevice:
-        device, allocation = item.config, item.allocation
+        device, allocation, subdevice = item.config, item.allocation, item.subdevice_id
         if not device.enabled:
             LOG.info("device disabled device=%s", device.device_id)
-            return ManagedDevice(device, allocation, None, None, ConnectionState.DISABLED)
+            return ManagedDevice(
+                device, allocation, None, None, ConnectionState.DISABLED, subdevice
+            )
         issue = item.issue
         profile = None
         try:
@@ -428,12 +430,14 @@ class Gateway:
                 issue = error.issue
             else:
                 return ManagedDevice(
-                    device, allocation, profile, transport, ConnectionState.CONNECTING
+                    device, allocation, profile, transport, ConnectionState.CONNECTING, subdevice
                 )
         LOG.error(
             "device not started device=%s state=config_error %s", device.device_id, issue.render()
         )
-        return ManagedDevice(device, allocation, profile, None, ConnectionState.CONFIG_ERROR)
+        return ManagedDevice(
+            device, allocation, profile, None, ConnectionState.CONFIG_ERROR, subdevice
+        )
 
     async def _start(
         self, config: GatewayConfig, devices: list[ManagedDevice], factory: TransportFactory

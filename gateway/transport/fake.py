@@ -47,9 +47,18 @@ LOG = logging.getLogger("gateway.transport.fake")
 SIMULATED_SCHEMA: dict[str, dict[str, Any]] = {
     "1": {"code": "switch", "type": "boolean"},
     "2": {"code": "temp_set", "type": "integer", "min": 16, "max": 31, "scale": 0, "unit": "C"},
+    "3": {
+        "code": "temp_current",
+        "type": "integer",
+        "min": -20,
+        "max": 60,
+        "scale": 0,
+        "unit": "C",
+        "mode": "ro",
+    },
     "4": {"code": "mode", "type": "enum", "range": ["cool", "heat", "dry", "fan", "auto"]},
 }
-INITIAL_DPS: Dps = {"1": False, "2": 24, "4": "cool"}
+INITIAL_DPS: Dps = {"1": False, "2": 24, "3": 25, "4": "cool"}
 SIMULATED_PROTOCOL = "3.3"
 
 

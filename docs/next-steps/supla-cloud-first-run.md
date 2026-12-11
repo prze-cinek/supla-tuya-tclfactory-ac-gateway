@@ -44,18 +44,30 @@ Narzędzie `tools/e2e_cloud.py`:
 - Jest dokładnie jedno nowe urządzenie „SUPLA Tuya AC gateway”.
 - Ma kanał HVAC dla „Simulated air conditioner”. Jeśli aplikacja pokazuje
   podurządzenia, kanał jest pod podurządzeniem (ADR 0001, `UNVERIFIED` R1).
+- Ma kanał termometru w tym samym podurządzeniu. Pokazuje 25 °C (odczyt
+  symulatora) i jest termometrem głównym kanału HVAC: aplikacja nie pokazuje
+  komunikatu „Główny termometr musi być ustawiony by termostat działał”.
+  Jeśli komunikat zostaje, sprawdź w ustawieniach kanału HVAC, czy termometr
+  główny jest wybrany, i zapisz, co pokazuje aplikacja.
 - Zmiana temperatury zadanej w aplikacji wraca jako wartość potwierdzona
   (symulator potwierdza po 0,2 s).
-- Wyłączenie i włączenie kanału działa.
-- Zmiana trybu (np. grzanie) wraca do chłodzenia: tryb w profilu testowym
-  nie ma dowodu i jest celowo zablokowany (BR3.6).
+- Wyłączenie i włączenie kanału działa: po włączeniu kanał pokazuje
+  chłodzenie (tryb symulatora), a nie tryb automatyczny, który aplikacja
+  może pokazać przez chwilę przed potwierdzeniem.
+- Zmiana trybu (np. grzanie) wraca do chłodzenia bez komendy do symulatora:
+  tryb w profilu testowym nie ma dowodu i jest celowo zablokowany (BR3.6).
 - Po odtworzeniu kontenera w SUPLA Cloud nie pojawia się drugie urządzenie.
 
 Wynik zapisz w `PROJECT_STATUS.md` (sekcja walking skeleton, `UNVERIFIED`),
 w szczególności:
 
-- czy kanał HVAC bez kanału termometru rejestruje się i daje się sterować
-  (`docs/research/supla-hvac-model.md`, 3.1);
+- czy z kanałem termometru komunikat o termometrze głównym znika i czy
+  włączanie i wyłączanie zmienia stan kanału
+  (`docs/research/supla-hvac-model.md`, 3.1a);
+- czy urządzenie zarejestrowane wcześniej bez kanału termometru przyjmuje
+  nowy kanał bez konfliktu (status `channel_conflict` w logu oznacza, że
+  trzeba usunąć urządzenie testowe w SUPLA Cloud i katalog
+  `build/e2e-cloud-data`, a potem powtórzyć test; ADR 0001, R5);
 - jak aplikacja pokazuje podurządzenie i kanał HVAC (R1 w ADR 0001);
 - jakie kody statusu daje usunięcie urządzenia w Cloud (mapowanie na
   `rejected_device_removed` jest `HYPOTHESIS`).
@@ -71,6 +83,5 @@ docker run --rm --user 0 --entrypoint /bin/sh -v "$PWD/build/e2e-cloud-data":/da
   -c "rm -rf /data/* /data/.[!.]*"
 ```
 
-Jeśli kanał HVAC nie zarejestruje się bez termometru, plan przewiduje drugi
-numer zakresu dla kanału termometru
+Kanał termometru jest w drugim numerze zakresu od Step 26
 (`docs/next-steps/part-b-plan-adjustments.md`, punkt 4).

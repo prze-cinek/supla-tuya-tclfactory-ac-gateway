@@ -26,6 +26,9 @@ struct HvacState {
   std::optional<bool> power;
   std::optional<std::string> mode;
   std::optional<double> target_temperature;
+  // Room temperature reported by the device; read only, never part of a command.
+  // nullopt when unknown (missing or null in the message).
+  std::optional<double> current_temperature;
 };
 
 bool operator==(const HvacState& left, const HvacState& right);
@@ -43,6 +46,8 @@ struct DeviceEntry {
   std::string name;
   int first_channel = 0;
   int range_size = 0;
+  // SUPLA SubDeviceId computed by the core from every range in channels.json (ADR 0001).
+  std::uint8_t subdevice_id = 0;
   std::map<std::string, Capability> capabilities;
   HvacState state;
   std::string connection_state;

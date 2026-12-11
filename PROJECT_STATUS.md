@@ -19,7 +19,8 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Faza 0: szkielet repozytorium, narzędzia, CI | ukończona | `phase-0: repository skeleton, tooling and CI` |
 | Faza 1: badania SUPLA i Z2S, licencje, ADR 0001 i 0002 | ukończona, ADR przyjęte przez autora | `phase-1: SUPLA and Z2S research, licensing, ADR 0001 and 0002` |
 | Przygotowanie części B (Step 11a) | ukończone | `skeleton-prep: pinned C++ dependencies, typing stubs, range size 16` |
-| Walking skeleton (część B jednostki U1) | ukończony lokalnie; `make e2e-cloud` czeka na autora | `skeleton: end-to-end slice with fake transport and SUPLA app` |
+| Walking skeleton (część B jednostki U1) | ukończony lokalnie; pierwszy `make e2e-cloud` autora 2026-12-11 | `skeleton: end-to-end slice with fake transport and SUPLA app` |
+| Poprawki szkieletu po teście w SUPLA Cloud i recenzji kodu (Step 26) | ukończone lokalnie; ponowny `make e2e-cloud` czeka na autora | `skeleton-fixes: main thermometer channel, stable subdevice ids, review follow-ups` |
 
 ---
 
@@ -348,6 +349,147 @@ weryfikacji) i `make e2e-cloud`, sprawdza aplikację SUPLA według
 `docs/next-steps/supla-cloud-first-run.md` i zatwierdza szkielet. Potem
 autor wybiera tryb kolejnych punktów kontrolnych i startuje Faza 2
 (TinyTuya, rodzina TCL, profile Tuya HVAC).
+
+---
+
+## Poprawki szkieletu po teście w SUPLA Cloud i recenzji kodu (Step 26)
+
+Wynik pierwszego `make e2e-cloud` autora (2026-12-11): bramka i kanał
+„termostat automatyczny” się utworzyły, aplikacja pokazywała „Główny
+termometr musi być ustawiony by termostat działał”, a włączanie i wyłączanie
+nie zmieniało stanu kanału. Autor wybrał „Reopen Code Generation for
+u1-foundation-skeleton now”.
+
+### Ukończone elementy
+
+- **Kanał termometru:** drugi numer zakresu każdego urządzenia ma kanał
+  termometru (`GatewayThermometer` na `Supla::Sensor::VirtualThermometer`) z
+  tym samym `SubDeviceId` co kanał HVAC. Kanał HVAC dostaje go jako termometr
+  główny (`setMainThermometerChannelNo` przed `onInit`). Termometr pokazuje
+  `current_temperature` ze stanu mostu, także gdy komenda czeka na wynik.
+  Wartość nieznana (brak pola albo `null`) daje `TEMPERATURE_NOT_AVAILABLE`,
+  nigdy liczbę zastępczą (AC2.3.2). Termometr jest online i offline razem z
+  kanałem HVAC. Zakres o wielkości 1 nie ma termometru (ostrzeżenie w logu).
+- **Profil testowy:** funkcja `current_temperature` tylko do odczytu
+  (`writable: false`, `device_schema`) na DP `"3"` symulowanego urządzenia
+  (`temp_current` w `SIMULATED_SCHEMA`, odczyt początkowy 25 °C, zmieniany
+  przez `inject_external_change`).
+- **Włączanie i wyłączanie:** proces SUPLA wysyła w komendzie tylko funkcje,
+  które `capabilities` z `snapshot` oznacza jako `writable` (`KeepWritable` w
+  `supla/src/hvac_channel.cc`). Zmiana funkcji tylko do odczytu (np. trybu)
+  wraca od razu do stanu potwierdzonego bez komendy, z ostrzeżeniem w logu.
+- **Stałe `SubDeviceId`:** rdzeń liczy numer ze wszystkich zakresów w
+  `/data/channels.json` (aktywnych i zarezerwowanych), w kolejności `first`,
+  od 1 (`subdevice_ids` w `gateway/registry.py`), i wysyła go w polu
+  `subdevice_id` wpisu urządzenia w `snapshot`
+  (`contracts/bridge-v1.schema.json`, pole wymagane, 1–255). Proces SUPLA
+  używa tej wartości; snapshot bez poprawnego `subdevice_id` jest odrzucany.
+  Funkcja `SubDeviceIdFor` w C++ została usunięta.
+- **Uwagi z recenzji:**
+  - `identity_store.cc`: gdy `rename` się uda, a `fsync` katalogu nie,
+    `Create` zwraca `kCreated` i loguje ostrzeżenie zamiast błędu zapisu;
+  - minimum `command_confirm_s` w `contracts/gateway-config.schema.json` znowu
+    wynosi 1 s (`entities.md`); testy z krótszym czasem tworzą `StateSync` i
+    `BridgeServer` bezpośrednio, a `tests/fixtures/gateway-valid.yaml` ma 1 s;
+  - `SECURITY.md`: opis testowego gniazda `FakeControlServer` i uzasadnienie
+    wykluczenia `third_party/nlohmann-json/docs` ze skanu OSV.
+- **Dokumentacja:** ADR 0001 (punkty 2 i 3, R2 jako `FACT`, nowe R5),
+  `docs/research/supla-hvac-model.md` (3.1 jako `FACT`, nowe 3.1a),
+  `docs/next-steps/part-b-plan-adjustments.md` (punkt 4),
+  `docs/next-steps/supla-cloud-first-run.md` (sprawdzenie termometru i
+  włączania).
+
+### Przyczyna problemu z włączaniem i wyłączaniem
+
+Ustalona z kodu `supla-device` `v26.12` i potwierdzona testem na prawdziwym
+`HvacBase` (`GatewayHvacTest.TurnOnFromSuplaPicksAutoAndOnlyPowerIsKept`):
+
+1. Kanał HVAC ma wyjście główne i dodatkowe, więc biblioteka nadaje mu
+   funkcję `HVAC_THERMOSTAT_HEAT_COOL` („termostat automatyczny”).
+2. Włączenie z aplikacji (`CMD_TURN_ON`) bez zapamiętanego trybu pracy
+   ustawia domyślny tryb ręczny tej funkcji, czyli `HEAT_COOL` (`auto`).
+3. Proces SUPLA wysyłał więc komendę `{"power": true, "mode": "auto"}`.
+   `mode` w profilu testowym nie jest zapisywalny, więc rdzeń odrzucał całą
+   komendę z `rejected_unconfirmed_function`, a kanał wracał do stanu
+   wyłączonego.
+
+Brak termometru głównego dawał osobny objaw: żółty komunikat w aplikacji i
+błąd termometru kanału w trybach `COOL`, `HEAT` i `HEAT_COOL`. Kod nie
+pokazuje, żeby blokował zmianę trybu. Kanał był online, bo symulator był
+`online`.
+
+### Polecenia i testy
+
+| Polecenie | Co sprawdza |
+|---|---|
+| `make check` | kroki 1–9 z `cicd-pipeline.md` |
+| `make cov-python` | 166 testów Pythona, próg pokrycia 80% |
+| `make cov-cpp` | 55 testów C++, `gcovr --fail-under-line 80` |
+| `make e2e` | 6 testów end-to-end w kontenerze |
+
+Nowe testy: `subdevice_id` w `tests/test_registry.py` (usunięcie urządzenia
+z YAML, błąd schematu we wpisie, urządzenie wyłączone), `tests/test_state.py`
+i `tests/test_runtime.py` (numery w `snapshot`, także dla `config_error`),
+`current_temperature` w `tests/test_profiles.py`, `tests/test_state.py` i
+`tests/test_bridge.py`, minimum 1 s w `tests/test_config.py`; w C++
+`AppTest` (termometr w drugim numerze, „brak wartości”, aktualizacja w trakcie
+komendy, włączenie wysyła tylko `power`, zmiana trybu bez komendy, zakres o
+wielkości 1), `BridgeParse` (`subdevice_id`, `current_temperature: null`,
+brak `current_temperature` w komendzie), `GatewayThermometerTest` i
+`GatewayHvacTest` na prawdziwej bibliotece (termometr główny po `onInit`,
+włączenie wybiera `auto`).
+
+### Wyniki
+
+- `make check`: zielone, wszystkie 9 kroków.
+- Pokrycie Pythona: 96,13% (1675 instrukcji, `pytest-cov`, gałęzie
+  włączone). Pokrycie C++: 88% linii (826 z 935, `gcovr`, filtr
+  `supla/src`).
+- Test end-to-end: 6 testów przechodzi; restart z tym samym wolumenem
+  zachowuje skróty `channels.json` i pliku tożsamości.
+- gitleaks (historia, zmiany w indeksie, system plików obrazu), pip-audit i
+  OSV-Scanner: brak znalezisk; `git ls-files helpers` pusty.
+- Wykluczenia z pokrycia: bez nowych.
+
+### Ograniczenia
+
+- Gałąź `kWrittenNotSynced` w `identity_store.cc` (nieudany `fsync`
+  katalogu po udanym `rename`) nie ma testu: nie da się jej wywołać bez
+  wstrzykiwania błędów systemu plików.
+- Gdy profil kiedyś oznaczy `mode` jako zapisywalny, włączenie z aplikacji
+  wyśle tryb `auto` wybrany przez bibliotekę, a nie tryb klimatyzatora. Trzeba
+  to rozwiązać razem z zapisem trybu (po fazie z dowodem DPS).
+- Wykluczenie `third_party/nlohmann-json/docs` ze skanu OSV czeka na
+  zatwierdzenie autora (`SECURITY.md`, „Supply chain”).
+
+### UNVERIFIED
+
+Do sprawdzenia przy następnym `make e2e-cloud`
+(`docs/next-steps/supla-cloud-first-run.md`):
+
+- czy aplikacja nie pokazuje już komunikatu „Główny termometr musi być
+  ustawiony by termostat działał” i pokazuje 25 °C w kanale termometru;
+- czy włączanie i wyłączanie zmienia stan kanału, a po włączeniu kanał
+  pokazuje chłodzenie;
+- czy urządzenie testowe zarejestrowane wcześniej bez kanału termometru
+  przyjmuje nowy kanał bez konfliktu. Status `channel_conflict` w logu
+  oznacza, że trzeba usunąć urządzenie testowe w SUPLA Cloud i katalog
+  `build/e2e-cloud-data`, a potem powtórzyć test (ADR 0001, R5);
+- czy SUPLA Cloud bierze termometr główny z konfiguracji urządzenia, czy z
+  konfiguracji zapisanej w Cloud przy pierwszej rejestracji. Jeśli
+  komunikat zostaje, sprawdź w ustawieniach kanału HVAC, czy termometr jest
+  wybrany.
+
+### REQUIRES_PHYSICAL_DEVICE
+
+- DP temperatury aktualnej prawdziwego klimatyzatora; profil testowy używa
+  wyłącznie DP symulowanego urządzenia.
+
+### Następny etap
+
+Autor uruchamia ponownie `make e2e-cloud`, sprawdza punkty `UNVERIFIED`
+powyżej i zatwierdza szkielet. Potem autor wybiera tryb kolejnych punktów
+kontrolnych i startuje Faza 2.
 
 ---
 

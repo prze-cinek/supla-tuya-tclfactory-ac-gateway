@@ -35,10 +35,20 @@ def test_valid_yaml_loads_with_defaults_and_order(tmp_path: Path) -> None:
     assert config.devices[2].enabled is False
     assert config.transport_kind is TransportKind.TINYTUYA
     assert config.channel_range_size == 16
-    assert config.command_confirm_s == 0.5
+    assert config.command_confirm_s == 1
     assert config.shutdown_grace_s == 5
     assert config.supla_server == ""  # ${SUPLA_SERVER} without the variable
     assert config.rejected_devices == ()
+
+
+@pytest.mark.parametrize("value", [0.5, 0.1, 0])
+def test_command_confirm_below_one_second_stops_start(value: float) -> None:
+    # entities.md: the production minimum is 1 s; tests use shorter times only
+    # by building StateSync and BridgeServer directly.
+    document = base_document()
+    document["gateway"]["timeouts"]["command_confirm_s"] = value
+    with pytest.raises(ConfigError, match=r"gateway\.timeouts\.command_confirm_s"):
+        parse_config(document, {})
 
 
 def test_defaults_when_optional_keys_are_missing() -> None:

@@ -2,7 +2,8 @@
 // The SUPLA process: bridge client, HVAC channels and the SUPLA Cloud link.
 //
 // Start-up (WF3 steps 8-9): connect to the bridge, wait for the first
-// snapshot, create one HVAC channel per device in its channel range, then,
+// snapshot, create one main thermometer and one HVAC channel per device in
+// its channel range, then,
 // when SUPLA_EMAIL and SUPLA_SERVER are set and the identity loads, register
 // with the SUPLA server (protocol 27, needed for subdevices). Without them the
 // process stays connected to the bridge and reports registration "error" with
@@ -64,7 +65,11 @@ class SuplaPlatform {
   SuplaPlatform(SuplaPlatform&&) = delete;
   SuplaPlatform& operator=(SuplaPlatform&&) = delete;
 
-  virtual std::unique_ptr<HvacPort> CreateHvac(int channel_number, std::uint8_t subdevice_id) = 0;
+  // main_thermometer_channel is kNoThermometer or a channel made by CreateThermometer.
+  virtual std::unique_ptr<HvacPort> CreateHvac(int channel_number, std::uint8_t subdevice_id,
+                                               int main_thermometer_channel) = 0;
+  virtual std::unique_ptr<ThermometerPort> CreateThermometer(int channel_number,
+                                                             std::uint8_t subdevice_id) = 0;
   virtual bool Begin(const Identity& identity, const std::string& server,
                      const std::string& email) = 0;
   virtual void Iterate() = 0;
@@ -87,12 +92,12 @@ class GatewayApp {
  private:
   struct Device {
     DeviceEntry entry;
+    std::unique_ptr<ThermometerPort> thermometer;  // null for a range of one channel
     std::unique_ptr<HvacPort> port;
     HvacState confirmed;
     HvacSettings synced;
     std::optional<std::string> pending_command;
     std::uint64_t pending_since_ms = 0;
-    std::uint8_t subdevice_id = 0;
     bool details_sent = false;
   };
 
@@ -104,6 +109,8 @@ class GatewayApp {
                     const std::string& connection_state);
   void FinishCommand(const BridgeMessage& message);
   static void ApplyConfirmed(Device* device);
+  static void ShowTemperature(Device* device);
+  static void SetDeviceOnline(Device* device, bool online);
   void PollUserChanges(std::uint64_t now_ms);
   void ExpireCommands(std::uint64_t now_ms);
   void SendNextSubdeviceDetails();

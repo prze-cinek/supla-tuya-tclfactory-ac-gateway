@@ -47,7 +47,12 @@
         "timeouts": {
           "type": "object",
           "properties": {
-            "command_confirm_s": {"type": "number", "minimum": 0.1, "default": 10},
+            "command_confirm_s": {
+              "type": "number",
+              "minimum": 1,
+              "default": 10,
+              "description": "Time a command waits for the device to confirm it (entities.md: at least 1 s). Tests that need shorter times construct StateSync and BridgeServer directly, never through this file."
+            },
             "external_change_s": {"type": "number", "default": 15},
             "transport_call_s": {"type": "number", "default": 5}
           }

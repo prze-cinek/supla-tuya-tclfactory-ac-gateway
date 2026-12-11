@@ -37,8 +37,19 @@ def test_shipped_test_profile_is_valid_and_matches_the_simulated_schema() -> Non
     assert profile.capabilities() == {
         "power": {"access": "writable"},
         "target_temperature": {"access": "writable", "minimum": 16, "maximum": 31, "step": 1},
+        "current_temperature": {"access": "read_only", "minimum": -20, "maximum": 60},
         "mode": {"access": "read_only", "values": ["cool", "heat", "dry", "fan", "auto"]},
     }
+
+
+def test_current_temperature_is_read_only_and_mapped_from_the_simulated_dp() -> None:
+    profile = ProfileLibrary().get("test-sim-ac")
+    mapping = profile.datapoints["current_temperature"]
+    assert mapping.access is Access.READ_ONLY
+    assert SIMULATED_SCHEMA[str(mapping.dp)]["code"] == "temp_current"
+    assert profile.state_from_dps({"3": 21})["current_temperature"] == 21
+    assert "current_temperature" not in profile.state_from_dps({"3": "n/a"})
+    assert "current_temperature" not in profile.state_from_dps({"1": True})
 
 
 def test_library_caches_and_reports_missing_or_broken_files(tmp_path: Path) -> None:

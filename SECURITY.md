@@ -59,6 +59,35 @@ device in the vendor app to get a new `local_key`, then rewrite the history.
 - `pip-audit` and OSV-Scanner run in `make audit`. A vulnerability with a fixed
   version available blocks the change. A vulnerability without a fix only
   warns and must be listed below.
+- OSV-Scanner skips one path: `third_party/nlohmann-json/docs`
+  (`--x-exclude 'r:third_party/nlohmann-json/docs'` in the `audit` target of
+  the `Makefile`). That folder holds the `requirements.txt` of nlohmann-json's
+  own documentation site (mkdocs and its plugins). Nothing in it is built,
+  linked or copied into the image: the gateway uses only the header-only
+  library from `third_party/nlohmann-json/include` and its CMake files. The
+  rest of the submodule, and every other submodule, is still scanned. The
+  exclusion is limited to this one folder; it waits for the author's approval
+  (see `PROJECT_STATUS.md`). Remove it if the build ever starts using anything
+  from that folder.
+
+## Test-only control socket
+
+`FakeControlServer` (`gateway/transport/fake.py`) is a test hook for the
+simulated air conditioner, used by the container end-to-end test. It is not
+part of the bridge contract (C3) and no other unit may depend on it.
+
+- When it runs: only with `GATEWAY_TRANSPORT=fake`, which also allows only
+  test profiles (`test_only: true`); with `tinytuya` it is never started.
+- Where: Unix socket `/run/gateway/fake-control.sock`, mode 0600, in the
+  `tmpfs` directory `/run/gateway` (mode 0700, user `gateway` 10001). Only
+  processes of that user in the container, or `docker exec`, can reach it.
+- Format: JSON Lines, one request and one answer per line. Requests carry
+  `device_id` and `action`: `set_failure_mode` (with `failure_mode`: `none`,
+  `no_response`, `auth_error`, `drop_writes`), `inject_external_change` (with
+  `dps`, a DP map of the simulated device), or `writes` (lists recorded
+  writes). Answers are `{"ok": true, ...}` or `{"ok": false, "error": ...}`.
+- What it can do: change the state of simulated devices only. It never
+  reaches a real device, Tuya Cloud or SUPLA Cloud, and it carries no secrets.
 
 ## Known vulnerabilities without a fix
 
