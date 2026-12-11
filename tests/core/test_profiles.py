@@ -138,7 +138,7 @@ def test_duplicate_profile_id_rejects_both_files(tmp_path: Path) -> None:
         library.get("test-sim-ac")
     assert caught.value.issues[0].message == DUPLICATE_PROFILE_ID
     assert str(PROFILES_DIR / "test-sim-ac.yaml") in caught.value.issues[0].field
-    assert library.profiles() == {}
+    assert "test-sim-ac" not in library.profiles()
     assert list(library.errors()) == ["test-sim-ac"]
 
 

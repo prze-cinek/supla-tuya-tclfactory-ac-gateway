@@ -186,11 +186,18 @@ class DeviceState:
 
 @dataclass(frozen=True)
 class RawDpsSnapshot:
-    """The last raw DPS of a device, unknown DPs included (BR3.5)."""
+    """The last raw DPS of a device, unknown DPs included (BR3.5).
+
+    ``device_hash`` (``dev-`` and 8 characters of SHA-256 of the Tuya
+    device_id) and ``protocol_version`` are filled for C7 ``read_dps``
+    (BR8.5); the full device_id never leaves the core.
+    """
 
     device_id: str
     dps: Mapping[str, Any]
     read_at: str
+    device_hash: str | None = None
+    protocol_version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -271,7 +278,12 @@ class WriteBatch:
 
 @dataclass(frozen=True)
 class DeviceView:
-    """One device as C3 ``DeviceEntry`` (C7 ``snapshot``); no secret fields."""
+    """One device as C3 ``DeviceEntry`` (C7 ``snapshot``); no secret fields.
+
+    ``diagnostic_only`` is true for a device with the profile
+    ``diagnostic-only`` (BR8.3): it is in the snapshot with its channel
+    range, but the bridge creates no SUPLA channels for it.
+    """
 
     device_id: str
     name: str
@@ -282,6 +294,7 @@ class DeviceView:
     state: Mapping[str, Any]
     connection_state: ConnectionState
     state_revision: int
+    diagnostic_only: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -293,6 +306,7 @@ class DeviceView:
             "state": nest_state(self.state),
             "connection_state": self.connection_state.value,
             "state_revision": self.state_revision,
+            "diagnostic_only": self.diagnostic_only,
         }
 
 
@@ -399,6 +413,31 @@ class ConnectionEvent(Event):
             "error_kind": self.error_kind.value if self.error_kind else None,
             "hint": self.hint,
             "retry_at": self.next_retry_at,
+        }
+
+
+@dataclass(frozen=True)
+class RawDpsEvent(Event):
+    """Raw DPS that changed in one report or read, unknown DPs included (BR8.4).
+
+    Only subscribers that ask for it (``subscribe(raw=True)``) get it.
+    ``changed`` maps each changed DP to its new value; ``dps`` is the whole
+    raw snapshot after the change.
+    """
+
+    kind: ClassVar[str] = "RawDps"
+    device_id: str
+    changed: Mapping[str, Any]
+    dps: Mapping[str, Any]
+    at: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "device_id": self.device_id,
+            "changed": dict(self.changed),
+            "dps": dict(self.dps),
+            "at": self.at,
         }
 
 

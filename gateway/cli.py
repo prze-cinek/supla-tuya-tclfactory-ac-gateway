@@ -3,10 +3,22 @@
 - ``gateway run``: the core process of the container (started by ``tini``).
 - ``gateway health``: read ``/run/gateway/health.json``; exit 0 when healthy,
   1 when not, and print the JSON (used by the Docker ``HEALTHCHECK``).
+- Diagnostics (U3, FR7.1): ``discover``, ``list-devices``, ``inspect``,
+  ``monitor``, ``test-read``, ``test-write``, ``reset-device`` and
+  ``capture`` talk to the running gateway through the admin socket C5
+  (decision Q2); ``compare-snapshots``, ``propose-profile`` and
+  ``validate-profile`` work on files without it.
+
+Messages are English by default and Polish with ``--lang pl`` or
+``GATEWAY_CLI_LANG=pl`` (BR2.1). Exit codes: 0 success, 1 device or
+validation error, 2 wrong usage or no gateway, 3 write not confirmed
+(BR2.5).
 
 Paths come from ``GATEWAY_CONFIG``, ``GATEWAY_DATA_DIR``, ``GATEWAY_RUN_DIR``,
 ``GATEWAY_PROFILES_DIR`` and ``GATEWAY_SUPLA_COMMAND``; the defaults are the
-container layout.
+container layout. Every command other than ``run`` sends library log
+records (e.g. TinyTuya) to stderr through the redacting formatter
+(NFR3.19); ``run`` does the same for the container output and the log file.
 """
 
 from __future__ import annotations
@@ -14,10 +26,89 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 
 from gateway import __version__
-from gateway.runtime import main_health, run_gateway
+from gateway.diagnostics import commands
+from gateway.diagnostics.capture import (
+    DEFAULT_BASELINE_S,
+    DEFAULT_WINDOW_S,
+    CaptureOptions,
+    parse_steps,
+    run_capture,
+)
+from gateway.diagnostics.context import CliContext
+from gateway.diagnostics.errors import EXIT_DEVICE, CliError, UsageError
+from gateway.diagnostics.messages import LANGUAGES, Messages, resolve_language
+from gateway.diagnostics.proposal import ProposeOptions, run_propose
+from gateway.diagnostics.testwrite import run_test_write
+from gateway.diagnostics.validate import run_validate
+from gateway.observability.logs import install_library_log_redaction
+from gateway.observability.redaction import RedactionList
+from gateway.runtime import RuntimePaths, main_health, run_gateway
+
+ContextFactory = Callable[[Messages, RedactionList, Mapping[str, str]], CliContext]
+DISCOVER_DEFAULT_S = 10.0
+DISCOVER_MAX_S = 60.0
+
+
+def _language_parent() -> argparse.ArgumentParser:
+    parent = argparse.ArgumentParser(add_help=False)
+    parent.add_argument(
+        "--lang", choices=LANGUAGES, default=argparse.SUPPRESS, help="message language (en, pl)"
+    )
+    return parent
+
+
+def _device(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--device", required=True, help="device id from gateway.yaml")
+
+
+def _add_device_commands(commands_: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    parent = [_language_parent()]
+    discover = commands_.add_parser("discover", parents=parent, help="list devices broadcasting")
+    discover.add_argument("--timeout", type=float, default=DISCOVER_DEFAULT_S, help="seconds")
+    discover.add_argument("--json", action="store_true")
+    listing = commands_.add_parser("list-devices", parents=parent, help="configured devices")
+    listing.add_argument("--json", action="store_true")
+    _device(commands_.add_parser("inspect", parents=parent, help="raw read of one device"))
+    monitor = commands_.add_parser("monitor", parents=parent, help="raw DPS changes")
+    _device(monitor)
+    monitor.add_argument("--duration", type=float, default=None, help="seconds (default: Ctrl-C)")
+    read = commands_.add_parser("test-read", parents=parent, help="raw read, optionally of DPs")
+    _device(read)
+    read.add_argument("--dp", action="append", default=[], help="DP number (repeatable)")
+    write = commands_.add_parser("test-write", parents=parent, help="write one DP with restore")
+    _device(write)
+    write.add_argument("--dp", required=True, help="DP number")
+    write.add_argument("--value", required=True, help='JSON value: true, 24, "cold"')
+    write.add_argument("--confirm", action="store_true", help="confirm the write")
+    write.add_argument("--keep", action="store_true", help="do not offer to restore")
+    _device(commands_.add_parser("reset-device", parents=parent, help="fresh supervisor"))
+    capture = commands_.add_parser("capture", parents=parent, help="evidence wizard")
+    _device(capture)
+    capture.add_argument("--steps", default=None, help="comma separated subset of steps")
+    capture.add_argument("--window", type=float, default=DEFAULT_WINDOW_S, help="seconds")
+    capture.add_argument("--baseline", type=float, default=DEFAULT_BASELINE_S, help="seconds")
+
+
+def _add_file_commands(commands_: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    parent = [_language_parent()]
+    compare = commands_.add_parser("compare-snapshots", parents=parent, help="diff two snapshots")
+    compare.add_argument("first", type=Path)
+    compare.add_argument("second", type=Path)
+    compare.add_argument("--json", action="store_true")
+    propose = commands_.add_parser("propose-profile", parents=parent, help="profile from evidence")
+    propose.add_argument("--capture", type=Path, nargs="+", required=True, action="extend")
+    propose.add_argument("--schema", type=Path, default=None, help="cloud schema (host only)")
+    propose.add_argument("--profile-id", required=True)
+    propose.add_argument("--display-name", default=None)
+    propose.add_argument("--out", type=Path, default=None, help="default profiles/<id>.yaml")
+    propose.add_argument("--force", action="store_true", help="replace an existing file")
+    validate = commands_.add_parser("validate-profile", parents=parent, help="check a profile")
+    validate.add_argument("profile", type=Path)
+    validate.add_argument("--snapshot", type=Path, default=None)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -27,22 +118,109 @@ def build_parser() -> argparse.ArgumentParser:
         description="SUPLA gateway for Tuya-based air conditioners.",
     )
     parser.add_argument("--version", action="version", version=f"gateway {__version__}")
-    commands = parser.add_subparsers(dest="command")
-    commands.add_parser("run", help="run the gateway (container entry point)")
-    commands.add_parser("health", help="print the health state; exit 0 when healthy")
+    parser.add_argument("--lang", choices=LANGUAGES, default=None, help="message language")
+    commands_ = parser.add_subparsers(dest="command")
+    commands_.add_parser("run", help="run the gateway (container entry point)")
+    commands_.add_parser("health", help="print the health state; exit 0 when healthy")
+    _add_device_commands(commands_)
+    _add_file_commands(commands_)
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def default_context(
+    messages: Messages, redaction: RedactionList, environ: Mapping[str, str]
+) -> CliContext:
+    socket_path = RuntimePaths.from_environment(environ).admin_socket
+    return CliContext(t=messages, environ=environ, redaction=redaction, socket_path=socket_path)
+
+
+def dispatch(arguments: argparse.Namespace, ctx: CliContext) -> int:
+    """Run one diagnostic command; ``CliError`` carries the exit code."""
+    command = arguments.command
+    if command == "discover":
+        if not 1 <= arguments.timeout <= DISCOVER_MAX_S:
+            raise UsageError("timeout_range", maximum=int(DISCOVER_MAX_S))
+        return commands.discover(ctx, arguments.timeout, as_json=arguments.json)
+    if command == "list-devices":
+        return commands.list_devices(ctx, as_json=arguments.json)
+    if command == "inspect":
+        return commands.inspect(ctx, arguments.device)
+    if command == "monitor":
+        return commands.monitor(ctx, arguments.device, arguments.duration)
+    if command == "test-read":
+        return commands.read_device(ctx, arguments.device, arguments.dp)
+    if command == "test-write":
+        return run_test_write(
+            ctx,
+            arguments.device,
+            arguments.dp,
+            arguments.value,
+            confirm=arguments.confirm,
+            keep=arguments.keep,
+        )
+    if command == "reset-device":
+        return commands.reset_device(ctx, arguments.device)
+    if command == "capture":
+        options = CaptureOptions(
+            arguments.device, parse_steps(arguments.steps), arguments.window, arguments.baseline
+        )
+        return run_capture(ctx, options)
+    return _dispatch_files(arguments, ctx)
+
+
+def _dispatch_files(arguments: argparse.Namespace, ctx: CliContext) -> int:
+    command = arguments.command
+    if command == "compare-snapshots":
+        return commands.compare_snapshots(
+            ctx, arguments.first, arguments.second, as_json=arguments.json
+        )
+    if command == "propose-profile":
+        options = ProposeOptions(
+            captures=tuple(arguments.capture),
+            profile_id=arguments.profile_id,
+            schema=arguments.schema,
+            out=arguments.out,
+            force=arguments.force,
+            display_name=arguments.display_name,
+        )
+        return run_propose(ctx, options)
+    if command == "validate-profile":
+        return run_validate(ctx, arguments.profile, arguments.snapshot)
+    raise UsageError("unknown_command")
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    environ: Mapping[str, str] | None = None,
+    make_context: ContextFactory = default_context,
+) -> int:
     """Parse arguments and run the selected command; return the exit code."""
     parser = build_parser()
     arguments = parser.parse_args(argv)
+    environ = os.environ if environ is None else environ
     if arguments.command == "run":
-        return run_gateway(os.environ)
-    if arguments.command == "health":
-        return main_health(os.environ)
-    parser.print_help(sys.stdout)
-    return 0
+        return run_gateway(environ)  # installs its own library log redaction
+    redaction = RedactionList()
+    remove = install_library_log_redaction(redaction, sys.stderr)
+    try:
+        if arguments.command == "health":
+            return main_health(environ)
+        if arguments.command is None:
+            parser.print_help(sys.stdout)
+            return 0
+        messages = Messages(resolve_language(getattr(arguments, "lang", None), environ))
+        ctx = make_context(messages, redaction, environ)
+        try:
+            return dispatch(arguments, ctx)
+        except CliError as error:
+            ctx.err.write(redaction.redact(f"gateway: {messages(error.key, **error.args_)}") + "\n")
+            return error.exit_code
+        except KeyboardInterrupt:
+            ctx.err.write(f"gateway: {messages('interrupted')}\n")
+            return EXIT_DEVICE
+    finally:
+        remove()
 
 
 if __name__ == "__main__":  # pragma: no cover

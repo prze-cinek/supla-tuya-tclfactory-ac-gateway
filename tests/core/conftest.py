@@ -119,6 +119,7 @@ class ManualTransport:
         self.writes: list[dict[str, Any]] = []
         self.on_change: Callable[[dict[str, Any]], None] | None = None
         self.connected = False
+        self.abandoned = False
         self._lock = threading.Lock()
 
     def _enter(self, name: str) -> None:
@@ -180,6 +181,11 @@ class ManualTransport:
 
     def stop_monitoring(self) -> None:
         self.on_change = None
+
+    def abandon(self) -> None:
+        self.abandoned = True
+        self.on_change = None
+        self.connected = False
 
 
 async def settle(rounds: int = 4) -> None:

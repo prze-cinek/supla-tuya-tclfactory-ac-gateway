@@ -52,6 +52,7 @@ from gateway.observability.logs import (
     configure_logging,
     forward_line,
     install_exception_hooks,
+    install_library_log_redaction,
 )
 from gateway.observability.redaction import RedactionList
 from gateway.registry.config import LOG_LEVELS, ConfigError, GatewayConfig, TransportKind
@@ -310,6 +311,7 @@ class Gateway:
         self._identity_task: asyncio.Task[None] | None = None
         self._handlers: list[logging.Handler] = []
         self._restore_hooks: Callable[[], None] | None = None
+        self._remove_library_logging: Callable[[], None] | None = None
         self._stop = asyncio.Event()
 
     def request_stop(self) -> None:
@@ -364,6 +366,7 @@ class Gateway:
         logging.getLogger("gateway").addHandler(handler)
         self._handlers.append(handler)
         self._restore_hooks = install_exception_hooks(asyncio.get_running_loop())
+        self._remove_library_logging = install_library_log_redaction(self.redaction, self.output)
 
     def _apply_log_settings(self, config: GatewayConfig) -> None:
         logging.getLogger("gateway").setLevel(config.log_level)
@@ -380,8 +383,14 @@ class Gateway:
         )
         if handler is not None:
             self._handlers.append(handler)
+            self._remove_library_logging = install_library_log_redaction(
+                self.redaction, self.output, (handler,)
+            )
 
     def _unconfigure_logging(self) -> None:
+        if self._remove_library_logging is not None:
+            self._remove_library_logging()
+            self._remove_library_logging = None
         if self._restore_hooks is not None:
             self._restore_hooks()
             self._restore_hooks = None

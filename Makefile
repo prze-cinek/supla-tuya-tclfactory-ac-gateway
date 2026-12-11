@@ -37,10 +37,12 @@ IMAGE_CACHE_TO ?=
 GATEWAY_DATA_HOST_DIR ?= ./data
 BACKUP_DIR ?= .
 BACKUP_IMAGE ?= gateway:$(GATEWAY_IMAGE_TAG)
+# Target of make diagnostics-export; the end-to-end test points it at its own directory.
+DIAGNOSTICS_EXPORT_DIR ?= build/diagnostics
 
-.PHONY: help check check-online repo lint typecheck deps secrets audit test cov-python \
-        cov-cpp cpp-dev-image image image-export e2e e2e-cloud resources resources-quick \
-        backup-data restore-data
+.PHONY: help check check-online repo research-check lint typecheck deps secrets audit test \
+        cov-python cov-cpp cpp-dev-image image image-export e2e e2e-cloud resources \
+        resources-quick backup-data restore-data diagnostics-export
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -62,9 +64,13 @@ check: ## Full local gate (steps 1-9 block, step 10 reports)
 check-online: ## Verify the supla-device tag upstream (needs network)
 	$(PY) tools/check_submodule.py --online
 
-repo: ## Step 1: helpers/ untracked, no brand names in identifiers
+repo: ## Step 1: helpers/ untracked, no brand names in identifiers, no ids in research docs
 	$(PY) tools/check_helpers_untracked.py
 	$(PY) tools/check_forbidden_identifiers.py
+	$(PY) tools/check_research_docs.py
+
+research-check: ## No device or account identifiers in docs/research/ and profiles/ (NFR3.21)
+	$(PY) tools/check_research_docs.py
 
 lint: ## Step 2: Ruff, clang-format, clang-tidy, workflow and Dockerfile pins
 	$(UV) run --locked ruff check .
@@ -195,3 +201,12 @@ restore-data: ## Replace the data directory with BACKUP=<file> (stop the contain
 	  $(BACKUP_IMAGE) -c "find /data -mindepth 1 -delete \
 	    && tar -C /data --numeric-owner -xpzf /backup/$$(basename "$(BACKUP)")"
 	@echo "restore-data: restored $(BACKUP) into $(GATEWAY_DATA_HOST_DIR)"
+
+diagnostics-export: ## Copy /data/diagnostics into build/diagnostics/ (owned by you) for offline work
+	@mkdir -p "$(DIAGNOSTICS_EXPORT_DIR)"
+	docker run --rm --user 0 --entrypoint /bin/sh \
+	  -v "$$(realpath "$(GATEWAY_DATA_HOST_DIR)")":/data:ro \
+	  -v "$$(realpath "$(DIAGNOSTICS_EXPORT_DIR)")":/out $(BACKUP_IMAGE) \
+	  -c "cp -r /data/diagnostics/. /out/ && chown -R $(HOST_UID):$(HOST_GID) /out \
+	    && chmod -R u+rwX,go-rwx /out"
+	@echo "diagnostics-export: copied $(GATEWAY_DATA_HOST_DIR)/diagnostics into $(DIAGNOSTICS_EXPORT_DIR)/"

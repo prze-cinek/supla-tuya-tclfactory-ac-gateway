@@ -22,6 +22,7 @@ from gateway.observability.logs import (
     configure_logging,
     forward_line,
     install_exception_hooks,
+    install_library_log_redaction,
     utc_timestamp,
 )
 from gateway.observability.redaction import REDACTED, RedactionList, redact_obj
@@ -47,6 +48,7 @@ __all__ = [
     "forward_line",
     "health_document",
     "install_exception_hooks",
+    "install_library_log_redaction",
     "read_health",
     "redact_obj",
     "utc_timestamp",

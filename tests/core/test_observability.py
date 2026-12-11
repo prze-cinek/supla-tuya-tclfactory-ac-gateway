@@ -28,12 +28,14 @@ from gateway.observability import (
     ErrorLogHandler,
     HealthInputs,
     HealthWriter,
+    RedactingFormatter,
     RedactionList,
     StatusBoard,
     add_file_handler,
     configure_logging,
     evaluate_health,
     install_exception_hooks,
+    install_library_log_redaction,
     read_health,
 )
 
@@ -308,3 +310,49 @@ async def _wait_for(predicate: Any, attempts: int = 200) -> None:
             return
         await asyncio.sleep(0.01)
     raise AssertionError("condition not reached")
+
+
+# --- library loggers (U3 plan Step 5; NFR3.19, SD-U3-4; T5) ------------------------------
+
+
+class _Collect(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+def test_t5_tinytuya_and_other_library_logs_are_redacted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    last_resort = _Collect()
+    monkeypatch.setattr(logging, "lastResort", last_resort)
+    stream = io.StringIO()
+    extra_stream = io.StringIO()
+    extra = logging.StreamHandler(extra_stream)
+    redaction = RedactionList([FAKE_LOCAL_KEY])
+    extra.setFormatter(RedactingFormatter(redaction))  # as the log file of gateway run
+    remove = install_library_log_redaction(redaction, stream)
+    remove = install_library_log_redaction(redaction, stream, (extra,))  # replaces, no doubles
+    try:
+        library = logging.getLogger("tinytuya")
+        assert library.propagate is False
+        library.debug("debug is never shown key=%s", FAKE_LOCAL_KEY)
+        library.warning("socket error with key %s", FAKE_LOCAL_KEY)
+        logging.getLogger("urllib3.connectionpool").error("retry with %s", FAKE_LOCAL_KEY)
+    finally:
+        remove()
+    text = stream.getvalue()
+    assert FAKE_LOCAL_KEY not in text
+    assert text.count(REDACTED) == 2
+    assert "debug is never shown" not in text
+    assert "core WARNING tinytuya socket error with key [REDACTED]" in text
+    assert "tinytuya socket error with key [REDACTED]" in extra_stream.getvalue()
+    assert FAKE_LOCAL_KEY not in extra_stream.getvalue()
+    assert last_resort.records == []
+    assert all(
+        not getattr(handler, "_gateway_library_redaction", False)
+        for handler in logging.getLogger("tinytuya").handlers + logging.getLogger().handlers
+    )

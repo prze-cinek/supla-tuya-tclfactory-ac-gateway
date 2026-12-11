@@ -26,9 +26,18 @@ regex = '''(?im)^\s*(?:local_key|localkey|key)\s*:\s*([^\s"'#{}\[\],]{16})\s*(?:
 secretGroup = 1
 keywords = ["key"]
 
-[allowlist]
+[[allowlists]]
 description = "Vendored third-party sources and lock files are not ours to scan"
 paths = [
   '''^third_party/''',
   '''^uv\.lock$''',
 ]
+
+# The Tuya simulator of the transport tests uses one fake 16-character key
+# (U3, cicd-pipeline.md step 5). Only that exact value in that one file is
+# allowed; every other rule and file stays scanned.
+[[allowlists]]
+description = "Fake local key of the Tuya simulator in the transport tests"
+condition = "AND"
+paths = ['''^tests/transport/fake_tuya_server\.py$''']
+regexes = ['''^simulatorkey0001$''']

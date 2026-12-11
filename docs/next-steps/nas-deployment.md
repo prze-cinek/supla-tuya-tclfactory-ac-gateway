@@ -150,6 +150,45 @@ sudo chmod 0400 ../gateway-secrets/<plik>
 
 Katalog z plikami sekretów trzymaj poza repozytorium i poza kopią `data/`.
 
+## 10. Eksport plików diagnostyki bez `make`
+
+Komendy diagnostyczne uruchamiasz w działającym kontenerze, np.
+`docker exec -it supla-tuya-gateway gateway inspect --device salon` albo
+`docker exec -it supla-tuya-gateway gateway capture --device salon --lang pl`.
+Zapisują one zanonimizowane pliki w `data/diagnostics/` (katalog 0700, pliki
+0600, właściciel 10001). Pliki nie zawierają `local_key`, pełnego
+`device_id`, adresów IP ani MAC.
+
+Na NAS skopiuj je do katalogu, który należy do Ciebie (tu
+`diagnostics-export/`):
+
+```bash
+mkdir -p diagnostics-export
+docker run --rm --user 0 --entrypoint /bin/sh \
+  -v "$PWD/data":/data:ro -v "$PWD/diagnostics-export":/out gateway:<sha> \
+  -c "cp -r /data/diagnostics/. /out/ && chown -R $(id -u):$(id -g) /out \
+      && chmod -R u+rwX,go-rwx /out"
+```
+
+Kopiowany jest tylko `data/diagnostics`, bez sekretów i bez reszty danych.
+Pliki przenieś na komputer z repozytorium (udział SMB albo `scp`) do
+`build/diagnostics/` (katalog jest w `.gitignore`). Tam działają komendy
+plikowe, np.
+`uv run gateway propose-profile --capture build/diagnostics/capture-*.json --profile-id AC-like-Fresh`
+i `uv run gateway validate-profile profiles/AC-like-Fresh.yaml`.
+
+Na komputerze z repozytorium to samo robi `make diagnostics-export`
+(`GATEWAY_DATA_HOST_DIR`, `GATEWAY_IMAGE_TAG`), które kopiuje pliki do
+`build/diagnostics/`.
+
+Bramka nie usuwa starych plików z `data/diagnostics/`. Usuwasz je ręcznie,
+gdy nie są już potrzebne:
+
+```bash
+docker run --rm --user 0 --entrypoint /bin/sh -v "$PWD/data":/data gateway:<sha> \
+  -c "rm -f /data/diagnostics/*.json"
+```
+
 ## Ograniczenia
 
 - `network_mode: host` w Docker Desktop na Windows działa inaczej niż na

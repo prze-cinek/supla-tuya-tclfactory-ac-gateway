@@ -91,7 +91,12 @@
         "capabilities": {"$ref": "#/$defs/Capabilities"},
         "state": {"$ref": "#/$defs/HvacState"},
         "connection_state": {"$ref": "#/$defs/ConnectionState"},
-        "state_revision": {"type": "integer", "minimum": 0}
+        "state_revision": {"type": "integer", "minimum": 0},
+        "diagnostic_only": {
+          "type": "boolean",
+          "default": false,
+          "description": "Extension of C3 v1 from U3 (BR8.3): true for a device with the profile diagnostic-only. Such a device keeps its channel range but gets no SUPLA channels; the gateway leaves it out of snapshot and device_added and sends no state_update for it, so the SUPLA process never sees true here. Owner U5 may move this decision to U6."
+        }
       }
     },
     "hello": {

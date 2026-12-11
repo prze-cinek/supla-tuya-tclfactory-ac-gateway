@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from gateway.registry.config import DeviceConfig, SecretSource, TransportKind
+from gateway.secrets.env import DeviceSecrets
 from gateway.transport.base import (
     DiscoveredDevice,
     TransportAuthError,
@@ -26,6 +27,7 @@ from gateway.transport.fake import (
     FakeDevice,
     FakeTuyaTransport,
 )
+from gateway.transport.tinytuya import TinyTuyaTransport
 
 
 class Changes:
@@ -146,14 +148,19 @@ def make_device() -> DeviceConfig:
     return DeviceConfig("test-sim", "Sim", "test-sim-ac", "192.0.2.10", SecretSource("A", "B"))
 
 
-def test_factory_creates_fakes_and_refuses_tinytuya_in_u1() -> None:
+def test_factory_creates_fakes_and_needs_secrets_for_tinytuya() -> None:
     fake_factory = TransportFactory(TransportKind.FAKE)
     transport = fake_factory.create(make_device(), None)
     assert isinstance(transport, FakeTuyaTransport)
     assert fake_factory.fakes == {"test-sim": transport}
     with pytest.raises(TransportUnavailableError) as caught:
         TransportFactory(TransportKind.TINYTUYA).create(make_device(), None)
-    assert "arrives in unit U3" in str(caught.value)
+    assert "device_id and local_key for GATEWAY_TRANSPORT=tinytuya" in str(caught.value)
+    real = TransportFactory(TransportKind.TINYTUYA).create(
+        make_device(), DeviceSecrets("test-tuya-id", "test-local-key01")
+    )
+    assert isinstance(real, TinyTuyaTransport)
+    assert "test-local-key01" not in repr(real)
 
 
 async def test_control_socket_sets_mode_injects_and_lists_writes(tmp_path: Path) -> None:

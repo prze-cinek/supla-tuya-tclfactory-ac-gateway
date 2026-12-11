@@ -16,6 +16,11 @@ comes from the stored channel allocation), ``subscribe`` for
 connected (the SUPLA process and, in tests, the test bridge client); events
 go to every session, ``command_result`` to the session that sent the
 command.
+
+A device with ``diagnostic_only`` (profile ``diagnostic-only``, BR8.3 of
+U3) keeps its channel range in the core, but the bridge creates no SUPLA
+channels for it: it is left out of ``snapshot`` and ``device_added``, and
+no ``state_update`` or ``device_removed`` is sent for it.
 """
 
 from __future__ import annotations
@@ -46,6 +51,7 @@ from gateway.state.model import (
     DeviceRemovedEvent,
     DeviceView,
     Event,
+    SnapshotEvent,
     StateUpdateEvent,
     SubscriptionOverflowError,
     UnknownDeviceError,
@@ -156,6 +162,8 @@ class BridgeServer:
         self.heartbeat_interval_s, self.heartbeat_timeout_s = heartbeat
         self.sessions: dict[str, BridgeSession] = {}
         self.last_heartbeat: float | None = None
+        self._diagnostic: set[str] = set()
+        """Devices with ``diagnostic_only`` (BR8.3): never sent to the SUPLA process."""
         self._server: asyncio.AbstractServer | None = None
         self._events: asyncio.Task[None] | None = None
 
@@ -295,7 +303,9 @@ class BridgeServer:
         session.send({"v": PROTOCOL_VERSION, "type": "snapshot", "devices": self._snapshot()})
 
     def _snapshot(self) -> list[dict[str, Any]]:
-        return [view.to_dict() for view in self.core.snapshot()]
+        views = self.core.snapshot()
+        self._diagnostic = {view.device_id for view in views if view.diagnostic_only}
+        return [view.to_dict() for view in views if not view.diagnostic_only]
 
     def _command(self, session: BridgeSession, message: dict[str, Any]) -> None:
         task = asyncio.create_task(self._run_command(session, message))
@@ -346,6 +356,18 @@ class BridgeServer:
                 )
 
     def _broadcast(self, event: Event) -> None:
+        if isinstance(event, SnapshotEvent):
+            self._diagnostic = {view.device_id for view in event.devices if view.diagnostic_only}
+        elif isinstance(event, DeviceAddedEvent) and event.device.diagnostic_only:
+            self._diagnostic.add(event.device.device_id)
+        elif isinstance(event, DeviceRemovedEvent) and event.device_id in self._diagnostic:
+            self._diagnostic.discard(event.device_id)
+        elif event.target in self._diagnostic:
+            return  # BR8.3: no SUPLA channels, so no state for them either
+        else:
+            self._forward(event)
+
+    def _forward(self, event: Event) -> None:
         if isinstance(event, StateUpdateEvent):
             self._send_all(
                 {

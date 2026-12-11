@@ -6,7 +6,9 @@ current call of every supervisor runs. A call longer than
 2 x ``transport_call_s`` makes the supervisor hung: StateSync abandons it
 (its thread is a daemon thread and its results are ignored) and starts a
 new generation with a new transport instance. The watchdog never calls a
-transport itself.
+transport itself; abandoning the supervisor calls the lock-free
+``transport.abandon()`` of the old instance, which closes its connection so
+the hung call ends.
 
 ``AbandonedThreads`` tracks abandoned threads as sets of thread ids: one set
 per device and one for the gateway. A thread that ends removes its id from

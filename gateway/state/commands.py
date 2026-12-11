@@ -53,7 +53,7 @@ def value_fits(mapping: DatapointMapping, value: Any) -> bool:
         too_low = mapping.minimum is not None and value < mapping.minimum
         too_high = mapping.maximum is not None and value > mapping.maximum
         return not (too_low or too_high) and _fits_step(mapping, value)
-    if mapping.type == "enum":
+    if mapping.type in ("enum", "composite"):
         return isinstance(value, str) and value in mapping.values
     return isinstance(value, str)
 

@@ -1,0 +1,54 @@
+[
+  {
+    "name": "Test unit B",
+    "id": "fakedevice0000000b01",
+    "key": "fake-key-b-0001",
+    "mac": "02:00:00:00:00:b1",
+    "uuid": "fake-uuid-b-0001",
+    "ip": "192.0.2.21",
+    "category": "kt",
+    "version": "3.3",
+    "mapping": {
+      "1": {"code": "switch", "type": "Boolean", "values": {}},
+      "2": {
+        "code": "temp_set",
+        "type": "Integer",
+        "values": {"unit": "C", "min": 160, "max": 880, "scale": 1, "step": 5}
+      },
+      "3": {
+        "code": "temp_current",
+        "type": "Integer",
+        "values": "{\"unit\":\"C\",\"min\":-20,\"max\":100,\"scale\":0,\"step\":1}"
+      },
+      "4": {
+        "code": "mode",
+        "type": "Enum",
+        "values": {"range": ["cold", "hot", "wet", "wind", "auto"]}
+      },
+      "136": {
+        "code": "temp_set_f",
+        "type": "Integer",
+        "values": {"unit": "F", "min": 61, "max": 88, "scale": 0, "step": 1}
+      }
+    }
+  },
+  {
+    "name": "Test unit A",
+    "id": "fakedevice0000000a01",
+    "key": "fake-key-a-0001",
+    "mac": "02:00:00:00:00:a1",
+    "uuid": "fake-uuid-a-0001",
+    "category": "kt",
+    "mapping": {
+      "1": {"code": "switch", "type": "Boolean", "values": {}},
+      "2": {
+        "code": "temp_set",
+        "type": "Integer",
+        "values": {"unit": "C", "min": 1600, "max": 3100, "scale": 2, "step": 50}
+      },
+      "7": {"code": "mode_auto", "type": "Boolean", "values": {}},
+      "9": {"code": "mode_dry", "type": "Boolean", "values": {}},
+      "12": {"code": "heat", "type": "Boolean", "values": {}}
+    }
+  }
+]

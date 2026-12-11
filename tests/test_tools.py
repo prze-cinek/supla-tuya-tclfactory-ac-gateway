@@ -17,6 +17,7 @@ from tools import (
     check_helpers_untracked,
     check_image_files,
     check_notices,
+    check_research_docs,
     check_submodule,
     check_workflow_pins,
     e2e_cloud,
@@ -665,3 +666,77 @@ def test_resources_main_reports_failure_with_exit_code_2(
     assert code == 2
     assert "measurement failed" in capsys.readouterr().err
     assert not (tmp_path / "r.json").exists()
+
+
+# --- identifiers in research documents (NFR3.21, plan Step 10) ---------------------------
+
+FAKE_DEVICE_ID = "bf0a1b2c3d4e5f6g7h8i9j"  # 22 characters [0-9a-z], made up
+
+
+@pytest.mark.parametrize(
+    ("line", "kind"),
+    [
+        (f"Urządzenie {FAKE_DEVICE_ID} odpowiada na 3.3", "device_id"),
+        ("local_key: abc-not-a-placeholder", "secret_field"),
+        ('"uuid": "u-1234"', "secret_field"),
+        ("owner_id = 42", "secret_field"),
+        ("klucz 'ab12CD34ef56GH78' w cudzysłowie", "local_key"),
+        ("MAC 02:00:00:00:00:01", "mac"),
+        ("pozycja 52.22977, 21.01178", "coordinates"),
+        ("adres 10.0.0.5", "ipv4"),
+    ],
+)
+def test_research_check_reports_every_pattern(tmp_path: Path, line: str, kind: str) -> None:
+    findings = check_research_docs.scan_text(tmp_path / "doc.md", f"# Tytuł\n\n{line}\n")
+    assert [(f.line, f.kind) for f in findings] == [(3, kind)]
+
+
+def test_research_check_allows_digests_placeholders_and_documentation_ips(tmp_path: Path) -> None:
+    text = (
+        f"commit {FULL_SHA} i obraz {DIGEST}\n"
+        "local_key: <z pliku .env>\nkey: ${TEST_KEY}\nuid: null\n"
+        "adres 192.0.2.10, wersja 3.3, TinyTuya 1.21.1, skrót dev-0a1b2c3d\n"
+        "local_key_env: SALON_LOCAL_KEY\n"
+    )
+    assert check_research_docs.scan_text(tmp_path / "doc.md", text) == []
+
+
+def test_research_check_skips_marked_examples(tmp_path: Path) -> None:
+    text = (
+        "<!-- example -->\n"
+        f"device_id {FAKE_DEVICE_ID}\n"
+        "\n"
+        "<!-- example -->\n"
+        "```\nip 10.0.0.9\n\nmac 02:00:00:00:00:02\n```\n"
+        "adres 10.0.0.7\n"
+    )
+    findings = check_research_docs.scan_text(tmp_path / "doc.md", text)
+    assert [(f.line, f.kind) for f in findings] == [(10, "ipv4")]
+
+
+def test_research_check_on_repository_and_main(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert check_research_docs.main([]) == 0
+    root = tmp_path / "repo"
+    write(root / "docs" / "research" / "a.md", f"skrót {FULL_SHA}\n")
+    write(root / "profiles" / "p.yaml", "# device 10.0.0.5\n")
+    assert check_research_docs.main(["--root", str(root)]) == 1
+    error = capsys.readouterr().err
+    assert "profiles/p.yaml:1: ipv4" in error
+    assert "10.0.0.5" not in error
+
+
+def test_diagnostics_export_target_copies_only_diagnostics(repo_root: Path) -> None:
+    result = subprocess.run(
+        ["make", "-n", "diagnostics-export", "GATEWAY_DATA_HOST_DIR=./data"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert 'mkdir -p "build/diagnostics"' in result.stdout
+    assert '$(realpath "build/diagnostics")":/out' in result.stdout
+    assert "cp -r /data/diagnostics/. /out/" in result.stdout
+    assert '$(realpath "./data")":/data:ro' in result.stdout
+    assert "chown -R" in result.stdout

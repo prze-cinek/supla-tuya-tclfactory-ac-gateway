@@ -19,7 +19,8 @@ full state, starts monitoring and reads the whole state every
 drops reports of an older generation. A failed call or connection attempt
 goes to ``ConnectionTracker``; the supervisor waits the returned delay and
 connects again. The hang watchdog abandons a supervisor whose call runs
-longer than 2 x ``transport_call_s`` (``abandon``).
+longer than 2 x ``transport_call_s`` (``abandon``, which also calls the
+lock-free ``transport.abandon()``).
 """
 
 from __future__ import annotations
@@ -215,11 +216,19 @@ class DeviceSupervisor:
                 await asyncio.wait_for(asyncio.shield(self._exited), wait_s)
 
     def abandon(self) -> int | None:
-        """Give up this generation (hung call): ignore its results, let the thread end alone."""
+        """Give up this generation (hung call): ignore its results, let the thread end alone.
+
+        ``transport.abandon()`` (lock-free) closes the connection, so a call
+        hung on the socket ends soon instead of holding its thread.
+        """
         self.abandoned = True
         self._cancel_task()
         self._fail_jobs()
         self.thread.finish()
+        try:
+            self.transport.abandon()
+        except Exception:  # C1 says abandon never raises; a broken one must not stop StateSync
+            LOG.exception("transport abandon failed device=%s", self.device_id)
         return self.thread_ident
 
     def _cancel_task(self) -> None:

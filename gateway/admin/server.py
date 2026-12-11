@@ -12,7 +12,12 @@ JSON gets ``invalid``, a ``v`` other than 1 gets ``unsupported_version``,
 and the connection stays open. Requests: ``list_devices``, ``read_dps``,
 ``monitor`` (events with the request id until ``cancel`` or disconnect),
 ``cancel``, ``raw_write`` (only with ``confirmed: true``) and
-``reset_device``. C7 errors are mapped to C5 codes in ``error_code``. Every
+``reset_device``. U3 adds ``discover`` (``timeout_s`` 1-60, default 10;
+one discovery at a time, a second one gets ``device_busy``), ``monitor``
+with ``raw: true`` (only ``raw_dps`` events: the raw DPs that changed,
+unknown DPs included) and ``device_hash`` with ``protocol_version`` in
+``list_devices`` and ``read_dps``. C7 errors are mapped to C5 codes in
+``error_code``. Every
 answer goes through the redaction list. Several sessions may be open; a
 closed session ends only its own streams.
 """
@@ -40,6 +45,8 @@ from gateway.state.model import (
     CoreError,
     DeviceBusyError,
     DeviceOfflineError,
+    Event,
+    RawDpsEvent,
     ResetRefusedError,
     SnapshotEvent,
     SubscriptionOverflowError,
@@ -53,6 +60,8 @@ SOCKET_NAME = "admin.sock"
 DIR_MODE = 0o700
 SOCKET_MODE = 0o600
 ROOT_UID = 0
+DEFAULT_DISCOVERY_S = 10.0
+MAX_DISCOVERY_S = 60
 _CREDENTIALS = struct.Struct("3i")
 
 PeerCredentials = tuple[int, int, int]
@@ -105,6 +114,15 @@ def _string(message: dict[str, Any], key: str) -> str:
     if not isinstance(value, str) or not value:
         raise RequestError("invalid", f"{key} must be a non-empty string")
     return value
+
+
+def _timeout(message: dict[str, Any]) -> float:
+    value = message.get("timeout_s", DEFAULT_DISCOVERY_S)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise RequestError("invalid", "timeout_s must be a number")
+    if not 1 <= value <= MAX_DISCOVERY_S:
+        raise RequestError("invalid", f"timeout_s must be between 1 and {MAX_DISCOVERY_S}")
+    return float(value)
 
 
 class AdminServer:
@@ -254,7 +272,12 @@ class AdminServer:
         elif kind == "read_dps":
             self._spawn(session, request_id, self._read_dps(_string(message, "device_id")))
         elif kind == "monitor":
-            self._start_monitor(session, request_id, _string(message, "device_id"))
+            raw = message.get("raw", False)
+            if not isinstance(raw, bool):
+                raise RequestError("invalid", "raw must be true or false")
+            self._start_monitor(session, request_id, _string(message, "device_id"), raw=raw)
+        elif kind == "discover":
+            self._spawn(session, request_id, self._discover(_timeout(message)))
         elif kind == "cancel":
             target = _string(message, "target_request_id")
             stream = session.streams.pop(target, None)
@@ -296,7 +319,17 @@ class AdminServer:
 
     async def _read_dps(self, device_id: str) -> dict[str, Any]:
         snapshot = await self.core.read_dps(device_id)
-        return {"device_id": device_id, "dps": dict(snapshot.dps), "read_at": snapshot.read_at}
+        return {
+            "device_id": device_id,
+            "dps": dict(snapshot.dps),
+            "read_at": snapshot.read_at,
+            "device_hash": snapshot.device_hash,
+            "protocol_version": snapshot.protocol_version,
+        }
+
+    async def _discover(self, timeout_s: float) -> dict[str, Any]:
+        devices = await self.core.discover(timeout_s)
+        return {"devices": [device.to_dict() for device in devices]}
 
     async def _raw_write(self, device_id: str, dp: str, value: Any) -> dict[str, Any]:
         try:
@@ -317,26 +350,26 @@ class AdminServer:
         result = await self.core.reset_device(device_id)
         return result.to_dict()
 
-    def _start_monitor(self, session: AdminSession, request_id: str, device_id: str) -> None:
+    def _start_monitor(
+        self, session: AdminSession, request_id: str, device_id: str, *, raw: bool = False
+    ) -> None:
         if device_id not in self.core.connection_states():
             raise RequestError("unknown_device", f"device {device_id} is not configured")
         if request_id in session.streams:
             raise RequestError("invalid", "request_id already has a stream")
-        task = asyncio.create_task(self._monitor(session, request_id, device_id))
+        task = asyncio.create_task(self._monitor(session, request_id, device_id, raw))
         session.streams[request_id] = task
         task.add_done_callback(lambda _: session.streams.pop(request_id, None))
 
-    async def _monitor(self, session: AdminSession, request_id: str, device_id: str) -> None:
-        subscription = self.core.subscribe()
+    async def _monitor(
+        self, session: AdminSession, request_id: str, device_id: str, raw: bool
+    ) -> None:
+        subscription = self.core.subscribe(raw=raw)
         try:
             async for event in subscription:
-                if isinstance(event, SnapshotEvent):
-                    devices = [d.to_dict() for d in event.devices if d.device_id == device_id]
-                    data: dict[str, Any] = {"kind": event.kind, "devices": devices}
-                elif event.target != device_id:
+                data = _monitor_data(event, device_id, raw)
+                if data is None:
                     continue
-                else:
-                    data = event.to_dict()
                 self._send(
                     session,
                     {
@@ -353,3 +386,26 @@ class AdminServer:
             pass
         finally:
             subscription.close()
+
+
+def _monitor_data(event: Event, device_id: str, raw: bool) -> dict[str, Any] | None:
+    """The ``data`` of one monitor event, or ``None`` when the stream skips the event.
+
+    With ``raw`` only ``raw_dps`` events of the device are sent (BR8.4);
+    without it the state events of U4.
+    """
+    if raw:
+        if isinstance(event, RawDpsEvent) and event.device_id == device_id:
+            return {
+                "kind": "raw_dps",
+                "device_id": device_id,
+                "changed": dict(event.changed),
+                "at": event.at,
+            }
+        return None
+    if isinstance(event, SnapshotEvent):
+        devices = [d.to_dict() for d in event.devices if d.device_id == device_id]
+        return {"kind": event.kind, "devices": devices}
+    if event.target != device_id:
+        return None
+    return event.to_dict()

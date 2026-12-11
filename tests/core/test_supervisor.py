@@ -368,9 +368,12 @@ async def test_s22_hung_call_gets_a_new_supervisor_and_others_go_on(clock: FakeC
         ConnectionState.OFFLINE,
     ]
     assert gateway.sync.abandoned.device_count("salon") == 1
+    assert hung.abandoned  # the watchdog path closes the hung instance (transport.abandon)
+    assert not gateway.transport("bedroom").abandoned
     await tick(clock, 1.0)
     await wait_for(lambda: gateway.sync.connection_states()["salon"] == "online")
     assert len(gateway.transports["salon"]) == 2
+    assert not gateway.transports["salon"][1].abandoned
     started = clock.monotonic()
     command_id = await gateway.sync.submit_command("bedroom", {"power": True})
     await tick(clock, 0.3)

@@ -10,6 +10,19 @@ function is ``unsupported``; ``writable`` only when the profile marks it
 writable and its confidence is level 1-3 (``device_read``,
 ``device_schema``, ``device_confirmed_change``); otherwise ``read_only``.
 
+Composite functions (U3, BR8.1): ``type: composite`` describes a function
+by a set of several DPs (``dps``); ``values`` maps each model value to the
+full set of DP values. A read gives the first model value whose set matches
+the DPS (the last known raw DPS fill in DPs a report does not carry); no
+match leaves the function out of the state, with one warning per unknown
+set. A write sends the whole set (``write_dps``). The confidence and the
+access are those of the whole set. A set with other DPs than ``dps``, or
+two equal sets, reject the profile.
+
+``profile.diagnostic_only`` (U3, BR8.3) marks a profile without functions
+that only connects the device for diagnostics; the bridge creates no SUPLA
+channels for such a device.
+
 The library reads ``profiles/`` from the image and ``/data/profiles`` from
 the volume. A profile id found in two files rejects both (``duplicate
 profile id``); a profile id with a brand name is rejected (BR3.7). Reading
@@ -38,8 +51,14 @@ LOG = logging.getLogger("gateway.profiles")
 PROFILE_SCHEMA = "device-profile.schema.json"
 PROFILES_DIR = Path(__file__).resolve().parents[2] / "profiles"
 WRITABLE_CONFIDENCE = frozenset({"device_read", "device_schema", "device_confirmed_change"})
+COMPOSITE = "composite"
 DUPLICATE_PROFILE_ID = "duplicate profile id"
 UNKNOWN_PROFILE = "unknown profile"
+
+
+def same_value(left: Any, right: Any) -> bool:
+    """Equal DP values of the same kind (``True`` is not ``1``)."""
+    return isinstance(left, bool) == isinstance(right, bool) and left == right
 
 
 class Access(StrEnum):
@@ -65,7 +84,7 @@ class ProfileError(Exception):
 
 @dataclass(frozen=True)
 class DatapointMapping:
-    """One function of the HVAC model mapped to one DP (full C2 version)."""
+    """One function of the HVAC model mapped to one DP, or to a set of DPs (``composite``)."""
 
     function: str
     dp: str | None
@@ -80,12 +99,18 @@ class DatapointMapping:
     unsupported: bool = False
     mode_dependency: tuple[str, ...] = ()
     physical_confirmation: str = "none"
+    dps: tuple[str, ...] = ()
     _warned: set[str] = field(default_factory=set, compare=False, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, compare=False, repr=False)
 
     @property
+    def composite(self) -> bool:
+        return self.type == COMPOSITE
+
+    @property
     def access(self) -> Access:
-        if self.dp is None or self.unsupported:
+        known = bool(self.dps) if self.composite else self.dp is not None
+        if not known or self.unsupported:
             return Access.HIDDEN
         if self.writable and self.confidence in WRITABLE_CONFIDENCE:
             return Access.WRITABLE
@@ -93,7 +118,7 @@ class DatapointMapping:
 
     def capability(self) -> dict[str, Any]:
         entry: dict[str, Any] = {"access": self.access.value}
-        if self.type == "enum":
+        if self.type in ("enum", COMPOSITE):
             entry["values"] = list(self.values)
         for key in ("minimum", "maximum", "step"):
             value = getattr(self, key)
@@ -126,7 +151,7 @@ class DatapointMapping:
         return raw if isinstance(raw, str) else None
 
     def _warn_unknown(self, raw: Any) -> None:
-        """BR3.3: one warning per unknown raw value of this function."""
+        """BR3.3: one warning per unknown raw value (or set of values) of this function."""
         marker = repr(raw)
         with self._lock:
             if marker in self._warned:
@@ -135,15 +160,23 @@ class DatapointMapping:
         LOG.warning(
             "unknown enum value from device function=%s dp=%s value=%s",
             self.function,
-            self.dp,
+            self.dp if not self.composite else ",".join(self.dps),
             marker,
         )
 
+    def composite_to_model(self, dps: Mapping[str, Any]) -> Any:
+        """The first model value whose set matches ``dps``; ``None`` (one warning) otherwise."""
+        for model_value, combination in self.values.items():
+            if all(dp in dps and same_value(dps[dp], v) for dp, v in combination.items()):
+                return model_value
+        self._warn_unknown(tuple(dps.get(dp) for dp in self.dps))
+        return None
+
     def to_dp(self, value: Any) -> Any:
-        """Convert a validated model value to the DP value."""
+        """Convert a validated model value to the DP value (a DP map for ``composite``)."""
         if self.type == "integer":
             return round(float(value) * self._factor())
-        if self.type == "enum":
+        if self.type in ("enum", COMPOSITE):
             return self.values[value]
         return value
 
@@ -154,38 +187,59 @@ class DeviceProfile:
     test_only: bool
     datapoints: Mapping[str, DatapointMapping]
     source: ProfileSource = ProfileSource.IMAGE
+    diagnostic_only: bool = False
 
     def capabilities(self) -> dict[str, dict[str, Any]]:
         return {name: mapping.capability() for name, mapping in self.datapoints.items()}
 
-    def state_from_dps(self, dps: Mapping[str, Any]) -> dict[str, Any]:
-        """Model state of every visible function whose DP is present (unknown DPs are ignored)."""
+    def state_from_dps(
+        self, dps: Mapping[str, Any], known: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Model state of every visible function whose DP is present (unknown DPs are ignored).
+
+        A composite function is read when ``dps`` carries at least one of its
+        DPs; ``known`` (the last raw DPS) supplies the others.
+        """
         state: dict[str, Any] = {}
         for name, mapping in self.datapoints.items():
-            if mapping.access is Access.HIDDEN or mapping.dp is None or mapping.dp not in dps:
+            if mapping.access is Access.HIDDEN:
                 continue
-            value = mapping.to_model(dps[mapping.dp])
+            if mapping.composite:
+                if not any(dp in dps for dp in mapping.dps):
+                    continue
+                value = mapping.composite_to_model({**(known or {}), **dps})
+            elif mapping.dp is None or mapping.dp not in dps:
+                continue
+            else:
+                value = mapping.to_model(dps[mapping.dp])
             if value is not None:
                 state[name] = value
         return state
 
     def dps_from_changes(self, changes: Mapping[str, Any]) -> Dps:
-        """DPS for validated changes of writable functions."""
-        return {
-            str(self.datapoints[name].dp): self.datapoints[name].to_dp(value)
-            for name, value in changes.items()
-        }
+        """DPS for validated changes of writable functions (the whole set for ``composite``)."""
+        dps: Dps = {}
+        for name, value in changes.items():
+            mapping = self.datapoints[name]
+            if mapping.composite:
+                dps.update({str(dp): item for dp, item in mapping.values[value].items()})
+            else:
+                dps[str(mapping.dp)] = mapping.to_dp(value)
+        return dps
 
 
 def _mapping(name: str, entry: Mapping[str, Any]) -> DatapointMapping:
     dependency = entry.get("mode_dependency") or {}
+    values = entry.get("values", {})
+    if entry["type"] == COMPOSITE:
+        values = {str(key): {str(dp): v for dp, v in item.items()} for key, item in values.items()}
     return DatapointMapping(
         function=name,
-        dp=entry["dp"],
+        dp=entry.get("dp"),
         type=entry["type"],
         writable=entry["writable"],
         confidence=entry["confidence"],
-        values=dict(entry.get("values", {})),
+        values=dict(values),
         scale=entry.get("scale"),
         minimum=entry.get("minimum"),
         maximum=entry.get("maximum"),
@@ -193,7 +247,37 @@ def _mapping(name: str, entry: Mapping[str, Any]) -> DatapointMapping:
         unsupported=entry.get("unsupported", False),
         mode_dependency=tuple(str(mode) for mode in dependency.get("modes", ())),
         physical_confirmation=entry.get("physical_confirmation", "none"),
+        dps=tuple(str(dp) for dp in entry.get("dps", ())),
     )
+
+
+def _combination_key(combination: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+    return tuple(sorted((dp, repr(value)) for dp, value in combination.items()))
+
+
+def composite_issues(name: str, mapping: DatapointMapping) -> list[ValidationIssue]:
+    """BR8.1, BR7.1: every set has exactly the DPs of ``dps`` and no two sets are equal."""
+    path = f"datapoints.{name}.values"
+    expected = set(mapping.dps)
+    issues: list[ValidationIssue] = []
+    seen: dict[tuple[tuple[str, str], ...], str] = {}
+    for model_value, combination in mapping.values.items():
+        if set(combination) != expected:
+            issues.append(
+                ValidationIssue(
+                    f"{path}.{model_value}", f"values for exactly the DPs {sorted(expected)}"
+                )
+            )
+            continue
+        key = _combination_key(combination)
+        if key in seen:
+            issues.append(
+                ValidationIssue(
+                    f"{path}.{model_value}", f"a set different from the one of {seen[key]}"
+                )
+            )
+        seen.setdefault(key, str(model_value))
+    return issues
 
 
 def parse_profile(
@@ -221,19 +305,31 @@ def parse_profile(
             ],
         )
     datapoints = {name: _mapping(name, entry) for name, entry in document["datapoints"].items()}
+    issues = [
+        issue
+        for name, mapping in datapoints.items()
+        if mapping.composite
+        for issue in composite_issues(name, mapping)
+    ]
+    if issues:
+        raise ProfileError(profile_id, issues)
     return DeviceProfile(
         profile_id=profile_id,
         test_only=bool(profile.get("test_only", False)),
         datapoints=datapoints,
         source=source,
+        diagnostic_only=bool(profile.get("diagnostic_only", False)),
     )
 
 
 def validate_profile(profile: DeviceProfile) -> list[ValidationIssue]:
-    """Check every mapping both ways for the CLI in U3 (BR3.6); the profile is not changed."""
+    """Check every mapping both ways for the CLI (BR3.6, BR7.1); the profile is not changed."""
     issues: list[ValidationIssue] = []
     for name, mapping in profile.datapoints.items():
         path = f"datapoints.{name}"
+        if mapping.composite:
+            issues.extend(_composite_round_trip(name, mapping))
+            continue
         if mapping.type == "enum":
             dp_values = list(mapping.values.values())
             if len({repr(value) for value in dp_values}) != len(dp_values):
@@ -246,6 +342,19 @@ def validate_profile(profile: DeviceProfile) -> list[ValidationIssue]:
                     )
         if mapping.type == "integer":
             issues.extend(_integer_round_trip(path, mapping))
+    return issues
+
+
+def _composite_round_trip(name: str, mapping: DatapointMapping) -> list[ValidationIssue]:
+    issues = composite_issues(name, mapping)
+    if issues:
+        return issues
+    for model_value in mapping.values:
+        if mapping.composite_to_model(mapping.to_dp(model_value)) != model_value:
+            issues.append(
+                ValidationIssue(f"datapoints.{name}.values", "sets that map model->DP->model")
+            )
+            break
     return issues
 
 

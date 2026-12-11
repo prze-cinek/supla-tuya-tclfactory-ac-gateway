@@ -22,6 +22,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Walking skeleton (część B jednostki U1) | ukończony lokalnie; pierwszy `make e2e-cloud` autora 2026-12-11 | `skeleton: end-to-end slice with fake transport and SUPLA app` |
 | Poprawki szkieletu po teście w SUPLA Cloud i recenzji kodu (Step 26) | ukończone lokalnie; ponowny `make e2e-cloud` czeka na autora | `skeleton-fixes: main thermometer channel, stable subdevice ids, review follow-ups` |
 | Faza 5: rdzeń Pythona (jednostka U4 `u4-core-runtime`) | ukończona lokalnie; `make check` zielone | `u4-core-runtime: core runtime with registry, secret store, profiles, state sync, observability and admin socket` |
+| Fazy 2 i 4: transport Tuya LAN, badania i diagnostyka (jednostka U3 `u3-tuya-research-diagnostics`) | ukończone lokalnie; `make check` zielone; sesje P1 i P2 czekają na autora | `u3-tuya-research-diagnostics` |
 
 ---
 
@@ -636,6 +637,194 @@ Jednostka U3 `u3-tuya-research-diagnostics` (Faza 2): prawdziwy transport
 Tuya LAN (C1), narzędzia badania i diagnostyki DPS oraz CLI przez socket
 administracyjny C5 (`docker exec`), potem odczyt DPS z fizycznego
 klimatyzatora przez autora. Warunek startu: zgoda autora po tym podsumowaniu.
+
+---
+
+## Fazy 2 i 4: transport Tuya LAN, badania i diagnostyka (jednostka U3 `u3-tuya-research-diagnostics`)
+
+Plan: `aidlc/spaces/default/intents/261210-supla-tuya-gateway/construction/u3-tuya-research-diagnostics/code-generation/code-generation-plan.md`
+(kroki 1–14). Metodyka test-after. Numery faz pochodzą z nazewnictwa
+projektu: Faza 2 to badania TinyTuya i rodzin urządzeń, Faza 4 to
+diagnostyka DPS.
+
+### Ukończone elementy
+
+- **Transport C1 na TinyTuya 1.21.1** (`gateway/transport/tinytuya.py`,
+  `gateway/transport/tinytuya_adapter.py`): jedno trwałe połączenie na
+  urządzenie, blokada z pierwszeństwem nadzorcy, wykrywanie wersji (ostatnia
+  wykryta, potem 3.3, 3.4, 3.5, 3.1), mapowanie kodów 914, 901, 902, 904,
+  905, wykrywanie złego klucza na 3.3 (trzecie podejrzenie z rzędu daje
+  `auth_error`), monitoring w osobnym wątku z heartbeatem, `reconnect` i
+  `abandon()`. Wybór przez `GATEWAY_TRANSPORT=tinytuya`.
+- **`abandon()` w interfejsie C1** (`gateway/transport/base.py`): strażnik
+  zawieszeń U4 porzuca nadzorcę, a nadzorca woła `transport.abandon()` bez
+  blokady; zawieszone wywołanie kończy się, zamiast trzymać wątek.
+  `FakeTuyaTransport` też ma `abandon()`. Opis w `contract-summary.md` (C1).
+- **Discovery** (`gateway/transport/discovery.py`): nasłuch UDP 6666, 6667 i
+  7000, wynik bez pełnego `device_id` (`dev-<8 znaków sha256>`); żądanie C5
+  `discover` i `Admin.discover`, jedno naraz.
+- **Rozszerzenia rdzenia U4:** zdarzenie `RawDps` i `monitor` z `raw: true`
+  w C5 (także DP spoza profilu), pola `device_hash` i `protocol_version` w
+  `list_devices` i `read_dps`, katalog `/data/diagnostics` (0700).
+- **Profile C2:** typ `composite` (funkcja opisana kompletem kilku DP),
+  `profile.diagnostic_only` i wbudowany profil `diagnostic-only` (urządzenie
+  w snapshocie C7, zakres kanałów zostaje, most nie tworzy kanałów SUPLA).
+  Pierwsze profile: `profiles/AC-like-Fresh.yaml` (rodzina B) i
+  `profiles/AC-like-Teta.yaml` (rodzina A, szkic).
+- **CLI diagnostyczne** (`gateway/diagnostics/`, `gateway/cli.py`), tylko
+  przez działającą bramkę: `discover`, `list-devices`, `inspect`, `monitor`,
+  `test-read`, `test-write` (potwierdzenie, snapshot przed i po, diff,
+  przywracanie), `reset-device`, kreator `capture` (kroki z funkcjami
+  `fresh` i `fresh_fan`, pilot i Smart Life), oraz komendy plikowe
+  `compare-snapshots`, `propose-profile` i `validate-profile`. Komunikaty po
+  angielsku i po polsku (`--lang pl` albo `GATEWAY_CLI_LANG=pl`). Wyniki są
+  zanonimizowane i zapisane w `/data/diagnostics` z trybem 0600.
+- **Redagowanie logów biblioteki:** logger `tinytuya` i root dostają
+  formatter redagujący w `gateway run` i w CLI.
+- **Dokumenty badawcze:** `docs/research/tinytuya-transport.md`,
+  `docs/research/tcl-family-research.md`, `docs/research/dps-evidence-table.md`
+  (tylko numery DP, kody, typy, zakresy i wartości z odczytu z 2026-12-11).
+- **Narzędzia:** `tools/check_research_docs.py` (krok 1 `make check` i cel
+  `make research-check`), cel `make diagnostics-export` (katalog docelowy
+  można zmienić zmienną `DIAGNOSTICS_EXPORT_DIR`), wpis allowlist gitleaks
+  dla fałszywego klucza symulatora, nowa sekcja eksportu diagnostyki w
+  `docs/next-steps/nas-deployment.md`.
+- **Licencje:** TinyTuya (MIT) i nowe zależności w `THIRD_PARTY_NOTICES.md`,
+  `LICENSES/MPL-2.0.txt`.
+
+### Polecenia i testy
+
+| Polecenie | Co sprawdza |
+|---|---|
+| `make check` | kroki 1–9 blokują, krok 10 (zasoby) tylko raportuje |
+| `make cov-python` | 373 testy Pythona, próg pokrycia 80% |
+| `make cov-cpp` | 55 testów C++ bez zmian, `gcovr --fail-under-line 80` |
+| `make e2e` | 13 testów end-to-end w kontenerze |
+| `make research-check` | brak identyfikatorów w `docs/research/` i `profiles/` |
+| `uv run gateway validate-profile profiles/AC-like-Fresh.yaml` | schemat C2 i mapowanie w obie strony |
+
+Nowe testy (88 w plikach U3):
+- `tests/transport/`: transport z prawdziwą klasą TinyTuya i symulatorem
+  `fake_tuya_server.py` (T1, T1a, T2, T3, T4, T15, NFR2.11, `abandon()`),
+  8 instancji z jedną milczącą (NFR10.7), discovery, oraz
+  `test_gateway_run.py`: `gateway run` z `GATEWAY_TRANSPORT=tinytuya`, jedno
+  urządzenie `diagnostic-only`, `inspect` przez C5 i zmiana push widoczna w
+  `monitor` z `raw: true`;
+- `tests/diagnostics/`: anonimizacja, CLI (T6, T7, T12), `capture` (T8,
+  T14), `propose-profile` i `validate-profile` (T9, T10);
+- `tests/core/test_raw_monitor.py`, `tests/core/test_composite_profiles.py`
+  (T11, T13); w `tests/core/test_supervisor.py` test S22 sprawdza też, że
+  porzucony transport dostał `abandon()`;
+- `tests/test_tools.py`: wzorce `check_research_docs.py` i cel
+  `diagnostics-export`;
+- `tests/e2e/test_container.py`: `gateway list-devices --json` i
+  `gateway inspect` przez `docker exec` (z `device_hash`, bez sekretów),
+  tryby `/data/diagnostics` 0700 i pliku 0600, `test-write` bez `--confirm`
+  z kodem 3, CLI bez bramki z kodem 2, `make diagnostics-export` z
+  właścicielem użytkownika hosta.
+
+### Wyniki
+
+- `make check`: zielone, kroki 1–10 (2026-12-11).
+- Pokrycie Pythona: 92,87% (6612 instrukcji, `pytest-cov`, gałęzie
+  włączone). Pokrycie C++: 88% linii (826 z 935, `gcovr`, kod C++ bez zmian).
+- Test end-to-end: 13 testów przechodzi.
+- Zasoby (`make resources-quick`, 8 urządzeń `FakeTuyaTransport`, 60 s):
+  RSS najwyżej 50,3 MB (budżet 150 MB), średnie CPU 0,07% (budżet 2%).
+- gitleaks (historia, zmiany w indeksie, system plików obrazu), pip-audit i
+  OSV-Scanner: brak znalezisk. Dodatkowo gitleaks w trybie `git --staged`
+  na wszystkich 114 plikach tej zmiany (tymczasowy indeks w `build/`, bez
+  zmiany indeksu autora): brak znalezisk.
+- Oba profile przechodzą `validate-profile` i `tools/check_research_docs.py`.
+
+### Ograniczenia
+
+- CLI działa tylko przez działającą bramkę (decyzja Q2); bez bramki komendy
+  urządzenia kończą się kodem 2.
+- `discover` potrzebuje `network_mode: host`, bo nasłuchuje rozgłoszeń UDP.
+- `AC-like-Fresh`: zapisywalne tylko `power`, `target_temperature` i `mode`.
+  Zakres temperatury zadanej jest zawężony do 16–31 °C (schemat dopuszcza
+  16,0–88,0). Swing, wentylator i funkcje świeżego powietrza nie są jeszcze
+  zmapowane.
+- `AC-like-Teta`: nic nie jest zapisywalne do czasu odczytu z urządzenia
+  rodziny A.
+- Komentarz przy `GATEWAY_TRANSPORT` w `.env.example` dalej mówi, że jest
+  tylko transport symulowany; do sesji P1 trzeba ustawić `tinytuya`.
+
+### UNVERIFIED
+
+- Znaczenie DP rodziny B spoza schematu (25 DP z odczytu) i mapowanie
+  wartości trybu poza `hot`.
+- Zachowanie urządzeń przy kodach TinyTuya innych niż 914.
+- Discovery w sieci autora.
+- Model rodziny A (roboczo `AC-like-Teta`).
+
+### REQUIRES_PHYSICAL_DEVICE
+
+- Wersja protokołu i odczyt rodziny A; tryb jako komplet flag (chłodzenie
+  jako „wszystkie flagi wyłączone” to `HYPOTHESIS`).
+- Czy klimatyzator przyjmuje tylko jedno połączenie lokalne naraz (np. przy
+  otwartej aplikacji Smart Life).
+- Czy zmiany z pilota przychodzą jako ramki push w monitoringu.
+- Zły klucz na 3.3 na prawdziwym urządzeniu (w testach tylko symulator).
+- Rzeczywisty zakres nastaw temperatury.
+
+### Instrukcja dla autora: sesje P1 i P2
+
+Sesja P1, klimatyzator Fresh (rodzina B):
+
+1. W `<repo>/.env` ustaw
+   `GATEWAY_TRANSPORT=tinytuya` oraz dwie zmienne z sekretami Fresh, np.
+   `FRESH_DEVICE_ID=...` i `FRESH_LOCAL_KEY=...` (plik jest poza git).
+2. W `<repo>/config/gateway.yaml` dodaj
+   urządzenie z profilem `diagnostic-only`:
+
+   ```yaml
+     - id: fresh
+       name: Fresh
+       profile: diagnostic-only
+       connection:
+         address: <adres IP klimatyzatora>
+         protocol_version: "3.3"
+         device_id_env: FRESH_DEVICE_ID
+         local_key_env: FRESH_LOCAL_KEY
+   ```
+
+3. Uruchom bramkę: `docker compose up -d` w
+   `<repo>`.
+4. Sprawdź połączenie i odczyt:
+   `docker exec -it supla-tuya-gateway gateway list-devices --lang pl` i
+   `docker exec -it supla-tuya-gateway gateway inspect --device fresh --lang pl`.
+5. Przejdź kreator:
+   `docker exec -it supla-tuya-gateway gateway capture --device fresh --lang pl`.
+   Każdą funkcję zmień najpierw pilotem, potem w Smart Life; `s` pomija
+   krok, `q` kończy i zapisuje.
+6. Skopiuj wyniki na komputer: `make diagnostics-export` w
+   `<repo>`. Pliki trafią do
+   `<repo>/build/diagnostics/`.
+7. Zaproponuj profil (na hoście; schemat chmury zostaje poza repozytorium):
+   `uv run gateway propose-profile --capture build/diagnostics/capture-*.json --schema <repo>/helpers/devices.json --profile-id AC-like-Fresh --out build/diagnostics/AC-like-Fresh.proposed.yaml`,
+   potem `uv run gateway validate-profile build/diagnostics/AC-like-Fresh.proposed.yaml`.
+   Porównaj propozycję z `<repo>/profiles/AC-like-Fresh.yaml`.
+8. Po decyzji zmień `profile: diagnostic-only` na `profile: AC-like-Fresh` i
+   zrestartuj bramkę; numery kanałów zostają te same.
+
+Sesja P2, urządzenie rodziny A: te same kroki z osobnymi zmiennymi
+sekretów, `protocol_version: auto` (bramka wykryje wersję i pokaże ją w
+`list-devices`), kreator z naciskiem na krok `mode` (który komplet flag
+odpowiada któremu trybowi) i `--profile-id AC-like-Teta`.
+
+Do analizy przekaż tylko zanonimizowane pliki z `build/diagnostics/` (bez
+`.env` i plików z `helpers/`).
+
+### Następny etap
+
+Jednostka U5 `u5-bridge-contract` (Fazy 3 i 7): kontrakt mostu między
+rdzeniem a procesem SUPLA (`docs/ipc-protocol.md`, ADR 0002–0006, schemat
+wiadomości, testy kontraktowe) i pełny most po stronie Pythona, w tym
+przejęcie pola `diagnostic_only` w C3. Równolegle sesje P1 i P2 autora, a po
+nich poprawione profile z `propose-profile`. Warunek startu: zgoda autora po
+podsumowaniu tej fazy.
 
 ---
 

@@ -1,0 +1,98 @@
+# Tabela dowodów DP (Fazy 2 i 4)
+
+Jeden wiersz to jeden `EvidenceRow` (encja U3): rodzina, DP, kod ze schematu
+chmury, typ, zakres, wartość z odczytu, znaczenie i poziom dowodu. Tabela
+nie zawiera identyfikatorów urządzeń, kluczy, adresów IP ani MAC (BR9.1).
+Opis rodzin jest w `docs/research/tcl-family-research.md`.
+
+Źródła:
+- `schemat`: schemat DP z Tuya Cloud dla urządzeń autora (tylko numery,
+  kody, typy i zakresy);
+- `odczyt`: odczyt lokalny `status()` z 2026-12-11 na protokole 3.3
+  (rodzina B, klimatyzator „Fresh”);
+- `test`: zapis DP 1 = `false` z 2026-12-11, potwierdzony przez autora
+  („tak wyłączył się”).
+
+Poziomy dowodu (BR6.2, decyzja Q5):
+- `device_confirmed_change`: zmiana potwierdzona na urządzeniu (poziom 3);
+- `device_schema`: DP w schemacie tego urządzenia i w odczycie (poziom 2);
+- `device_read`: DP tylko w odczycie (poziom 1); znaczenie `UNVERIFIED`;
+- `hypothesis`: DP tylko w schemacie albo przypisanie niepewne.
+
+Typ i zakres bez schematu są wywnioskowane z jednej wartości odczytu
+(`inferred`). Znaczenie DP spoza schematu jest `UNVERIFIED` do kreatora
+`capture`; wpis w kolumnie „Znaczenie” z dopiskiem `HYPOTHESIS` to tylko
+przypuszczenie.
+
+## Rodzina B (profil `AC-like-Fresh`)
+
+| Rodzina | DP | Kod ze schematu | Typ | Zakres | Wartość z odczytu | Znaczenie | Poziom dowodu |
+|---|---|---|---|---|---|---|---|
+| B | 1 | `switch` | bool | — | `true` | zasilanie; `false` wyłącza (test) | `device_confirmed_change` |
+| B | 2 | `temp_set` | int, °C | 160–880, `scale` 1, krok 5 | `230` | temperatura zadana, 23,0 °C | `device_schema` |
+| B | 3 | `temp_current` | int, °C | `scale` 0 | `24` | temperatura w pomieszczeniu, 24 °C | `device_schema` |
+| B | 4 | `mode` | enum | `cold`, `hot`, `wet`, `wind`, `auto` | `"hot"` | tryb pracy | `device_schema` |
+| B | 5 | — | string (inferred) | — | `"low"` | prędkość wentylatora (HYPOTHESIS) | `device_read` |
+| B | 18 | `humidity_current` | int | — | `0` | wilgotność w pomieszczeniu | `device_schema` |
+| B | 20 | — | int (inferred) | — | `0` | UNVERIFIED | `device_read` |
+| B | 101 | — | int (inferred) | — | `0` | UNVERIFIED | `device_read` |
+| B | 102 | — | string (inferred) | — | `"low"` | inna funkcja, np. wentylator świeżego powietrza (HYPOTHESIS) | `device_read` |
+| B | 103 | — | bool (inferred) | — | `false` | UNVERIFIED | `device_read` |
+| B | 105 | — | string (inferred) | — | `"off"` | inna funkcja (HYPOTHESIS) | `device_read` |
+| B | 110 | — | int (inferred) | — | `21107327` | UNVERIFIED | `device_read` |
+| B | 113 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
+| B | 114 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
+| B | 116 | — | int (inferred) | — | `5316` | UNVERIFIED | `device_read` |
+| B | 119 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
+| B | 120 | — | string (inferred) | — | `"off"` | inna funkcja (HYPOTHESIS) | `device_read` |
+| B | 123 | — | string (inferred) | — | `"0089"` | UNVERIFIED | `device_read` |
+| B | 125 | — | string (inferred) | — | `"great"` | inna funkcja, np. jakość powietrza (HYPOTHESIS) | `device_read` |
+| B | 126 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
+| B | 127 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
+| B | 128 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
+| B | 129 | — | string (inferred) | — | `"1"` | UNVERIFIED | `device_read` |
+| B | 130 | — | int (inferred) | — | `26` | UNVERIFIED | `device_read` |
+| B | 131 | — | bool (inferred) | — | `false` | UNVERIFIED | `device_read` |
+| B | 132 | — | bool (inferred) | — | `false` | UNVERIFIED | `device_read` |
+| B | 133 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
+| B | 134 | — | string z JSON (inferred) | — | obiekt z polami `t`, `s` (`false`), `clr` (`false`) | UNVERIFIED | `device_read` |
+| B | 135 | — | int (inferred) | — | `1` | UNVERIFIED | `device_read` |
+| B | 136 | `temp_set_f` | int, °F | — | brak w odczycie | temperatura zadana w °F | `hypothesis` |
+
+- `FACT` (odczyt): 30 DP w odczycie; schemat opisuje 6 DP (1, 2, 3, 4, 18,
+  136), z których 5 było w odczycie.
+- `FACT` (odczyt i schemat): DP 2 = 230 przy `scale` 1 to 23,0 °C, DP 3 =
+  24 przy `scale` 0 to 24 °C.
+- Znaczenie DP 4 = `hot` jako grzania jest `HYPOTHESIS` z nazwy kodu; poziom
+  dowodu DP (`device_schema`) wynika z obecności w schemacie i w odczycie.
+- Profil `AC-like-Fresh` traktuje DP 5 ostrożniej niż ta tabela: tabela
+  opisuje sam DP (typ `string` wywnioskowany z odczytu, poziom
+  `device_read`), a profil opisuje funkcję `fan_speed` na tym DP jako `enum`
+  z jedną znaną wartością `low` i poziomem `hypothesis`, bo przypisanie
+  funkcji wentylatora nie jest potwierdzone. `fan_speed` nie jest
+  zapisywalny do potwierdzenia w sesji `capture`.
+
+## Rodzina A (profil `AC-like-Teta`)
+
+Rodzina A nie ma odczytu lokalnego, więc każdy DP ma poziom `hypothesis`
+(DP tylko ze schematu).
+
+| Rodzina | DP | Kod ze schematu | Typ | Zakres | Wartość z odczytu | Znaczenie | Poziom dowodu |
+|---|---|---|---|---|---|---|---|
+| A | 1 | `switch` | bool | — | brak odczytu | zasilanie | `hypothesis` |
+| A | 2 | `temp_set` | int, °C | 1600–3100, `scale` 2, krok 50 | brak odczytu | temperatura zadana | `hypothesis` |
+| A | 3 | `temp_current` | int, °C | `scale` 2 | brak odczytu | temperatura w pomieszczeniu | `hypothesis` |
+| A | 7 | `mode_auto` | bool | — | brak odczytu | flaga trybu auto | `hypothesis` |
+| A | 8 | `mode_eco` | bool | — | brak odczytu | flaga eco (funkcja dodatkowa albo tryb: HYPOTHESIS) | `hypothesis` |
+| A | 9 | `mode_dry` | bool | — | brak odczytu | flaga trybu osuszania | `hypothesis` |
+| A | 12 | `heat` | bool | — | brak odczytu | flaga trybu grzania | `hypothesis` |
+| A | 13 | `light` | bool | — | brak odczytu | podświetlenie | `hypothesis` |
+| A | 16 | `beep` | bool | — | brak odczytu | sygnał dźwiękowy | `hypothesis` |
+| A | 24 | `temp_set_f` | int, °F | 61–88 | brak odczytu | temperatura zadana w °F | `hypothesis` |
+| A | 26 | `health` | bool | — | brak odczytu | funkcja „health” | `hypothesis` |
+| A | 27 | `cleaning` | bool | — | brak odczytu | samoczyszczenie | `hypothesis` |
+| A | 39 | `fresh_air_valve` | bool | — | brak odczytu | zawór świeżego powietrza | `hypothesis` |
+
+- `HYPOTHESIS`, `REQUIRES_PHYSICAL_DEVICE`: chłodzenie to wszystkie flagi
+  trybu (7, 9, 12) wyłączone.
+- `UNVERIFIED`: DP wentylatora i swingu; schemat ich nie ma.

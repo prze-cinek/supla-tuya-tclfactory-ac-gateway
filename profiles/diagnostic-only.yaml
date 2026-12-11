@@ -1,0 +1,15 @@
+# Built-in profile for researching a device before it has a profile (BR8.3, WF6).
+# It maps no function: the gateway connects to the device, so the diagnostic
+# CLI can read raw DPS (inspect, test-read), watch raw changes (monitor,
+# capture) and write one DP on request (test-write). The device stays in the
+# C7 snapshot with diagnostic_only: true and keeps its channel range, but the
+# bridge creates no SUPLA channels for it. After the research, change the
+# device's profile in gateway.yaml (e.g. to AC-like-Fresh) and restart; the
+# channel numbers stay the same.
+schema_version: 1
+profile:
+  id: diagnostic-only
+  display_name: Diagnostics only (no SUPLA channels)
+  model_family: any
+  diagnostic_only: true
+datapoints: {}

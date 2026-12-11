@@ -209,6 +209,14 @@ class FakeTuyaTransport:
         with self._lock:
             self._on_change = None
 
+    def abandon(self) -> None:
+        """Lock-free: drop the callback and the connection; pending confirmations are cancelled."""
+        self._on_change = None
+        self._connected = False
+        timers, self._timers = self._timers, []
+        for timer in timers:
+            timer.cancel()
+
 
 class FakeControlServer:
     """JSON Lines control socket for the simulated devices (test hook, 0600)."""

@@ -20,7 +20,7 @@ from typing import TypeVar
 
 LOG = logging.getLogger("gateway.registry.storage")
 
-DATA_SUBDIRS = ("config", "secrets", "logs", "profiles")
+DATA_SUBDIRS = ("config", "secrets", "logs", "profiles", "diagnostics")
 DIR_MODE = 0o700
 FILE_MODE = 0o600
 
@@ -50,8 +50,10 @@ def write_atomic(path: Path, data: bytes, mode: int = FILE_MODE) -> None:
 
 
 def ensure_data_dirs(data_dir: Path) -> list[Path]:
-    """Create ``config/``, ``secrets/``, ``logs/`` and ``profiles/`` with mode 0700.
+    """Create ``config/``, ``secrets/``, ``logs/``, ``profiles/`` and ``diagnostics/`` (0700).
 
+    ``diagnostics/`` (U3, SD-U3-5) holds the files the CLI writes with
+    ``write_atomic``; the gateway itself never writes there.
     An existing directory gets mode 0700 too. Raises ``OSError`` when a
     directory cannot be created; the caller reports it.
     """

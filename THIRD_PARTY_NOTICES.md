@@ -25,11 +25,21 @@ absent). They have not been reviewed by a lawyer; see the disclaimer in
 | cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause | https://pypi.org/project/cryptography/ |
 | cffi | 2.1.1 | MIT-0 | https://pypi.org/project/cffi/ (dependency of cryptography) |
 | pycparser | 3.12 | BSD-3-Clause | https://pypi.org/project/pycparser/ (dependency of cffi) |
+| tinytuya | 1.21.1 | MIT | https://pypi.org/project/tinytuya/ (Tuya LAN transport, unit U3) |
+| colorama | 0.4.6 | BSD-3-Clause | https://pypi.org/project/colorama/ (dependency of tinytuya) |
+| requests | 2.34.2 | Apache-2.0 | https://pypi.org/project/requests/ (dependency of tinytuya) |
+| urllib3 | 2.8.0 | MIT | https://pypi.org/project/urllib3/ (dependency of requests) |
+| idna | 3.21 | BSD-3-Clause | https://pypi.org/project/idna/ (dependency of requests) |
+| certifi | 2026.11.20 | MPL-2.0 | https://pypi.org/project/certifi/ (dependency of requests) |
+| charset-normalizer | 3.5.3 | MIT | https://pypi.org/project/charset-normalizer/ (dependency of requests) |
 
 The license texts of the runtime packages are in `LICENSES/`: `MIT.txt`,
 `PSF-2.0.txt`, `Apache-2.0.txt` and `BSD-3-Clause.txt` (cryptography is
-offered under either of the last two), and `MIT-0.txt` (cffi). The wheels in
-the image also carry their own license files in `site-packages`.
+offered under either of the last two), `MIT-0.txt` (cffi) and `MPL-2.0.txt`
+(certifi). TinyTuya and its dependencies came with unit U3; the gateway uses
+only TinyTuya's local LAN protocol, never its cloud functions (which use
+requests). The wheels in the image also carry their own license files in
+`site-packages`.
 
 ## Development and CI Python dependencies (not shipped in the image)
 
@@ -38,14 +48,10 @@ the image also carry their own license files in `site-packages`.
 | ast-serialize | 0.13.1 | MIT | https://pypi.org/project/ast-serialize/ |
 | boolean-py | 5.0 | BSD-2-Clause | https://pypi.org/project/boolean.py/ |
 | cachecontrol | 0.15.0 | Apache-2.0 | https://pypi.org/project/CacheControl/ |
-| certifi | 2026.11.20 | MPL-2.0 | https://pypi.org/project/certifi/ |
-| charset-normalizer | 3.5.3 | MIT | https://pypi.org/project/charset-normalizer/ |
-| colorama | 0.4.6 | BSD-3-Clause | https://pypi.org/project/colorama/ (Windows only, not installed on Linux) |
 | coverage | 7.18.0 | Apache-2.0 | https://pypi.org/project/coverage/ |
 | cyclonedx-python-lib | 11.14.0 | Apache-2.0 | https://pypi.org/project/cyclonedx-python-lib/ |
 | defusedxml | 0.7.1 | PSF-2.0 | https://pypi.org/project/defusedxml/ |
 | filelock | 4.4.2 | MIT | https://pypi.org/project/filelock/ |
-| idna | 3.21 | BSD-3-Clause | https://pypi.org/project/idna/ |
 | iniconfig | 2.3.1 | MIT | https://pypi.org/project/iniconfig/ |
 | librt | 0.17.0 | MIT | https://pypi.org/project/librt/ |
 | license-expression | 30.4.4 | Apache-2.0 | https://pypi.org/project/license-expression/ |
@@ -69,7 +75,6 @@ the image also carry their own license files in `site-packages`.
 | pytest | 9.2.0 | MIT | https://pypi.org/project/pytest/ |
 | pytest-asyncio | 1.5.0 | Apache-2.0 | https://pypi.org/project/pytest-asyncio/ |
 | pytest-cov | 7.1.0 | MIT | https://pypi.org/project/pytest-cov/ |
-| requests | 2.34.2 | Apache-2.0 | https://pypi.org/project/requests/ |
 | rich | 15.0.0 | MIT | https://pypi.org/project/rich/ |
 | ruff | 0.17.7 | MIT | https://pypi.org/project/ruff/ |
 | sortedcontainers | 2.4.0 | Apache-2.0 | https://pypi.org/project/sortedcontainers/ |
@@ -77,7 +82,6 @@ the image also carry their own license files in `site-packages`.
 | tomli-w | 1.2.0 | MIT | https://pypi.org/project/tomli-w/ |
 | types-jsonschema | 4.26.0.20261006 | Apache-2.0 | https://pypi.org/project/types-jsonschema/ |
 | types-pyyaml | 6.0.12.20261206 | Apache-2.0 | https://pypi.org/project/types-PyYAML/ |
-| urllib3 | 2.8.0 | MIT | https://pypi.org/project/urllib3/ |
 
 ## C++ components (linked into the SUPLA process binary, walking skeleton)
 

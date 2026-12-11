@@ -21,7 +21,10 @@ Events (WF9): ``subscribe`` gives a stream that starts with ``Snapshot``;
 each subscriber has its own bounded queue (1000) and is disconnected when it
 overflows (BR4.14). ``StateUpdate`` is published only when the confirmed
 state differs from the last published one, except after a (re)connection,
-when the full read is always published (BR4.7, BR4.13).
+when the full read is always published (BR4.7, BR4.13). ``RawDps`` (U3,
+BR8.4) carries the raw DPs that changed in a report or read, unknown DPs
+included, and goes only to subscribers that asked for it
+(``subscribe(raw=True)``).
 """
 
 from __future__ import annotations
@@ -59,6 +62,7 @@ from gateway.state.model import (
     DeviceView,
     Event,
     JobKind,
+    RawDpsEvent,
     RawDpsSnapshot,
     ResetRefusedError,
     ResetResult,
@@ -136,9 +140,11 @@ class SubscriptionStatus(StrEnum):
 class Subscription:
     """One subscriber's bounded event stream (entities.md ``Subscription``)."""
 
-    def __init__(self, capacity: int) -> None:
+    def __init__(self, capacity: int, *, raw: bool = False) -> None:
         self.subscription_id = uuid.uuid4().hex
         self.capacity = capacity
+        self.raw = raw
+        """``True``: the stream also carries ``RawDps`` events (BR8.4)."""
         self.status = SubscriptionStatus.ACTIVE
         self._queue: asyncio.Queue[Event | None] = asyncio.Queue()
 
@@ -369,6 +375,7 @@ class StateSync:
             state=dict(record.state.confirmed_state),
             connection_state=record.state.connection_state,
             state_revision=record.state.state_revision,
+            diagnostic_only=profile.diagnostic_only if profile else False,
         )
 
     def _require(self, device_id: str) -> _Device:
@@ -386,15 +393,21 @@ class StateSync:
 
     # --- events ----------------------------------------------------------------------
 
-    def subscribe(self) -> Subscription:
-        """A new event stream; its first event is ``Snapshot`` (BR4.14, WF9)."""
-        subscription = Subscription(self.settings.subscriber_capacity)
+    def subscribe(self, *, raw: bool = False) -> Subscription:
+        """A new event stream; its first event is ``Snapshot`` (BR4.14, WF9).
+
+        ``raw=True`` adds ``RawDps`` events (BR8.4); other subscribers never get them.
+        """
+        subscription = Subscription(self.settings.subscriber_capacity, raw=raw)
         subscription.offer(SnapshotEvent(tuple(self.snapshot())))
         self._subscribers.append(subscription)
         return subscription
 
     def _publish(self, event: Event) -> None:
+        raw_only = isinstance(event, RawDpsEvent)
         for subscriber in list(self._subscribers):
+            if raw_only and not subscriber.raw:
+                continue
             if subscriber.offer(event):
                 continue
             self._subscribers.remove(subscriber)
@@ -706,11 +719,17 @@ class StateSync:
         """Merge a read (BR4.8), publish on change (BR4.7) and resolve waiting fields (BR4.6)."""
         read_at = self._now_iso()
         previous = dict(record.raw.dps) if record.raw else {}
-        record.raw = RawDpsSnapshot(record.device_id, {**previous, **dps}, read_at)
+        merged_raw = {**previous, **dps}
+        record.raw = RawDpsSnapshot(record.device_id, merged_raw, read_at)
+        changed = {
+            dp: value for dp, value in dps.items() if dp not in previous or previous[dp] != value
+        }
+        if changed:
+            self._publish(RawDpsEvent(record.device_id, changed, dict(merged_raw), read_at))
         state = record.state
         state.last_read_at = read_at
         profile = record.spec.profile
-        reported = profile.state_from_dps(dps) if profile else {}
+        reported = profile.state_from_dps(dps, known=previous) if profile else {}
         merged = {**state.confirmed_state, **reported}
         if merged != state.confirmed_state or full:
             state.confirmed_state = merged

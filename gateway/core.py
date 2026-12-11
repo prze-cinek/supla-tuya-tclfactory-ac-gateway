@@ -20,6 +20,10 @@ Panel operations (WF5-WF7):
 - ``test_connection`` probes a new device with a temporary transport and
   writes nothing.
 
+Admin extensions of U3 (BR8.2, BR8.5): ``discover`` listens for Tuya
+broadcasts in a worker thread, one discovery at a time; ``list_devices``
+and ``read_dps`` carry ``device_hash`` and ``protocol_version``.
+
 Every view returned here is a type without secret fields (SD-U4-2).
 """
 
@@ -84,6 +88,7 @@ from gateway.state.model import (
     CommandResult,
     ConnectionState,
     CoreError,
+    DeviceBusyError,
     DeviceView,
     RawDpsSnapshot,
     ResetResult,
@@ -91,13 +96,15 @@ from gateway.state.model import (
 )
 from gateway.state.statesync import DeviceSpec, StateSync, Subscription, SyncSettings
 from gateway.state.supervisor import error_kind
-from gateway.transport.base import TransportError, TuyaTransport
+from gateway.transport.base import DiscoveredDevice, TransportError, TuyaTransport, device_hash
 from gateway.transport.factory import TransportFactory, TransportUnavailableError
 from gateway.validation import ValidationIssue, validate, validator_for_definition
 
 LOG = logging.getLogger("gateway.core")
 
 YAML_DEFINED = "device defined in gateway.yaml; edit the file and restart"
+MIN_DISCOVERY_S = 1
+MAX_DISCOVERY_S = 60
 
 
 # --- errors --------------------------------------------------------------------------
@@ -155,7 +162,12 @@ class NewDevice:
 
 @dataclass(frozen=True)
 class DeviceConfigView:
-    """A configuration entry for the panel and the CLI; secrets are never in it."""
+    """A configuration entry for the panel and the CLI; secrets are never in it.
+
+    ``device_hash`` is ``dev-`` and 8 characters of SHA-256 of the Tuya
+    device_id (``None`` while the secrets are unknown); ``protocol_version``
+    is the configured or detected version (BR8.5).
+    """
 
     device_id: str
     name: str
@@ -165,6 +177,8 @@ class DeviceConfigView:
     origin: str
     connection_state: str
     secrets_masked: bool = True
+    device_hash: str | None = None
+    protocol_version: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -176,6 +190,8 @@ class DeviceConfigView:
             "origin": self.origin,
             "connection_state": self.connection_state,
             "secrets_masked": self.secrets_masked,
+            "device_hash": self.device_hash,
+            "protocol_version": self.protocol_version,
         }
 
 
@@ -275,6 +291,8 @@ class CoreRuntime:
         self.channel_error: str | None = None
         self._devices: dict[str, DeviceConfig] = {}
         self._rejected: list[RejectedDevice] = []
+        self._hashes: dict[str, str] = {}
+        self._discovery = asyncio.Semaphore(1)
 
     # --- start (WF1) -------------------------------------------------------------------
 
@@ -301,7 +319,11 @@ class CoreRuntime:
             load_gateway_config, self.paths.config, self.paths.panel_file, self.environ
         )
         self.config = config
-        self.transports = TransportFactory(config.transport_kind)
+        self.transports = TransportFactory(
+            config.transport_kind,
+            transport_call_s=config.transport_call_s,
+            redaction=self.redaction,
+        )
         try:
             await self.writer.run(lambda: ensure_data_dirs(self.paths.data_dir))
         except OSError as error:
@@ -380,6 +402,8 @@ class CoreRuntime:
             )
             if resolution.warning:
                 LOG.warning("%s", resolution.warning)
+            if resolution.secrets is not None:
+                self._hashes[device.device_id] = device_hash(resolution.secrets.device_id)
             issue = resolution.issue
             if issue is None:
                 try:
@@ -448,8 +472,8 @@ class CoreRuntime:
 
     # --- C7 StateSync --------------------------------------------------------------------
 
-    def subscribe(self) -> Subscription:
-        return self._sync().subscribe()
+    def subscribe(self, raw: bool = False) -> Subscription:
+        return self._sync().subscribe(raw=raw)
 
     def snapshot(self) -> list[DeviceView]:
         return self._sync().snapshot()
@@ -469,7 +493,8 @@ class CoreRuntime:
     # --- C7 DeviceRegistry -----------------------------------------------------------
 
     def list_devices(self) -> list[DeviceConfigView]:
-        states = self._sync().connection_states()
+        sync = self._sync()
+        states = sync.connection_states()
         return [
             DeviceConfigView(
                 device.device_id,
@@ -479,9 +504,23 @@ class CoreRuntime:
                 device.enabled,
                 device.origin.value,
                 states.get(device.device_id, ConnectionState.CONFIG_ERROR.value),
+                device_hash=self._hashes.get(device.device_id),
+                protocol_version=self._protocol_version(device.device_id),
             )
             for device in self._devices.values()
         ]
+
+    def _protocol_version(self, device_id: str) -> str | None:
+        """The detected version, else the configured one (``auto`` gives ``None``)."""
+        sync = self._sync()
+        if sync.knows(device_id):
+            version = sync.device_state(device_id).protocol_version
+            if version:
+                return version
+        device = self._devices.get(device_id)
+        if device is None or device.protocol_version == "auto":
+            return None
+        return device.protocol_version
 
     def _view(self, device_id: str) -> DeviceConfigView:
         return next(view for view in self.list_devices() if view.device_id == device_id)
@@ -549,6 +588,7 @@ class CoreRuntime:
         )
         allocation = await self.writer.run(lambda: self._persist_new(device, new))
         self._devices[device.device_id] = device
+        self._hashes[device.device_id] = device_hash(new.tuya_device_id)
         secrets = DeviceSecrets(new.tuya_device_id, new.local_key)
         profile = self._library().get(new.profile_id)
         try:
@@ -820,13 +860,32 @@ class CoreRuntime:
     # --- C7 Admin -----------------------------------------------------------------------
 
     async def read_dps(self, device_id: str) -> RawDpsSnapshot:
-        return await self._sync().read_dps(device_id)
+        """A fresh raw read with ``device_hash`` and ``protocol_version`` (BR4.18, BR8.5)."""
+        snapshot = await self._sync().read_dps(device_id)
+        return replace(
+            snapshot,
+            device_hash=self._hashes.get(device_id),
+            protocol_version=self._protocol_version(device_id),
+        )
 
     async def raw_write(self, device_id: str, dp: str, value: Any) -> None:
         await self._sync().raw_write(device_id, dp, value)
 
     async def reset_device(self, device_id: str) -> ResetResult:
         return await self._sync().reset_device(device_id)
+
+    async def discover(self, timeout_s: float) -> list[DiscoveredDevice]:
+        """BR8.2: UDP discovery in a worker thread, one at a time (a second: ``device_busy``)."""
+        if isinstance(timeout_s, bool) or not MIN_DISCOVERY_S <= timeout_s <= MAX_DISCOVERY_S:
+            raise CoreValidationError(
+                f"timeout_s must be between {MIN_DISCOVERY_S} and {MAX_DISCOVERY_S}",
+                [ValidationIssue("timeout_s", f"{MIN_DISCOVERY_S}-{MAX_DISCOVERY_S} seconds")],
+            )
+        if self._discovery.locked():
+            raise DeviceBusyError("discovery is already running")
+        async with self._discovery:
+            LOG.info("discovery started timeout_s=%.1f", timeout_s)
+            return await asyncio.to_thread(self._transports().discover, float(timeout_s))
 
 
 def _probe(transport: TuyaTransport) -> tuple[dict[str, Any], str | None]:

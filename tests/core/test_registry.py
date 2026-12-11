@@ -197,7 +197,13 @@ def test_failed_migration_write_leaves_the_u1_file(
 def test_data_directories_get_mode_0700(tmp_path: Path) -> None:
     (tmp_path / "logs").mkdir(mode=0o755)
     created = ensure_data_dirs(tmp_path)
-    assert [path.name for path in created] == ["config", "secrets", "logs", "profiles"]
+    assert [path.name for path in created] == [
+        "config",
+        "secrets",
+        "logs",
+        "profiles",
+        "diagnostics",
+    ]
     for path in created:
         assert stat.S_IMODE(path.stat().st_mode) == 0o700
     ensure_data_dirs(tmp_path)  # idempotent

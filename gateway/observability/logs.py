@@ -13,6 +13,9 @@ mode 0600; when the directory is not usable it logs one WARNING and the
 gateway keeps only the container output (BR6.2). ``install_exception_hooks``
 sends unhandled exceptions of the main thread, other threads and the asyncio
 loop to ``logging``, so no traceback bypasses redaction.
+``install_library_log_redaction`` (U3) gives the ``tinytuya`` logger and
+the root logger the same redacting format, so records of libraries never
+reach ``logging.lastResort`` unredacted.
 """
 
 from __future__ import annotations
@@ -119,6 +122,54 @@ def forward_line(line: str, redaction: RedactionList, stream: TextIO | None = No
 
 
 ExceptHook = Callable[[type[BaseException], BaseException, TracebackType | None], Any]
+
+LIBRARY_LOGGERS = ("tinytuya",)
+LIBRARY_LEVEL = logging.WARNING
+_LIBRARY_MARK = "_gateway_library_redaction"
+
+
+def install_library_log_redaction(
+    redaction: RedactionList,
+    stream: TextIO | None = None,
+    extra_handlers: tuple[logging.Handler, ...] = (),
+) -> Callable[[], None]:
+    """Redact the loggers of libraries outside ``gateway`` (NFR3.19, SD-U3-4; BR1.8).
+
+    The ``tinytuya`` logger and the root logger (every other library) get a
+    handler with the redacting formatter on ``stream`` (stdout by default)
+    and the ``extra_handlers`` (the log file of ``gateway run``). ``tinytuya``
+    logs at WARNING and does not propagate, so no record of a library reaches
+    ``logging.lastResort`` unredacted. Calling it again replaces the handlers
+    it installed before. Returns a function that removes them.
+    """
+    handler = logging.StreamHandler(stream or sys.stdout)
+    handler.setFormatter(RedactingFormatter(redaction))
+    handlers = (handler, *extra_handlers)
+    for handler_item in handlers:
+        setattr(handler_item, _LIBRARY_MARK, True)
+    loggers = [logging.getLogger(name) for name in LIBRARY_LOGGERS]
+    root = logging.getLogger()
+    for logger in [*loggers, root]:
+        _remove_library_handlers(logger)
+        for handler_item in handlers:
+            logger.addHandler(handler_item)
+    for logger in loggers:
+        logger.setLevel(LIBRARY_LEVEL)
+        logger.propagate = False
+
+    def remove() -> None:
+        for logger in [*loggers, root]:
+            for handler_item in handlers:
+                logger.removeHandler(handler_item)
+        handler.close()
+
+    return remove
+
+
+def _remove_library_handlers(logger: logging.Logger) -> None:
+    for old in list(logger.handlers):
+        if getattr(old, _LIBRARY_MARK, False):
+            logger.removeHandler(old)
 
 
 def install_exception_hooks(loop: asyncio.AbstractEventLoop | None = None) -> Callable[[], None]:

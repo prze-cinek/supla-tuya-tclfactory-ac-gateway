@@ -14,12 +14,22 @@ NFR3.11); the admin socket through ``docker exec`` (C5); a panel device in the
 encrypted store and restarts with the same volume (NFR8.11); redaction in
 ``docker logs``, ``/data/logs/gateway.log`` and socket answers (NFR3.8); the
 health check (NFR8.10).
+
+U3 extension (``cicd-pipeline.md`` U3, step 9): ``gateway list-devices`` and
+``gateway inspect`` through ``docker exec`` (fake transport, ``device_hash``,
+no secrets), the modes of ``/data/diagnostics`` (0700) and its files (0600),
+``test-write`` without ``--confirm`` (exit code 3), the CLI without a gateway
+(exit code 2) and ``make diagnostics-export`` with the host user as owner.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import secrets
+import shutil
+import stat
 import subprocess
 import time
 from collections.abc import Iterator, Sequence
@@ -39,7 +49,8 @@ ADMIN_CLIENT = Path(__file__).with_name("admin_test_client.py")
 HEALTHY_LIMIT_S = 90.0  # start period 60 s and 3 checks every 5 s (NFR8.10)
 YAML_DEVICES = ("test-sim", "test-sim-file", "test-sim-docker")
 PANEL_DEVICE = "test-sim-panel"
-DATA_DIRS = ("/data/config", "/data/secrets", "/data/logs", "/data/profiles")
+DATA_DIRS = ("/data/config", "/data/secrets", "/data/logs", "/data/profiles", "/data/diagnostics")
+EXPORT_DIR = REPO_ROOT / "build" / "e2e-diagnostics-export"
 ALLOWED_CHILD_ENV = {
     "SUPLA_EMAIL",
     "SUPLA_SERVER",
@@ -528,7 +539,75 @@ def test_10_health_command_in_the_image(gateway: Gateway) -> None:
     assert healthy.returncode == 0, healthy.stdout
 
 
-def test_11_no_secrets_in_traffic_logs_or_log_file(gateway: Gateway, results: Results) -> None:
+def gateway_cli(
+    gateway: Gateway, *args: str, env: Sequence[str] = ()
+) -> subprocess.CompletedProcess[str]:
+    """``docker exec <container> [env ...] gateway <args>``, without a terminal or stdin."""
+    command = ["docker", "exec", gateway.name, *(["env", *env] if env else []), "gateway", *args]
+    return subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+
+
+def first_json(text: str) -> Any:
+    """The JSON document a command prints before its last message line."""
+    return json.JSONDecoder().raw_decode(text)[0]
+
+
+def test_11_diagnostic_cli_through_docker_exec(gateway: Gateway, results: Results) -> None:
+    """U3 extension (cicd-pipeline.md U3, step 9): the CLI through the running gateway (C5)."""
+    listing = gateway_cli(gateway, "list-devices", "--json")
+    assert listing.returncode == 0, listing.stderr
+    devices = by_id(first_json(listing.stdout)["devices"])
+    assert set(devices) == {*YAML_DEVICES, PANEL_DEVICE}
+    expected_hash = "dev-" + hashlib.sha256(gateway.secrets.device_id.encode()).hexdigest()[:8]
+    assert devices["test-sim"]["device_hash"] == expected_hash  # BR8.5
+    inspect = gateway_cli(gateway, "inspect", "--device", "test-sim")
+    assert inspect.returncode == 0, inspect.stderr
+    shown = first_json(inspect.stdout)
+    assert shown["snapshot"]["device"] == expected_hash
+    assert shown["snapshot"]["dps"]
+    saved = {}
+    listing_modes = docker("exec", gateway.name, "sh", "-c",
+                           'stat -c "%a %u %n" /data/diagnostics /data/diagnostics/*')  # fmt: skip
+    for line in listing_modes.splitlines():
+        mode, owner, path = line.split(maxsplit=2)
+        saved[path] = f"{mode} {owner}"
+    assert saved.pop("/data/diagnostics") == "700 10001"
+    assert saved and set(saved.values()) == {"600 10001"}  # SD-U3-5
+    unconfirmed = gateway_cli(gateway, "test-write", "--device", "test-sim", "--dp", "1",
+                              "--value", "true")  # fmt: skip
+    assert unconfirmed.returncode == 3, unconfirmed.stderr  # BR3.1: nothing sent
+    no_gateway = gateway_cli(gateway, "list-devices", env=["GATEWAY_RUN_DIR=/tmp/no-gateway"])
+    assert no_gateway.returncode == 2  # BR2.2
+    assert "gateway is not running" in no_gateway.stderr
+    results.extra_output.extend(
+        process.stdout + process.stderr for process in (listing, inspect, unconfirmed, no_gateway)
+    )
+
+
+def test_12_diagnostics_export_belongs_to_the_host_user(gateway: Gateway, results: Results) -> None:
+    """``make diagnostics-export`` (SD-U3-3): the copy is owned by the host user, 0600 files."""
+    if EXPORT_DIR.exists():
+        shutil.rmtree(EXPORT_DIR)
+    result = subprocess.run(
+        ["make", "diagnostics-export", f"GATEWAY_DATA_HOST_DIR={DATA_DIR}",
+         f"DIAGNOSTICS_EXPORT_DIR={EXPORT_DIR}", f"BACKUP_IMAGE={IMAGE}"],
+        cwd=REPO_ROOT, capture_output=True, text=True, check=False, timeout=120,
+    )  # fmt: skip
+    try:
+        assert result.returncode == 0, result.stderr
+        files = sorted(EXPORT_DIR.glob("snapshot-*.json"))
+        assert files
+        assert EXPORT_DIR.stat().st_uid == os.getuid()
+        assert stat.S_IMODE(EXPORT_DIR.stat().st_mode) == 0o700
+        for path in files:
+            assert path.stat().st_uid == os.getuid()
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
+            results.extra_output.append(path.read_text(encoding="utf-8"))
+    finally:
+        shutil.rmtree(EXPORT_DIR, ignore_errors=True)
+
+
+def test_13_no_secrets_in_traffic_logs_or_log_file(gateway: Gateway, results: Results) -> None:
     file_log = docker("exec", gateway.name, "sh", "-c", "cat /data/logs/gateway.log*")
     results.logs.append(gateway.logs())
     _, code = gateway.stop()
