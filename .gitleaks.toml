@@ -41,3 +41,13 @@ description = "Fake local key of the Tuya simulator in the transport tests"
 condition = "AND"
 paths = ['''^tests/transport/fake_tuya_server\.py$''']
 regexes = ['''^simulatorkey0001$''']
+
+# The research-check tests (U5) use one made-up 16-character value to prove
+# that a key-like string in a contract case is still reported. Only that
+# exact value in that one file is allowed.
+[[allowlists]]
+description = "Made-up key-like value in the research-check tests"
+condition = "AND"
+paths = ['''^tests/test_tools\.py$''']
+regexTarget = "match"
+regexes = ['''Qw7Rt9Yu3Io5Pa1S''']
