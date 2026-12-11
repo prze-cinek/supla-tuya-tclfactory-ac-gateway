@@ -20,6 +20,14 @@ U3 extension (``cicd-pipeline.md`` U3, step 9): ``gateway list-devices`` and
 no secrets), the modes of ``/data/diagnostics`` (0700) and its files (0600),
 ``test-write`` without ``--confirm`` (exit code 3), the CLI without a gateway
 (exit code 2) and ``make diagnostics-export`` with the host user as owner.
+
+U5 extension (``u5-bridge-contract/infrastructure-design/cicd-pipeline.md``,
+step 9): ``welcome`` with ``version: 2`` and ``snapshot`` entries with
+``extra_channels``; the bridge socket has mode 0600; a format 2
+``channels.json`` on the volume is migrated to format 3 once (copy
+``channels.json.v2.bak``, same ranges and SubDeviceIds, extra channels from a
+profile on the volume, nothing changes on the next start); the image holds
+no contract cases and no ``hypothesis`` package (NFR3.27).
 """
 
 from __future__ import annotations
@@ -341,9 +349,12 @@ def test_1_start_without_email_and_bridge_scenario(gateway: Gateway, results: Re
     assert gateway.wait_healthy(started) < 30  # NFR2.5
     report = json.loads(gateway.exec_python(BRIDGE_CLIENT.read_text(encoding="utf-8")))
     results.report = report
-    assert report["welcome"]["version"] == 1
+    assert report["welcome"]["version"] == 2
+    assert report["welcome"]["v"] == 2
     devices = by_id(report["snapshot"]["devices"])
     assert set(devices) == set(YAML_DEVICES)
+    for entry in devices.values():
+        assert entry["extra_channels"] == []  # test-sim-ac has no function outside HVAC (BR2.2)
     device = devices["test-sim"]
     assert device["channel_range"] == {"first": 0, "size": 16}
     ranges = sorted(item["channel_range"]["first"] for item in devices.values())
@@ -380,10 +391,16 @@ def test_3_secrets_from_variable_file_and_docker_secret(gateway: Gateway) -> Non
 
 
 def test_4_directory_and_socket_modes(gateway: Gateway) -> None:
-    modes = gateway.modes(*DATA_DIRS, "/run/gateway/admin.sock", "/data/logs/gateway.log")
+    modes = gateway.modes(
+        *DATA_DIRS,
+        "/run/gateway/admin.sock",
+        "/run/gateway/bridge.sock",
+        "/data/logs/gateway.log",
+    )
     for path in DATA_DIRS:
         assert modes[path] == "700 10001", path  # RD-U4-3
     assert modes["/run/gateway/admin.sock"] == "600 10001"  # NFR3.11
+    assert modes["/run/gateway/bridge.sock"] == "600 10001"  # FR6.4, T17 of U5
     assert modes["/data/logs/gateway.log"] == "600 10001"
 
 
@@ -626,3 +643,145 @@ def test_13_no_secrets_in_traffic_logs_or_log_file(gateway: Gateway, results: Re
     assert "raw write refused device=test-sim dp=1 code=not_confirmed" in file_log
     for log in [*results.logs, file_log]:
         assert not POLISH_LETTERS & set(log)
+
+
+EXTRA_PROFILE_ID = "test-e2e-extra"
+EXTRA_PROFILE = """\
+# Test profile on the volume (U5 Step 12): the simulated device plus two functions
+# outside the HVAC channel, so the snapshot carries extra channels. DP 101 and 102
+# do not exist in the simulator; both functions stay read only and without state.
+schema_version: 1
+profile:
+  id: test-e2e-extra
+  display_name: Simulated air conditioner with extra functions (tests only)
+  model_family: simulated
+  test_only: true
+datapoints:
+  power:
+    dp: "1"
+    type: boolean
+    writable: true
+    confidence: device_schema
+    physical_confirmation: none
+  fan_speed:
+    dp: "101"
+    type: enum
+    writable: false
+    values:
+      low: "1"
+      high: "2"
+    confidence: hypothesis
+    physical_confirmation: none
+  features.humidity_current:
+    dp: "102"
+    type: integer
+    writable: false
+    scale: 0
+    confidence: hypothesis
+    physical_confirmation: none
+"""
+EXTRA_DEVICE = "test-sim-file"
+
+BRIDGE_HELLO_SCRIPT = """
+import json, socket
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.connect('/run/gateway/bridge.sock')
+sock.sendall(json.dumps({'v': 2, 'type': 'hello', 'client': 'e2e-migration',
+                         'supported_versions': [2]}).encode() + b'\\n')
+sock.settimeout(10)
+buffer = b''
+while buffer.count(b'\\n') < 2:
+    chunk = sock.recv(65536)
+    if not chunk:
+        break
+    buffer += chunk
+print(json.dumps([json.loads(line) for line in buffer.split(b'\\n')[:2]]))
+"""
+
+
+def format_2_document(document: dict[str, Any]) -> str:
+    """The U4 form of a format 3 ``channels.json``: no ``extra_channels``."""
+    allocations = [
+        {key: value for key, value in item.items() if key != "extra_channels"}
+        for item in document["allocations"]
+    ]
+    return json.dumps({"format_version": 2, "allocations": allocations}, indent=2) + "\n"
+
+
+def test_14_format_2_channel_file_is_migrated_once(gateway: Gateway, results: Results) -> None:
+    """U5 (BR2.11, NFR8.15): format 2 on the volume becomes format 3 with one backup copy."""
+    gateway.remove()
+    before = json.loads(helper("cat /data/channels.json"))
+    assert before["format_version"] == 3
+    seeded = format_2_document(before)
+    helper(
+        'rm -f /data/channels.json.v2.bak* && printf "%s" "$DOC" > /data/channels.json'
+        ' && printf "%s" "$PROFILE" > /data/profiles/test-e2e-extra.yaml'
+        " && chown 10001:10001 /data/channels.json /data/profiles/test-e2e-extra.yaml"
+        " && chmod 0600 /data/channels.json /data/profiles/test-e2e-extra.yaml",
+        env={"DOC": seeded, "PROFILE": EXTRA_PROFILE},
+    )
+    config = CONFIG.replace(
+        "Simulated air conditioner with secret files\n    profile: test-sim-ac",
+        f"Simulated air conditioner with secret files\n    profile: {EXTRA_PROFILE_ID}",
+    )
+    assert config != CONFIG
+    (CONFIG_DIR / "gateway.yaml").write_text(config, encoding="utf-8")
+    started = gateway.start(email=True, server=True)
+    gateway.wait_healthy(started)
+    gateway.wait_log("channel ranges migrated from format 2 to format 3")
+    welcome, snapshot = json.loads(gateway.exec_python(BRIDGE_HELLO_SCRIPT))
+    assert (welcome["type"], welcome["version"]) == ("welcome", 2)
+    devices = by_id(snapshot["devices"])
+    assert [
+        (item["function"], item["kind"], item["offset"], item["active"], item["access"])
+        for item in devices[EXTRA_DEVICE]["extra_channels"]
+    ] == [
+        ("fan_speed", "level", 2, True, "read_only"),
+        ("features.humidity_current", "measurement", 4, True, "read_only"),
+    ]
+    assert devices[EXTRA_DEVICE]["extra_channels"][0]["values"] == ["low", "high"]
+    assert devices["test-sim"]["extra_channels"] == []
+    modes = gateway.modes(
+        "/data/channels.json", "/data/channels.json.v2.bak", "/run/gateway/bridge.sock"
+    )
+    assert set(modes.values()) == {"600 10001"}  # NFR8.15, FR6.4
+    results.logs.append(gateway.logs())
+    _, code = gateway.stop()
+    assert code == 0
+    after = json.loads(helper("cat /data/channels.json"))
+    assert after["format_version"] == 3
+    assert helper("cat /data/channels.json.v2.bak") == seeded
+    old = {item["device_id"]: item for item in before["allocations"]}
+    for item in after["allocations"]:
+        for key in ("first_channel", "range_size", "subdevice_id", "status"):
+            assert item[key] == old[item["device_id"]][key], (item["device_id"], key)
+    migrated = {item["device_id"]: item["extra_channels"] for item in after["allocations"]}
+    assert migrated[EXTRA_DEVICE] == {
+        "fan_speed": {"offset": 2, "kind": "level"},
+        "features.humidity_current": {"offset": 4, "kind": "measurement"},
+    }
+    hashes = file_hashes()
+    gateway.remove()
+    started = gateway.start(email=True, server=True)
+    gateway.wait_healthy(started)
+    log = gateway.logs()
+    _, code = gateway.stop()
+    assert code == 0
+    assert "channel ranges migrated" not in log  # a second start changes nothing
+    assert file_hashes() == hashes
+    for value in [*gateway.secrets.device_values(), gateway.secrets.email]:
+        assert value not in log
+
+
+def test_15_image_holds_no_contract_cases_and_no_test_packages() -> None:
+    """NFR3.27, SD-U5-9: ``bridge-cases`` and ``hypothesis`` never reach the image."""
+    found = docker(
+        "run", "--rm", "--user", "0", "--entrypoint", "/bin/sh", IMAGE, "-c",
+        "find / \\( -path /proc -o -path /sys -o -path /dev \\) -prune -o"
+        " \\( -name '*bridge-cases*' -o -name 'hypothesis' -o -name 'hypothesis-*'"
+        " -o -name '_hypothesis_*' -o -name 'bridge-v1.schema.json' \\) -print",
+    )  # fmt: skip
+    assert found.strip() == ""
+    schemas = docker("run", "--rm", "--entrypoint", "/bin/sh", IMAGE, "-c", "ls /app/contracts")
+    assert "bridge-v2.schema.json" in schemas.split()

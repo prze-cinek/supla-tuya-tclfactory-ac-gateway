@@ -68,7 +68,9 @@ Fakty, na których opiera się decyzja:
      `subdeviceId` w `channels.json` w formacie 2) i jest zapisany raz, przy
      przydziale. Rdzeń go nie przelicza (`gateway/registry/channels.py`,
      `subdevice_ids` czyta zapisane wartości). Most wysyła go dalej w polu
-     `subdevice_id` wpisu `snapshot`.
+     `subdevice_id` wpisu `snapshot` (od U5 w schemacie
+     `contracts/bridge-v2.schema.json`, który zastąpił
+     `contracts/bridge-v1.schema.json`; ADR 0004).
    - Nowy przydział dostaje najniższy wolny zakres w limicie 128 kanałów i
      najniższy wolny `SubDeviceId`.
    - Wyłączone, usunięte z panelu albo brakujące w konfiguracji urządzenie

@@ -38,12 +38,26 @@ from typing import Any
 
 import yaml
 
+from gateway.bridge import (
+    BRIDGE_SNAPSHOT_TOO_LARGE,
+    ENTRY_MAX_BYTES,
+    MAX_LINE_BYTES,
+    bridge_entry_size_max,
+    snapshot_envelope_size,
+)
 from gateway.clock import Clock, RandomSource, SystemClock, system_random
 from gateway.observability.errors import ErrorEvent, ErrorLog
 from gateway.observability.redaction import RedactionList
-from gateway.observability.status import DeviceStatus, GatewayStatus, StatusBoard
+from gateway.observability.status import (
+    REGISTRATION_HINT_LOG,
+    DeviceStatus,
+    GatewayStatus,
+    StatusBoard,
+    registration_hint,
+)
 from gateway.profiles.library import ProfileError, ProfileLibrary, check_transport
 from gateway.registry.channels import (
+    EXTRA_CHANNEL_STORE_FAILED,
     AllocationStatus,
     ChannelAllocation,
     ChannelStore,
@@ -94,7 +108,13 @@ from gateway.state.model import (
     ResetResult,
     UnknownDeviceError,
 )
-from gateway.state.statesync import DeviceSpec, StateSync, Subscription, SyncSettings
+from gateway.state.statesync import (
+    DeviceSpec,
+    StateSync,
+    Subscription,
+    SyncSettings,
+    device_view,
+)
 from gateway.state.supervisor import error_kind
 from gateway.transport.base import DiscoveredDevice, TransportError, TuyaTransport, device_hash
 from gateway.transport.factory import TransportFactory, TransportUnavailableError
@@ -272,6 +292,7 @@ class CoreRuntime:
         error_log: ErrorLog,
         clock: Clock | None = None,
         random: RandomSource | None = None,
+        bridge_line_limit: int = MAX_LINE_BYTES,
     ) -> None:
         self.paths = paths
         self.environ = dict(environ)
@@ -282,6 +303,11 @@ class CoreRuntime:
         self.writer = VolumeWriter(paths.data_dir)
         self.board = StatusBoard()
         self.channels = ChannelStore(paths.data_dir)
+        self.registry: DeviceRegistry | None = None
+        self.bridge_line_limit = bridge_line_limit
+        """Longest ``snapshot`` line the budget admits (SD-U5-3; tests lower it)."""
+        self._bridge_used = snapshot_envelope_size() - 1
+        self._bridge_devices = 0
         self.config: GatewayConfig | None = None
         self.store: SecretStore | None = None
         self.library: ProfileLibrary | None = None
@@ -306,10 +332,17 @@ class CoreRuntime:
         error_log: ErrorLog,
         clock: Clock | None = None,
         random: RandomSource | None = None,
+        bridge_line_limit: int = MAX_LINE_BYTES,
     ) -> CoreRuntime:
         """Load everything; raise ``ConfigError`` when ``gateway.yaml`` stops the gateway."""
         core = cls(
-            paths, environ, redaction=redaction, error_log=error_log, clock=clock, random=random
+            paths,
+            environ,
+            redaction=redaction,
+            error_log=error_log,
+            clock=clock,
+            random=random,
+            bridge_line_limit=bridge_line_limit,
         )
         await core._load()
         return core
@@ -349,7 +382,101 @@ class CoreRuntime:
         self._devices = {device.device_id: device for device in config.devices}
         self._rejected = list(config.rejected_devices)
         specs = [self._spec(item) for item in registered]
+        specs = await self.writer.run(lambda: [self._extra_channels(spec) for spec in specs])
+        specs = self._apply_budget(specs)
         self.sync = StateSync(specs, SyncSettings.from_config(config), self.clock, self.random)
+
+    # --- extra channels and the snapshot budget (U5: BR2.1, SD-U5-3) ----------------------
+
+    def _extra_channels(self, spec: DeviceSpec) -> DeviceSpec:
+        """The spec with the extra channels of its profile (blocking: runs in the writer)."""
+        profile = spec.profile
+        if spec.allocation is None or profile is None or profile.diagnostic_only:
+            return spec
+        if self.registry is None:
+            return spec
+        device_id = spec.config.device_id
+        try:
+            allocation = self.registry.assign_extra_channels(device_id, profile.capabilities())
+        except ChannelStoreError as error:
+            LOG.error(
+                "extra channels not assigned code=%s device=%s error=%s",
+                EXTRA_CHANNEL_STORE_FAILED,
+                device_id,
+                error,
+                extra={"error_kind": "config", "error_scope": device_id},
+            )
+            return spec
+        return spec if allocation is None else replace(spec, allocation=allocation)
+
+    def _apply_budget(self, specs: Sequence[DeviceSpec]) -> list[DeviceSpec]:
+        """Admit devices by first channel while the worst-case ``snapshot`` fits (NFR2.17).
+
+        A device whose own entry is larger than 8 KiB is left out alone; the
+        first device that does not fit and every later one are left out too.
+        The decision holds until the next start.
+        """
+        candidates = sorted(
+            (
+                (view, spec)
+                for spec in specs
+                if (view := device_view(spec)) is not None and not view.diagnostic_only
+            ),
+            key=lambda pair: pair[0].channel_first,
+        )
+        overflow = False
+        excluded: dict[str, DeviceSpec] = {}
+        for view, spec in candidates:
+            size = bridge_entry_size_max(view)
+            if size > ENTRY_MAX_BYTES:
+                excluded[view.device_id] = self._exclude(spec, size, "entry larger than 8 KiB")
+                continue
+            overflow = overflow or not self._fits(size)
+            if overflow:
+                excluded[view.device_id] = self._exclude(spec, size, "snapshot line full")
+                continue
+            self._admit(size)
+        return [excluded.get(spec.config.device_id, spec) for spec in specs]
+
+    def _budget_new(self, spec: DeviceSpec) -> DeviceSpec:
+        """The budget for a device added at run time (``add_device``)."""
+        view = device_view(spec)
+        if view is None or view.diagnostic_only:
+            return spec
+        size = bridge_entry_size_max(view)
+        if size > ENTRY_MAX_BYTES:
+            return self._exclude(spec, size, "entry larger than 8 KiB")
+        if not self._fits(size):
+            return self._exclude(spec, size, "snapshot line full")
+        self._admit(size)
+        return spec
+
+    def _fits(self, size: int) -> bool:
+        separator = 1 if self._bridge_devices else 0
+        return self._bridge_used + separator + size <= self.bridge_line_limit
+
+    def _admit(self, size: int) -> None:
+        self._bridge_used += size + (1 if self._bridge_devices else 0)
+        self._bridge_devices += 1
+
+    def _exclude(self, spec: DeviceSpec, size: int, reason: str) -> DeviceSpec:
+        device_id = spec.config.device_id
+        message = (
+            f"{BRIDGE_SNAPSHOT_TOO_LARGE}: not sent to the SUPLA process ({reason}; "
+            f"entry up to {size} bytes, line limit {self.bridge_line_limit} bytes)"
+        )
+        LOG.error(
+            "device not started device=%s state=config_error %s",
+            device_id,
+            message,
+            extra={"error_kind": "config", "error_scope": device_id},
+        )
+        return replace(
+            spec,
+            bridge_excluded=True,
+            initial_state=ConnectionState.CONFIG_ERROR,
+            validation_error=message,
+        )
 
     async def _open_store(self, config: GatewayConfig) -> SecretStore:
         password = password_from_environment(self.environ)
@@ -365,6 +492,7 @@ class CoreRuntime:
 
     async def _register(self, config: GatewayConfig) -> list[RegisteredDevice]:
         registry = DeviceRegistry(self.channels)
+        self.registry = registry
         try:
             return await self.writer.run(lambda: registry.register(config))
         except ChannelStoreError as error:
@@ -608,6 +736,8 @@ class CoreRuntime:
                 ConnectionState.CONFIG_ERROR,
                 error.issue.render(),
             )
+        spec = await self.writer.run(lambda: self._extra_channels(spec))
+        spec = self._budget_new(spec)
         self._sync().add_device(spec)
         LOG.info(
             "device added device=%s origin=panel first_channel=%d subdevice_id=%s",
@@ -840,17 +970,31 @@ class CoreRuntime:
         return self.error_log.recent(limit)
 
     def report_supla_status(self, status: Mapping[str, Any]) -> None:
-        """Called by the bridge (U5) after a ``supla_status`` message."""
+        """Called by the bridge (U5) after a ``supla_status`` message.
+
+        ``last_error`` is redacted before it reaches the status board or the
+        log (BR4.4, NFR3.24). The log gets one entry per change of
+        ``registration`` (NFR9.15); a rejected registration is a WARNING with
+        the English instruction (BR4.2). Health does not depend on it (BR4.3).
+        """
+        status = dict(status)
+        if "last_error" in status:
+            status["last_error"] = self.redaction.redact(str(status["last_error"]))
+        previous = self.board.supla.get("registration")
         if not self.board.report_supla_status(status):
             return
-        registration = status.get("registration")
+        registration = self.board.supla.get("registration")
+        if registration == previous:
+            return
+        hint = registration_hint(registration)
         level = logging.INFO if registration in {"registered", "pending"} else logging.WARNING
         LOG.log(
             level,
-            "supla status cloud_connection=%s registration=%s last_error=%s",
+            "supla status cloud_connection=%s registration=%s last_error=%s%s",
             status.get("cloud_connection"),
             registration,
             status.get("last_error", ""),
+            "" if hint is None else f" hint={hint}: {REGISTRATION_HINT_LOG[hint]}",
         )
 
     def register_redaction(self, values: Iterable[str]) -> None:

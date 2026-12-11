@@ -67,8 +67,8 @@ def test_three_devices_get_disjoint_ranges_and_file_mode_0600(tmp_path: Path) ->
     path = tmp_path / "channels.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     document = json.loads(path.read_text(encoding="utf-8"))
-    # U4 (BR1.2): file format 2 with the subdevice_id written in each allocation.
-    assert document["format_version"] == 2
+    # U4 (BR1.2): the subdevice_id written in each allocation; U5 (BR2.11): file format 3.
+    assert document["format_version"] == 3
     assert [entry["device_id"] for entry in document["allocations"]] == ["a", "b", "c"]
     assert [entry["subdevice_id"] for entry in document["allocations"]] == [1, 2, 3]
 

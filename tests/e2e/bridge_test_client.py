@@ -68,7 +68,7 @@ class Client:
         self.counter = 0
 
     def handshake(self) -> dict[str, Any]:
-        self.bridge.send({"v": 1, "type": "hello", "client": "e2e-test", "supported_versions": [1]})
+        self.bridge.send({"v": 2, "type": "hello", "client": "e2e-test", "supported_versions": [2]})
         welcome = self.bridge.receive(5)
         snapshot = self.bridge.receive(5)
         return {"welcome": welcome, "snapshot": snapshot}
@@ -95,7 +95,7 @@ class Client:
         sent_at = time.monotonic()
         self.bridge.send(
             {
-                "v": 1,
+                "v": 2,
                 "type": "command",
                 "command_id": command_id,
                 "device_id": DEVICE,

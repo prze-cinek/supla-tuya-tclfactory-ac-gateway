@@ -1,0 +1,243 @@
+# Architecture of the SUPLA gateway for air conditioners
+
+This document describes how the gateway is built: processes, components,
+data on the volume and the flows of a command and of a state change. It
+describes the state after unit U5. The Polish version is
+`docs/architecture.pl.md` and has the same sections in the same order.
+Decisions and their alternatives are in `docs/adr/` (index:
+`docs/adr/index.md`).
+
+<!-- section: purpose -->
+## Purpose
+
+The gateway connects air conditioners that speak the Tuya LAN protocol to
+SUPLA Cloud. It runs as one Docker container on the user's host (a NAS or a
+small Linux machine), talks to the air conditioners only in the local
+network, and shows each air conditioner in SUPLA as a subdevice with an HVAC
+channel, a thermometer and extra channels. The meaning of the device data
+points (DPS) comes from device profiles in `profiles/`; values that were not
+confirmed on a device stay `UNVERIFIED` and read-only.
+
+<!-- section: processes -->
+## Processes
+
+```mermaid
+flowchart LR
+    tini["tini (PID 1)"] --> core["gateway run (Python core process)"]
+    core -->|child process, stdout to the log| supla["supla-gateway (C++ SUPLA process)"]
+    core <-->|"bridge.sock (C3 v2)"| supla
+    cli["gateway CLI (docker exec)"] <-->|"admin.sock (C5)"| core
+    core <-->|Tuya LAN| ac["air conditioners"]
+    supla <-->|TLS| cloud["SUPLA Cloud"]
+```
+
+Text version: `tini` is PID 1 and starts `gateway run`, the core process in
+Python. The core process starts the SUPLA process `supla-gateway` (C++ on
+`supla-device`) as its child, forwards the child's output to its own log and
+restarts it with backoff when it exits. The two processes talk only through
+the Unix socket `/run/gateway/bridge.sock` (contract C3 version 2,
+`docs/ipc-protocol.md`). The CLI in the same container talks to the core
+through `/run/gateway/admin.sock` (contract C5). Only the core talks to the
+air conditioners; only the SUPLA process talks to SUPLA Cloud.
+
+Why two processes in one container: ADR 0003. Why C++ for SUPLA: ADR 0002.
+
+- The container runs as UID and GID 10001, with `network_mode: host`.
+- `SIGTERM` stops the core: admin socket, core (running commands get their
+  results), then the SUPLA process (`SIGTERM`, `SIGKILL` after the grace
+  time), then the bridge.
+- The health check `gateway health` reads `/run/gateway/health.json`, which
+  the core writes every 5 s. It is unhealthy when the SUPLA process does not
+  run, or when more than 60 s after start there was no bridge session for
+  more than 30 s. A rejected SUPLA registration does not change it.
+
+<!-- section: components -->
+## Components
+
+| Component | Code | Task |
+|---|---|---|
+| DeviceRegistry | `gateway/registry/` | `gateway.yaml` and `devices.panel.yaml`, stable channel ranges, `SubDeviceId` and extra channels in `channels.json` |
+| SecretStore | `gateway/secrets/` | device secrets from variables, files, Docker secrets or the encrypted store |
+| TuyaTransport | `gateway/transport/` | one connection per air conditioner (TinyTuya); `FakeTuyaTransport` for tests and the simulator |
+| DeviceProfiles | `gateway/profiles/`, `profiles/` | mapping DPS to the HVAC model, access per function (`writable` only with evidence levels 1-3) |
+| StateSync | `gateway/state/` | confirmed state, commands and batches, one supervisor thread per device, hang watchdog, events |
+| CoreRuntime | `gateway/core.py` | core API (C7) used by the bridge, the admin socket and later the panel |
+| GatewayBridge | `gateway/bridge.py` | C3 v2 server: validation, handshake, snapshot, events, commands |
+| SuplaGateway | `supla/src/` | SUPLA process: `BridgeClient`, HVAC channels and thermometers, identity store, link to SUPLA Cloud |
+| Diagnostics | `gateway/diagnostics/` | CLI `gateway inspect`, `capture`, `propose-profile`, `validate-profile`, `status` |
+| Observability | `gateway/observability/` | logs with redaction, error log, health file, status board (SUPLA status) |
+| Admin socket | `gateway/admin/` | C5 server for the CLI |
+
+The local web panel (LocalPanel) comes in unit U7.
+
+```mermaid
+flowchart TD
+    Bridge[GatewayBridge] --> Core[CoreRuntime C7]
+    Admin[Admin socket C5] --> Core
+    Core --> StateSync
+    Core --> DeviceRegistry
+    Core --> DeviceProfiles
+    Core --> Observability
+    DeviceRegistry --> SecretStore
+    StateSync --> TuyaTransport
+    StateSync --> DeviceProfiles
+    SuplaGateway -->|C3 v2| Bridge
+```
+
+Text version: the bridge and the admin socket use only the core API
+(`CoreRuntime`, C7). The core holds StateSync, DeviceRegistry,
+DeviceProfiles and Observability. DeviceRegistry resolves secrets through
+SecretStore. StateSync calls TuyaTransport and maps data with
+DeviceProfiles. The SUPLA process reaches the core only through the bridge.
+The graph has no cycles: StateSync publishes events, and its clients
+subscribe (ADR 0006).
+
+<!-- section: data -->
+## Data on the volume
+
+The volume `/data` (mode 0700, owner 10001) holds:
+
+| File | Content | Owner |
+|---|---|---|
+| `channels.json` | format 3: per device id a channel range, `subdevice_id`, status (`active` or `reserved`) and `extra_channels` (`function -> {offset, kind}`) | DeviceRegistry |
+| `channels.json.v1.bak`, `channels.json.v2.bak` | copies of older formats made before a migration | DeviceRegistry |
+| `supla/identity` | GUID and AUTHKEY of the SUPLA device | SuplaGateway |
+| `secrets/store.enc`, `secrets/store.key` | encrypted secrets of devices added in the panel, and the key in `keyfile` mode | SecretStore |
+| `config/devices.panel.yaml` | devices added in the panel (secrets only as references) | DeviceRegistry |
+| `diagnostics/` | anonymised snapshots and captures | Diagnostics |
+| `logs/` | optional log file with rotation | Observability |
+
+Every file is written atomically (temporary file, `fsync`, `rename`) with
+mode 0600. `/config/gateway.yaml` is mounted read-only. Secrets of devices
+never go into `gateway.yaml`, logs, the bridge or the image.
+
+<!-- section: channels -->
+## Channel numbers
+
+Every device id gets a fixed range of SUPLA channel numbers (16 by default)
+and a fixed `SubDeviceId` (ADR 0001). Inside the range:
+
+| Offset | Channel |
+|---|---|
+| 0 | HVAC channel |
+| 1 | thermometer (main thermometer of the HVAC channel) |
+| 2 | `fan_speed` (reserved) |
+| 3 | `swing` (reserved) |
+| 4 and up | `features.*`, the lowest offset never used, new functions in alphabetical order |
+
+A number, once assigned, never changes its kind and is never removed: SUPLA
+Cloud reports a channel conflict when a channel disappears or changes its
+type. A function that is gone stays as an inactive channel (ADR 0007). A
+disabled or removed device keeps its range as `reserved`.
+
+<!-- section: flow-state -->
+## Flow of a state change
+
+```mermaid
+sequenceDiagram
+    participant AC as air conditioner
+    participant T as TuyaTransport (supervisor thread)
+    participant S as StateSync
+    participant B as GatewayBridge
+    participant P as SUPLA process
+    participant C as SUPLA Cloud
+    AC->>T: DPS report or read
+    T->>S: raw DPS (call_soon_threadsafe)
+    S->>S: profile mapping, compare with the last published state
+    S-->>B: StateUpdate event
+    B->>P: state_update (v 2)
+    P->>C: channel values
+```
+
+Text version: the supervisor thread of a device gets a DPS report or reads
+the state. The raw DPS go to the asyncio loop. StateSync maps them with the
+profile into the HVAC model and publishes `StateUpdate` only when the
+confirmed state differs from the last published one (always after a
+reconnection). The bridge sends `state_update` to every connected session,
+and the SUPLA process sets the channel values in SUPLA Cloud. A change made
+with the remote control or the phone app takes the same way and never
+becomes a command (no loop).
+
+<!-- section: flow-command -->
+## Flow of a command
+
+```mermaid
+sequenceDiagram
+    participant C as SUPLA Cloud
+    participant P as SUPLA process
+    participant B as GatewayBridge
+    participant S as StateSync
+    participant T as TuyaTransport (supervisor thread)
+    C->>P: new value of a channel
+    P->>B: command (command_id, changes)
+    B->>S: submit_command
+    S->>S: checks, batch (300 ms of quiet, at most 1 s)
+    S->>T: write DPS
+    T->>S: confirming read
+    S-->>B: result and StateUpdate
+    B->>P: command_result, state_update
+```
+
+Text version: SUPLA Cloud sends a new value to the SUPLA process, which
+sends `command` with a unique `command_id`. The bridge validates the line
+and calls `submit_command`. StateSync checks the command (known device,
+function with confirmed write access, valid value) and puts it into the
+collecting batch of the device; the batch closes after 300 ms of quiet or
+1 s after its first command. The supervisor thread writes the DPS, then
+reads the state again. Only the confirmed state ends the command:
+`command_result` with `confirmed`, `superseded`, `timeout` or another
+status, and `state_update`. Without confirmation within `command_confirm_s`
+the result is `timeout`.
+
+<!-- section: isolation -->
+## Fault isolation
+
+- Each device has its own supervisor thread, queue, transport instance,
+  reconnect backoff and hang watchdog. A hanging or broken air conditioner
+  does not delay the others.
+- Each bridge command runs in its own task.
+- A device with a configuration error, a missing profile or an unknown
+  secret gets `config_error`; the other devices start.
+- A failure of the SUPLA process does not stop the core; the core restarts
+  it with backoff. A broken bridge connection ends with a new `snapshot`
+  after the reconnection.
+- An unreadable `channels.json` or one of an unknown format is never
+  overwritten; no device starts until the file is fixed or restored.
+
+<!-- section: security -->
+## Security
+
+- Secrets (`local_key`, GUID, AUTHKEY, passwords) are never logged; every
+  log line and the output of the SUPLA process go through redaction.
+- The SUPLA process gets only an allowed list of environment variables.
+- Sockets have mode 0600 in a directory with mode 0700; the bridge checks
+  every incoming line (size, JSON, type, version, schema).
+- Writing to a device is allowed only for functions with evidence levels
+  1-3 (read from the device, schema of the device, change confirmed on the
+  device).
+- The image holds no test data, contract cases, development packages or
+  files from `helpers/`; `tools/check_image_files.py` checks it.
+
+<!-- section: build -->
+## Build and quality gate
+
+The image is built in stages: `builder-cpp` builds `supla-gateway` with CMake
+and pinned submodules, `builder-python` installs the production packages
+with `uv`, and `runtime` holds only what runs. `make check` is the local and
+CI gate: repository checks (including `tools/check_doc_sections.py` for this
+document pair), lint, types, dependencies, secrets, vulnerabilities, tests
+with line coverage of at least 80% for Python and for C++, image, end-to-end
+test in the container, and a resource report.
+
+<!-- section: adr -->
+## Decisions
+
+| ADR | Decision |
+|---|---|
+| [0001](adr/0001-supla-device-model.md) | one SUPLA device with air conditioners as subdevices, fixed channel ranges |
+| [0002](adr/0002-supla-integration-language.md) | SUPLA process in C++ on `supla-device` |
+| [0003](adr/0003-process-architecture.md) | two processes in one container, the core supervises the SUPLA process |
+| [0004](adr/0004-ipc-protocol.md) | Unix socket with JSON Lines, version 2 only, shared contract cases |
+| [0005](adr/0005-device-profile-format.md) | device profiles as YAML files with evidence levels |
+| [0006](adr/0006-state-synchronization.md) | confirmed state as the only truth, batches, events |
+| [0007](adr/0007-channel-identity.md) | stable extra channels that never change or disappear |

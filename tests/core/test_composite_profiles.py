@@ -65,6 +65,7 @@ def test_composite_profile_loads_with_values_and_access() -> None:
     assert mode.access is Access.WRITABLE
     assert profile.capabilities()["mode"] == {
         "access": "writable",
+        "type": "composite",
         "values": ["cool", "heat", "fan"],
     }
     assert validate_profile(profile) == []
@@ -229,13 +230,13 @@ async def test_t11_diagnostic_only_is_in_the_snapshot_but_not_on_the_bridge(
         await bridge.start()
         try:
             reader, writer = await asyncio.open_unix_connection(str(path))
-            hello = {"v": 1, "type": "hello", "client": "test", "supported_versions": [1]}
+            hello = {"v": 2, "type": "hello", "client": "test", "supported_versions": [2]}
             writer.write((json.dumps(hello) + "\n").encode())
             await writer.drain()
             assert json.loads(await reader.readline())["type"] == "welcome"
             snapshot = json.loads(await reader.readline())
             assert [entry["device_id"] for entry in snapshot["devices"]] == ["living-room"]
-            assert snapshot["devices"][0]["diagnostic_only"] is False
+            assert "diagnostic_only" not in snapshot["devices"][0]  # C3 v2 (BR3.1 of U5)
             assert core.transports is not None
             core.transports.fakes["lab"].inject_external_change({"1": True})
             core.transports.fakes["living-room"].inject_external_change({"1": True})

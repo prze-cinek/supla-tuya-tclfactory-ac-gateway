@@ -1,13 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "bridge-v1.schema.json",
-  "title": "GatewayBridge messages used by the walking skeleton (contract C3, version 1, subset)",
-  "$comment": "Owner of C3: U5. U1 uses this subset (BR5.1): hello, welcome, heartbeat, snapshot, state_update, command, command_result, supla_status, error. Transport: Unix domain socket, JSON Lines, at most 64 KiB per line. Unknown fields are ignored. GUID, AUTHKEY, local_key and the Tuya device_id never cross the bridge.",
+  "$id": "bridge-v2.schema.json",
+  "title": "GatewayBridge messages (contract C3, version 2)",
+  "$comment": "Owner of C3: U5. Version 2 is the only version both sides speak (BR1.1-BR1.4 of U5). Transport: Unix domain socket, JSON Lines, at most 64 KiB per line. Unknown fields are ignored. GUID, AUTHKEY, local_key and the Tuya device_id never cross the bridge. Before hello the gateway accepts only hello; any other message gets error unknown_type and the session keeps waiting for hello (at most heartbeat_timeout_s).",
   "oneOf": [
     {"$ref": "#/$defs/hello"},
     {"$ref": "#/$defs/welcome"},
     {"$ref": "#/$defs/heartbeat"},
     {"$ref": "#/$defs/snapshot"},
+    {"$ref": "#/$defs/device_added"},
+    {"$ref": "#/$defs/device_removed"},
     {"$ref": "#/$defs/state_update"},
     {"$ref": "#/$defs/command"},
     {"$ref": "#/$defs/command_result"},
@@ -33,6 +35,10 @@
     "ConnectionState": {
       "enum": ["online", "offline", "connecting", "config_error", "auth_error", "disabled"]
     },
+    "FunctionType": {
+      "enum": ["boolean", "integer", "enum", "string", "composite"],
+      "description": "Type of the function in the device profile (contract C2)."
+    },
     "Capabilities": {
       "type": "object",
       "additionalProperties": {
@@ -40,6 +46,7 @@
         "required": ["access"],
         "properties": {
           "access": {"enum": ["writable", "read_only", "hidden"]},
+          "type": {"$ref": "#/$defs/FunctionType"},
           "values": {"type": "array", "items": {"type": "string"}},
           "minimum": {"type": "number"},
           "maximum": {"type": "number"},
@@ -66,6 +73,22 @@
         "duplicate"
       ]
     },
+    "ExtraChannel": {
+      "type": "object",
+      "required": ["function", "kind", "offset", "active", "access"],
+      "description": "A SUPLA channel for a function outside the native HVAC channel (BR2 of U5). The SUPLA channel number is channel_range.first + offset. offset and kind never change; a channel never disappears (active false).",
+      "properties": {
+        "function": {
+          "type": "string",
+          "pattern": "^(fan_speed|swing|features\\.[a-z0-9_]+)$"
+        },
+        "kind": {"enum": ["switch", "level", "measurement"]},
+        "offset": {"type": "integer", "minimum": 2},
+        "active": {"type": "boolean"},
+        "access": {"enum": ["writable", "read_only"]},
+        "values": {"type": "array", "items": {"type": "string"}}
+      }
+    },
     "DeviceEntry": {
       "type": "object",
       "required": [
@@ -74,6 +97,7 @@
         "channel_range",
         "subdevice_id",
         "capabilities",
+        "extra_channels",
         "state",
         "connection_state",
         "state_revision"
@@ -86,24 +110,20 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 255,
-          "description": "SUPLA SubDeviceId of the device (ADR 0001): position of its channel range among all ranges in channels.json (active and reserved), ordered by first channel, from 1. Does not change when another device is removed from gateway.yaml or has a configuration error. Extension of C3 v1 added in plan Step 26."
+          "description": "SUPLA SubDeviceId of the device (ADR 0001), as stored in channels.json."
         },
         "capabilities": {"$ref": "#/$defs/Capabilities"},
+        "extra_channels": {"type": "array", "items": {"$ref": "#/$defs/ExtraChannel"}},
         "state": {"$ref": "#/$defs/HvacState"},
         "connection_state": {"$ref": "#/$defs/ConnectionState"},
-        "state_revision": {"type": "integer", "minimum": 0},
-        "diagnostic_only": {
-          "type": "boolean",
-          "default": false,
-          "description": "Extension of C3 v1 from U3 (BR8.3): true for a device with the profile diagnostic-only. Such a device keeps its channel range but gets no SUPLA channels; the gateway leaves it out of snapshot and device_added and sends no state_update for it, so the SUPLA process never sees true here. Owner U5 may move this decision to U6."
-        }
+        "state_revision": {"type": "integer", "minimum": 0}
       }
     },
     "hello": {
       "type": "object",
       "required": ["v", "type", "client", "supported_versions"],
       "properties": {
-        "v": {"const": 1},
+        "v": {"const": 2},
         "type": {"const": "hello"},
         "client": {"type": "string"},
         "supported_versions": {"type": "array", "items": {"type": "integer"}}
@@ -113,10 +133,10 @@
       "type": "object",
       "required": ["v", "type", "session_id", "version", "timeouts"],
       "properties": {
-        "v": {"const": 1},
+        "v": {"const": 2},
         "type": {"const": "welcome"},
         "session_id": {"type": "string"},
-        "version": {"type": "integer"},
+        "version": {"const": 2},
         "timeouts": {
           "type": "object",
           "required": ["command_confirm_s", "heartbeat_interval_s", "heartbeat_timeout_s"],
@@ -132,7 +152,7 @@
       "type": "object",
       "required": ["v", "type", "ts"],
       "properties": {
-        "v": {"const": 1},
+        "v": {"const": 2},
         "type": {"const": "heartbeat"},
         "ts": {"type": "string"}
       }
@@ -141,16 +161,35 @@
       "type": "object",
       "required": ["v", "type", "devices"],
       "properties": {
-        "v": {"const": 1},
+        "v": {"const": 2},
         "type": {"const": "snapshot"},
         "devices": {"type": "array", "items": {"$ref": "#/$defs/DeviceEntry"}}
+      }
+    },
+    "device_added": {
+      "type": "object",
+      "required": ["v", "type", "device"],
+      "properties": {
+        "v": {"const": 2},
+        "type": {"const": "device_added"},
+        "device": {"$ref": "#/$defs/DeviceEntry"}
+      }
+    },
+    "device_removed": {
+      "type": "object",
+      "required": ["v", "type", "device_id", "reserved"],
+      "properties": {
+        "v": {"const": 2},
+        "type": {"const": "device_removed"},
+        "device_id": {"type": "string"},
+        "reserved": {"type": "boolean"}
       }
     },
     "state_update": {
       "type": "object",
       "required": ["v", "type", "device_id", "state", "connection_state", "state_revision"],
       "properties": {
-        "v": {"const": 1},
+        "v": {"const": 2},
         "type": {"const": "state_update"},
         "device_id": {"type": "string"},
         "state": {"$ref": "#/$defs/HvacState"},
@@ -162,7 +201,7 @@
       "type": "object",
       "required": ["v", "type", "command_id", "device_id", "changes"],
       "properties": {
-        "v": {"const": 1},
+        "v": {"const": 2},
         "type": {"const": "command"},
         "command_id": {"type": "string", "minLength": 1, "maxLength": 128},
         "device_id": {"type": "string"},
@@ -173,7 +212,7 @@
       "type": "object",
       "required": ["v", "type", "command_id", "status"],
       "properties": {
-        "v": {"const": 1},
+        "v": {"const": 2},
         "type": {"const": "command_result"},
         "command_id": {"type": "string"},
         "status": {"$ref": "#/$defs/CommandStatus"},
@@ -184,7 +223,7 @@
       "type": "object",
       "required": ["v", "type", "cloud_connection", "registration"],
       "properties": {
-        "v": {"const": 1},
+        "v": {"const": 2},
         "type": {"const": "supla_status"},
         "cloud_connection": {"enum": ["connected", "connecting", "disconnected"]},
         "registration": {
@@ -203,7 +242,7 @@
       "type": "object",
       "required": ["v", "type", "code", "message"],
       "properties": {
-        "v": {"const": 1},
+        "v": {"const": 2},
         "type": {"const": "error"},
         "code": {
           "enum": [

@@ -35,10 +35,25 @@ def test_shipped_test_profile_is_valid_and_matches_the_simulated_schema() -> Non
     for mapping in profile.datapoints.values():
         assert mapping.dp in SIMULATED_SCHEMA
     assert profile.capabilities() == {
-        "power": {"access": "writable"},
-        "target_temperature": {"access": "writable", "minimum": 16, "maximum": 31, "step": 1},
-        "current_temperature": {"access": "read_only", "minimum": -20, "maximum": 60},
-        "mode": {"access": "read_only", "values": ["cool", "heat", "dry", "fan", "auto"]},
+        "power": {"access": "writable", "type": "boolean"},
+        "target_temperature": {
+            "access": "writable",
+            "type": "integer",
+            "minimum": 16,
+            "maximum": 31,
+            "step": 1,
+        },
+        "current_temperature": {
+            "access": "read_only",
+            "type": "integer",
+            "minimum": -20,
+            "maximum": 60,
+        },
+        "mode": {
+            "access": "read_only",
+            "type": "enum",
+            "values": ["cool", "heat", "dry", "fan", "auto"],
+        },
     }
 
 
@@ -115,6 +130,7 @@ def test_unsupported_function_is_hidden_and_not_in_state() -> None:
     profile = parse_profile(document, "test-sim-ac")
     assert profile.capabilities()["mode"] == {
         "access": "hidden",
+        "type": "enum",
         "values": ["cool", "heat", "dry", "fan", "auto"],
     }
     assert "mode" not in profile.state_from_dps({"4": "cool"})

@@ -277,12 +277,44 @@ class WriteBatch:
 
 
 @dataclass(frozen=True)
+class ExtraChannel:
+    """One extra SUPLA channel of a device (ENT-U5-1; C7 ``DeviceView``, C3 ``DeviceEntry``).
+
+    ``offset`` and ``kind`` come from the stored allocation and never change;
+    ``active``, ``access`` and ``values`` come from today's capabilities.
+    """
+
+    function: str
+    kind: str
+    offset: int
+    active: bool
+    access: str
+    values: tuple[str, ...] | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        data: dict[str, Any] = {
+            "function": self.function,
+            "kind": self.kind,
+            "offset": self.offset,
+            "active": self.active,
+            "access": self.access,
+        }
+        if self.values is not None:
+            data["values"] = list(self.values)
+        return data
+
+
+@dataclass(frozen=True)
 class DeviceView:
     """One device as C3 ``DeviceEntry`` (C7 ``snapshot``); no secret fields.
 
     ``diagnostic_only`` is true for a device with the profile
     ``diagnostic-only`` (BR8.3): it is in the snapshot with its channel
     range, but the bridge creates no SUPLA channels for it.
+    ``bridge_excluded`` (U5, SD-U5-3) is true for a device that does not fit
+    the ``snapshot`` size budget; the bridge leaves it out like a
+    ``diagnostic_only`` device. Neither field is part of C3 v2:
+    ``bridge_entry`` gives the C3 shape.
     """
 
     device_id: str
@@ -295,18 +327,34 @@ class DeviceView:
     connection_state: ConnectionState
     state_revision: int
     diagnostic_only: bool = False
+    extra_channels: tuple[ExtraChannel, ...] = ()
+    bridge_excluded: bool = False
 
-    def to_dict(self) -> dict[str, Any]:
+    @property
+    def on_bridge(self) -> bool:
+        """``True`` when the bridge sends this device to the SUPLA process."""
+        return not (self.diagnostic_only or self.bridge_excluded)
+
+    def bridge_entry(self) -> dict[str, Any]:
+        """The C3 v2 ``DeviceEntry`` of this device."""
         return {
             "device_id": self.device_id,
             "name": self.name,
             "channel_range": {"first": self.channel_first, "size": self.channel_size},
             "subdevice_id": self.subdevice_id,
             "capabilities": {key: dict(value) for key, value in self.capabilities.items()},
+            "extra_channels": [channel.to_dict() for channel in self.extra_channels],
             "state": nest_state(self.state),
             "connection_state": self.connection_state.value,
             "state_revision": self.state_revision,
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        """The C7 view: the C3 entry plus ``diagnostic_only`` and ``bridge_excluded``."""
+        return {
+            **self.bridge_entry(),
             "diagnostic_only": self.diagnostic_only,
+            "bridge_excluded": self.bridge_excluded,
         }
 
 

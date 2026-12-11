@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// SUPLA-process side of the bridge (contract C3 version 1, the skeleton subset).
+// SUPLA-process side of the bridge (contract C3 version 2, the skeleton subset).
 //
 // Unix domain socket, one JSON object per line, at most 64 KiB per line. The
 // client is driven from the main loop (Iterate) and never blocks it: the

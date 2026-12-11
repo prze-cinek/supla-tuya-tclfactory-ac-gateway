@@ -117,7 +117,8 @@ class DatapointMapping:
         return Access.READ_ONLY
 
     def capability(self) -> dict[str, Any]:
-        entry: dict[str, Any] = {"access": self.access.value}
+        """C3/C7 ``Capabilities`` entry; ``type`` is the C2 function type (U5, BR2.4)."""
+        entry: dict[str, Any] = {"access": self.access.value, "type": self.type}
         if self.type in ("enum", COMPOSITE):
             entry["values"] = list(self.values)
         for key in ("minimum", "maximum", "step"):

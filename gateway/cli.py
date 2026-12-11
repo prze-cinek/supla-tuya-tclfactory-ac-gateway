@@ -8,6 +8,8 @@
   ``capture`` talk to the running gateway through the admin socket C5
   (decision Q2); ``compare-snapshots``, ``propose-profile`` and
   ``validate-profile`` work on files without it.
+- ``gateway status`` (U5 BR4.1): the bridge link, the SUPLA Cloud status
+  with the instruction for a rejected registration, and the devices.
 
 Messages are English by default and Polish with ``--lang pl`` or
 ``GATEWAY_CLI_LANG=pl`` (BR2.1). Exit codes: 0 success, 1 device or
@@ -86,6 +88,8 @@ def _add_device_commands(commands_: argparse._SubParsersAction[argparse.Argument
     write.add_argument("--confirm", action="store_true", help="confirm the write")
     write.add_argument("--keep", action="store_true", help="do not offer to restore")
     _device(commands_.add_parser("reset-device", parents=parent, help="fresh supervisor"))
+    status = commands_.add_parser("status", parents=parent, help="gateway, SUPLA and devices")
+    status.add_argument("--json", action="store_true")
     capture = commands_.add_parser("capture", parents=parent, help="evidence wizard")
     _device(capture)
     capture.add_argument("--steps", default=None, help="comma separated subset of steps")
@@ -160,6 +164,8 @@ def dispatch(arguments: argparse.Namespace, ctx: CliContext) -> int:
         )
     if command == "reset-device":
         return commands.reset_device(ctx, arguments.device)
+    if command == "status":
+        return commands.show_status(ctx, as_json=arguments.json)
     if command == "capture":
         options = CaptureOptions(
             arguments.device, parse_steps(arguments.steps), arguments.window, arguments.baseline

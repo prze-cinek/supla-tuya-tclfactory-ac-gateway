@@ -203,6 +203,7 @@ class SuplaSupervisor:
         self.next_restart_at: str | None = None
         self.process: asyncio.subprocess.Process | None = None
         self._stopping = asyncio.Event()
+        self._grace_s = 0.0
         self._task: asyncio.Task[None] | None = None
 
     @property
@@ -254,8 +255,13 @@ class SuplaSupervisor:
             self.last_exit_code = None
             return
         self.process = process
-        self.status = ProcessStatus.RUNNING
-        LOG.info("supla process started pid=%d", process.pid)
+        if self._stopping.is_set():
+            # stop() came while the process was starting, saw no process to signal and
+            # waits for this task: stop the new process here with the same grace time.
+            self.status = await self._terminate(process, self._grace_s)
+        else:
+            self.status = ProcessStatus.RUNNING
+            LOG.info("supla process started pid=%d", process.pid)
         await self._forward_output(process)
         self.last_exit_code = await process.wait()
 
@@ -265,20 +271,29 @@ class SuplaSupervisor:
         while line := await process.stdout.readline():
             forward_line(line.decode("utf-8", errors="replace"), self.redaction, self.output)
 
+    async def _terminate(
+        self, process: asyncio.subprocess.Process, grace_s: float
+    ) -> ProcessStatus:
+        """SIGTERM, wait ``grace_s``, then SIGKILL (BR7.2); the status after the stop."""
+        if process.returncode is not None:
+            return ProcessStatus.STOPPED
+        process.send_signal(signal.SIGTERM)
+        try:
+            await asyncio.wait_for(process.wait(), grace_s)
+        except TimeoutError:
+            LOG.warning("supla process did not stop in %gs, sending SIGKILL", grace_s)
+            process.kill()
+            await process.wait()
+            return ProcessStatus.FAILED
+        return ProcessStatus.STOPPED
+
     async def stop(self, grace_s: float) -> None:
-        """SIGTERM, wait ``grace_s``, then SIGKILL (BR7.2)."""
+        """SIGTERM, wait ``grace_s``, then SIGKILL (BR7.2), also for a process still starting."""
+        self._grace_s = grace_s
         self._stopping.set()
         process = self.process
-        if process is not None and process.returncode is None:
-            process.send_signal(signal.SIGTERM)
-            try:
-                await asyncio.wait_for(process.wait(), grace_s)
-                self.status = ProcessStatus.STOPPED
-            except TimeoutError:
-                LOG.warning("supla process did not stop in %gs, sending SIGKILL", grace_s)
-                process.kill()
-                await process.wait()
-                self.status = ProcessStatus.FAILED
+        if process is not None:
+            self.status = await self._terminate(process, grace_s)
         else:
             self.status = ProcessStatus.STOPPED
         if self._task is not None:

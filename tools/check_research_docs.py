@@ -1,6 +1,7 @@
 """Fail when research documents or profiles contain device or account identifiers (NFR3.21).
 
-Scans ``docs/research/**/*.md`` and ``profiles/**/*.yaml`` for:
+Scans ``docs/research/**/*.md``, ``profiles/**/*.yaml`` and (U5, NFR3.22,
+NFR3.25) the contract cases ``contracts/bridge-cases/**/*.jsonl`` for:
 
 - ``device_id``: a word of 20-22 characters ``[0-9a-z]`` with at least one
   letter outside ``a-f`` (so hex SHA digests do not hit);
@@ -12,6 +13,12 @@ Scans ``docs/research/**/*.md`` and ``profiles/**/*.yaml`` for:
 - ``coordinates``: a pair of decimal coordinates;
 - ``ipv4``: an IPv4 address outside the documentation range 192.0.2.0/24.
 
+In the contract cases the ``local_key`` pattern skips quoted strings that
+are names or ``enum``/``const`` values of the bridge schema v2
+(``"cloud_connection"``) and quoted snake_case identifiers with at least one
+underscore (function keys such as ``"humidity_current"``; SD-U5-2). Every
+other pattern works there unchanged.
+
 A line with ``<!-- example -->`` and the paragraph or fenced block right
 after it are examples and are not checked. A hit prints the file, the line
 and the kind of pattern, never the matched value, and the exit code is 1.
@@ -22,15 +29,20 @@ Usage: ``python tools/check_research_docs.py [--root DIR] [FILE ...]``
 from __future__ import annotations
 
 import argparse
+import functools
 import ipaddress
+import json
 import re
 import sys
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCANNED = (("docs/research", "*.md"), ("profiles", "*.yaml"))
+CASES_DIR = "contracts/bridge-cases"
+SCANNED = (("docs/research", "*.md"), ("profiles", "*.yaml"), (CASES_DIR, "*.jsonl"))
+BRIDGE_SCHEMA = REPO_ROOT / "contracts" / "bridge-v2.schema.json"
 EXAMPLE_MARK = "<!-- example -->"
 DOCUMENTATION_NET = ipaddress.IPv4Network("192.0.2.0/24")
 
@@ -75,6 +87,50 @@ def _secret_field_hits(line: str) -> bool:
     return any(not PLACEHOLDER.match(m.group(1)) for m in SECRET_FIELD.finditer(line))
 
 
+SNAKE_CASE = re.compile(r"^[a-z]+(_[a-z0-9]+)+$")
+QUOTED = re.compile(r"""(["'])([^"']*)\1""")
+
+
+def _schema_words(node: Any) -> Iterator[str]:
+    """Property names, ``required`` names, ``$defs`` names and string enum/const values."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in {"properties", "$defs"} and isinstance(value, dict):
+                yield from value
+            elif key in {"enum", "required"} and isinstance(value, list):
+                yield from (item for item in value if isinstance(item, str))
+            elif key == "const" and isinstance(value, str):
+                yield value
+            yield from _schema_words(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _schema_words(item)
+
+
+@functools.cache
+def schema_words(schema: Path = BRIDGE_SCHEMA) -> frozenset[str]:
+    """Words of the bridge schema v2 that may appear quoted in the contract cases."""
+    return frozenset(_schema_words(json.loads(schema.read_text(encoding="utf-8"))))
+
+
+def is_contract_case(path: Path) -> bool:
+    return path.parent.name == "bridge-cases" and path.parent.parent.name == "contracts"
+
+
+def without_allowed_quotes(line: str, allowed: frozenset[str]) -> str:
+    """``line`` with the quoted schema words and snake_case identifiers blanked (SD-U5-2).
+
+    A blanked string becomes ``" "``, so the text around it never joins into
+    a new quoted value.
+    """
+
+    def drop(match: re.Match[str]) -> str:
+        text = match.group(2)
+        return '" "' if text in allowed or SNAKE_CASE.match(text) else match.group(0)
+
+    return QUOTED.sub(drop, line)
+
+
 CHECKS = (
     ("device_id", lambda line: DEVICE_ID.search(line) is not None),
     ("secret_field", _secret_field_hits),
@@ -111,9 +167,15 @@ def _skip_example(lines: list[str], index: int) -> int:
 
 
 def scan_text(path: Path, text: str) -> list[Finding]:
+    allowed = schema_words() if is_contract_case(path) else None
     findings: list[Finding] = []
     for number, line in checked_lines(text):
-        findings.extend(Finding(path, number, kind) for kind, check in CHECKS if check(line))
+        for kind, check in CHECKS:
+            checked = line
+            if kind == "local_key" and allowed is not None:
+                checked = without_allowed_quotes(line, allowed)
+            if check(checked):
+                findings.append(Finding(path, number, kind))
     return findings
 
 

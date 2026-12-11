@@ -139,21 +139,21 @@ TEST(BridgeParse, BrokenAndIncompleteMessages) {
 
 TEST(BridgeMessages, OutgoingMessages) {
   EXPECT_EQ(HelloMessage(),
-            R"({"client":"supla-gateway","supported_versions":[1],"type":"hello","v":1})"
+            R"({"client":"supla-gateway","supported_versions":[2],"type":"hello","v":2})"
             "\n");
   HvacState changes;
   changes.power = true;
   changes.target_temperature = 21.5;
   EXPECT_EQ(CommandMessage("s1-1", "bedroom", changes),
             R"({"changes":{"power":true,"target_temperature":21.5},"command_id":"s1-1",)"
-            R"("device_id":"bedroom","type":"command","v":1})"
+            R"("device_id":"bedroom","type":"command","v":2})"
             "\n");
   changes = HvacState{};
   changes.mode = "heat";
   EXPECT_NE(CommandMessage("s1-2", "bedroom", changes).find(R"("mode":"heat")"), std::string::npos);
   EXPECT_EQ(
       SuplaStatusMessage("disconnected", "error", ""),
-      R"({"cloud_connection":"disconnected","registration":"error","type":"supla_status","v":1})"
+      R"({"cloud_connection":"disconnected","registration":"error","type":"supla_status","v":2})"
       "\n");
   EXPECT_NE(SuplaStatusMessage("disconnected", "error", "not_configured: SUPLA_EMAIL")
                 .find("not_configured: SUPLA_EMAIL"),

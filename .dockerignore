@@ -25,3 +25,7 @@ aidlc/
 .kiro/
 .github/
 docs/
+
+# Test-only inputs and caches (U5, NFR3.27, NFR6.6)
+contracts/bridge-cases/
+.hypothesis/

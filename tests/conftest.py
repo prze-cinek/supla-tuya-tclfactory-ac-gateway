@@ -11,12 +11,18 @@ import sys
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # The tools/ scripts are plain modules, not a package; make them importable.
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+# Property-based tests (U5, NFR8.16): the same examples on every run, no time
+# limit and no example database on disk, in make check, make cov-python and CI.
+settings.register_profile("ci", max_examples=200, derandomize=True, deadline=None, database=None)
+settings.load_profile("ci")
 
 
 @pytest.fixture

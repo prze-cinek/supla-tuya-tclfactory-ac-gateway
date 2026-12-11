@@ -1,5 +1,11 @@
 """``status()``: the gateway, SUPLA and every device, without secrets (BR6.7, NFR9.9, SD-U4-2).
 
+U5 (BR4.1-BR4.4): the SUPLA part holds the last ``supla_status`` and, for a
+rejected registration, the instruction code ``registration_hint``
+(``enable_registration`` or ``device_removed``); the CLI turns the code
+into an en/pl text. ``bridge_connected`` says whether the SUPLA process has
+an open bridge session.
+
 ``GatewayStatus`` and ``DeviceStatus`` have no field that could hold a Tuya
 ``device_id``, a ``local_key``, a GUID, an AUTHKEY or a password; a leak
 would need a change of the types. ``to_dict`` additionally runs the whole
@@ -20,6 +26,28 @@ DEFAULT_SUPLA_STATUS: Mapping[str, str] = {
     "cloud_connection": "disconnected",
     "registration": "pending",
 }
+SUPLA_STATUS_FIELDS = frozenset({"cloud_connection", "registration", "last_error"})
+
+REGISTRATION_HINTS: Mapping[str, str] = {
+    "rejected_registration_disabled": "enable_registration",
+    "rejected_device_removed": "device_removed",
+}
+"""``registration`` value -> ``registration_hint`` code (BR4.2, ENT-U5-6)."""
+
+REGISTRATION_HINT_LOG: Mapping[str, str] = {
+    "enable_registration": (
+        "enable device registration in SUPLA Cloud and wait for the next attempt"
+    ),
+    "device_removed": (
+        "the device was removed in SUPLA Cloud; follow the instructions in docs/next-steps/"
+    ),
+}
+"""English instruction for the log entry; the CLI has its own en/pl texts (BR4.2)."""
+
+
+def registration_hint(registration: object) -> str | None:
+    """The instruction code for a rejected registration, ``None`` otherwise (BR4.2)."""
+    return REGISTRATION_HINTS.get(registration) if isinstance(registration, str) else None
 
 
 @dataclass(frozen=True)
@@ -73,9 +101,15 @@ class StatusBoard:
     bridge_connected: bool = False
 
     def report_supla_status(self, status: Mapping[str, Any]) -> bool:
-        """Keep the last SUPLA status (C7 ``report_supla_status``); ``True`` when it changed."""
-        allowed = {"cloud_connection", "registration", "last_error"}
-        cleaned = {key: value for key, value in status.items() if key in allowed}
+        """Keep the last SUPLA status (C7 ``report_supla_status``); ``True`` when it changed.
+
+        A rejected registration adds ``registration_hint`` with the
+        instruction code (BR4.2); other fields are dropped.
+        """
+        cleaned = {key: value for key, value in status.items() if key in SUPLA_STATUS_FIELDS}
+        hint = registration_hint(cleaned.get("registration"))
+        if hint is not None:
+            cleaned["registration_hint"] = hint
         if cleaned == self.supla:
             return False
         self.supla = cleaned

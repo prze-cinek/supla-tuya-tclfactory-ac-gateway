@@ -25,7 +25,7 @@ HOST_GID := $(shell id -g)
 CPP_DEV_IMAGE := gateway-cpp-dev:local
 CPP_RUN := docker run --rm --user $(HOST_UID):$(HOST_GID) -v "$(CURDIR)":/src -w /src $(CPP_DEV_IMAGE)
 CPP_CONFIGURE := cmake -S supla -B $(CPP_BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGATEWAY_COVERAGE=ON
-CPP_BUILD := cmake --build $(CPP_BUILD_DIR) --target u1_tests supla-gateway
+CPP_BUILD := cmake --build $(CPP_BUILD_DIR) --target u1_tests u5_tests supla-gateway
 
 GATEWAY_IMAGE_TAG ?= dev
 GIT_SHA := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo nogit)
@@ -64,10 +64,11 @@ check: ## Full local gate (steps 1-9 block, step 10 reports)
 check-online: ## Verify the supla-device tag upstream (needs network)
 	$(PY) tools/check_submodule.py --online
 
-repo: ## Step 1: helpers/ untracked, no brand names in identifiers, no ids in research docs
+repo: ## Step 1: helpers/ untracked, no brand names in identifiers, no ids in research docs, EN/PL sections
 	$(PY) tools/check_helpers_untracked.py
 	$(PY) tools/check_forbidden_identifiers.py
 	$(PY) tools/check_research_docs.py
+	$(PY) tools/check_doc_sections.py
 
 research-check: ## No device or account identifiers in docs/research/ and profiles/ (NFR3.21)
 	$(PY) tools/check_research_docs.py
@@ -128,7 +129,7 @@ test: ## Unit and integration tests without coverage thresholds
 ifneq ($(strip $(CPP_SOURCES)),)
 	@$(MAKE) cpp-dev-image
 	$(CPP_RUN) sh -c '$(CPP_CONFIGURE) >/dev/null && $(CPP_BUILD) \
-	  && ctest --test-dir $(CPP_BUILD_DIR) -R "^u1_" --output-on-failure'
+	  && ctest --test-dir $(CPP_BUILD_DIR) -R "^(u1|u5)_" --output-on-failure'
 endif
 
 cov-python: ## Step 7a: pytest with the 80% line-coverage floor
@@ -142,7 +143,7 @@ else
 	@$(MAKE) cpp-dev-image
 	$(CPP_RUN) sh -c '$(CPP_CONFIGURE) >/dev/null && $(CPP_BUILD) \
 	  && find $(CPP_BUILD_DIR) -name "*.gcda" -delete \
-	  && ctest --test-dir $(CPP_BUILD_DIR) -R "^u1_" --output-on-failure \
+	  && ctest --test-dir $(CPP_BUILD_DIR) -R "^(u1|u5)_" --output-on-failure \
 	  && gcovr --root supla --filter supla/src --fail-under-line 80 $(CPP_BUILD_DIR)'
 endif
 

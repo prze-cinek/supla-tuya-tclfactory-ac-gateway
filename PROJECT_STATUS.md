@@ -23,6 +23,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Poprawki szkieletu po teście w SUPLA Cloud i recenzji kodu (Step 26) | ukończone lokalnie; ponowny `make e2e-cloud` czeka na autora | `skeleton-fixes: main thermometer channel, stable subdevice ids, review follow-ups` |
 | Faza 5: rdzeń Pythona (jednostka U4 `u4-core-runtime`) | ukończona lokalnie; `make check` zielone | `u4-core-runtime: core runtime with registry, secret store, profiles, state sync, observability and admin socket` |
 | Fazy 2 i 4: transport Tuya LAN, badania i diagnostyka (jednostka U3 `u3-tuya-research-diagnostics`) | ukończone lokalnie; `make check` zielone; sesje P1 i P2 czekają na autora | `u3-tuya-research-diagnostics` |
+| Fazy 3 i 7: kontrakt mostu v2, kanały dodatkowe, dokumenty i ADR 0003–0007 (jednostka U5 `u5-bridge-contract`) | ukończone lokalnie; `make check` zielone; commit po podsumowaniu A–G | `u5-bridge-contract` (jeszcze nie zrobiony) |
 
 ---
 
@@ -825,6 +826,164 @@ wiadomości, testy kontraktowe) i pełny most po stronie Pythona, w tym
 przejęcie pola `diagnostic_only` w C3. Równolegle sesje P1 i P2 autora, a po
 nich poprawione profile z `propose-profile`. Warunek startu: zgoda autora po
 podsumowaniu tej fazy.
+
+---
+
+## Fazy 3 i 7: kontrakt mostu v2, kanały dodatkowe, dokumenty i ADR (jednostka U5 `u5-bridge-contract`)
+
+Plan: `aidlc/spaces/default/intents/261210-supla-tuya-gateway/construction/u5-bridge-contract/code-generation/code-generation-plan.md`
+(kroki 1–13). Metodyka test-after. Faza 3 to architektura, protokół IPC i
+ADR, Faza 7 to most po stronie Pythona i testy kontraktowe.
+
+### Ukończone elementy
+
+- **Kontrakt C3 w wersji 2** (`contracts/bridge-v2.schema.json`; plik
+  `contracts/bridge-v1.schema.json` usunięty): tylko wersja 2 po obu
+  stronach, `DeviceEntry.extra_channels`, `Capabilities.type`, bez pola
+  `diagnostic_only`. Aktualizacja `contract-summary.md` (C3, C7, typy
+  wspólne).
+- **Most v2** (`gateway/bridge.py`): stała kolejność sprawdzania linii
+  (rozmiar, JSON, `type`, `v`, schemat), przed `hello` tylko `hello`, limit
+  15 s na `hello`, filtr `diagnostic_only` i `bridge_excluded`,
+  `extra_channels` w `snapshot` i `device_added`, `supla_status` przez
+  redagowanie do rdzenia. Atrapy testowe mówią wersją 2.
+- **Kanały dodatkowe** (`gateway/registry/channels.py`, `gateway/core.py`):
+  czysta funkcja przydziału (2 `fan_speed`, 3 `swing`, `features.*` od 4
+  alfabetycznie, rodzaj z typu funkcji, `active: false` zamiast usuwania,
+  ostrzeżenia `extra_channel_kind_conflict`, `extra_channel_range_full`,
+  `extra_channel_store_failed`).
+- **`channels.json` w formacie 3** z migracją formatów 1 i 2 (kopia
+  `.v1.bak` albo `.v2.bak` w trybie 0600, przyrostek z czasem przy
+  istniejącej kopii, jeden atomowy zapis, nieznany format bez nadpisania).
+- **Budżet rozmiaru `snapshot`** (`bridge_entry_size_max`, `config_error`
+  `bridge_snapshot_too_large`, decyzja stała do restartu).
+- **Status SUPLA Cloud w `gateway status`**: `bridge_connected`,
+  `registration_hint` z instrukcją po angielsku i po polsku, jeden wpis w
+  logu na zmianę `registration`, healthcheck bez zmian.
+- **Strona C++:** `kVersion = 2` w `supla/src/bridge_client.cc`, cel
+  `u5_tests` z runnerem przypadków kontraktowych
+  (`supla/tests/contract_cases_test.cc`).
+- **Wspólne przypadki kontraktowe:** 15 plików w `contracts/bridge-cases/`
+  i `_timeouts.json`; runner pytest (`tests/contract/`) i runner C++ na tych
+  samych plikach.
+- **Narzędzia:** `tools/check_doc_sections.py` w kroku 1 `make check`,
+  `contracts/bridge-cases` w `tools/check_research_docs.py`, zakazy
+  `bridge-cases` i `hypothesis` w `tools/check_image_files.py` i
+  `.dockerignore`; `hypothesis` (MPL-2.0) w grupie `dev`.
+- **Dokumenty:** `docs/ipc-protocol.md` i `docs/ipc-protocol.pl.md` (każda
+  wiadomość v2 we własnej sekcji `msg-<typ>`), `docs/architecture.md` i
+  `docs/architecture.pl.md`, ADR 0003–0007 (architektura procesów, protokół
+  IPC, format profilu, synchronizacja stanu, tożsamość kanałów dodatkowych)
+  i `docs/adr/index.md`, nowy punkt 11 w `docs/next-steps/nas-deployment.md`
+  (kopia przed aktualizacją, objaw starszego obrazu na formacie 3, powrót
+  bez `make`). ADR 0001 dostał odnośnik do schematu v2 w opisie obecnego
+  stanu.
+- **Poprawka nadzorcy procesu SUPLA** (`gateway/runtime.py`): przyczyna
+  sporadycznych przekroczeń czasu w `tests/test_runtime.py` przy
+  zatrzymaniu bramki. `SuplaSupervisor.stop()` wywołane, gdy proces SUPLA
+  dopiero startował (`create_subprocess_exec` jeszcze trwało), nie widziało
+  procesu, więc nie wysyłało `SIGTERM` i czekało na zadanie nadzorcy, a
+  proces potomny działał dalej. Teraz zadanie nadzorcy po utworzeniu procesu
+  sprawdza, czy trwa zatrzymanie, i zatrzymuje proces tak samo (`SIGTERM`,
+  potem `SIGKILL` po czasie łaski). Zegar `hello` i zadanie heartbeatu mostu
+  nie były przyczyną: oba są anulowane przy zamknięciu sesji. Ten sam błąd
+  mógł wydłużyć zatrzymanie kontenera do `SIGKILL` Dockera, gdy `SIGTERM`
+  przyszedł zaraz po starcie.
+
+### Polecenia i testy
+
+| Polecenie | Co sprawdza |
+|---|---|
+| `make check` | kroki 1–9 blokują, krok 10 (zasoby) tylko raportuje |
+| `make cov-python` | 493 testy Pythona, próg pokrycia 80% |
+| `make cov-cpp` | 71 testów C++ (55 `u1_`, 16 `u5_`), `gcovr --fail-under-line 80` |
+| `make e2e` | 15 testów end-to-end w kontenerze |
+| `uv run --locked python tools/check_doc_sections.py` | te same sekcje EN i PL, sekcja i przypadek dla każdego typu wiadomości |
+
+Nowe testy:
+- `tests/contract/`: schemat v2 (przykłady, zabronione nazwy, `function`
+  zamiast `key`), przypadki kontraktowe po stronie bramki (każdy plik
+  osobno) i test, że każdy typ wiadomości ma przypadek;
+- `tests/core/test_extra_channels.py`, `test_channels_format3.py`,
+  `test_bridge_budget.py`, `test_bridge_v2.py`, `test_supla_status.py`
+  (T1–T14, test property-based `hypothesis` z profilem `ci`);
+- `tests/test_tools.py`: wyjątek dla słów schematu, znaczniki sekcji, zakazy
+  obrazu, para dokumentów w repozytorium, indeks ADR z 0003–0007 i sekcje
+  każdego nowego ADR (kontekst, decyzja, co najmniej dwie alternatywy,
+  konsekwencje);
+- `tests/test_runtime.py`: `stop()` zaraz po `start()` zatrzymuje proces,
+  który jeszcze startuje (test regresji; przed poprawką zawieszał się
+  zawsze);
+- `supla/tests/contract_cases_test.cc`: 14 przypadków strony SUPLA i 2
+  testy plików przypadków;
+- `tests/e2e/test_container.py`: `welcome` z `v: 2` i `version: 2`,
+  `extra_channels` w każdym wpisie `snapshot`, socket mostu 0600, migracja
+  `channels.json` z formatu 2 na wolumenie (kopia `.v2.bak`, te same
+  zakresy i `SubDeviceId`, kanały dodatkowe z profilu na wolumenie, drugi
+  start bez zmian), brak `bridge-cases`, `hypothesis` i
+  `bridge-v1.schema.json` w obrazie.
+
+### Wyniki
+
+- `make check`: zielone, kroki 1–10 (2026-12-11).
+- Pokrycie Pythona: 93,11% (6968 instrukcji, `pytest-cov`, gałęzie
+  włączone); `gateway/bridge.py` 95%, `gateway/registry/channels.py` 96%,
+  `gateway/core.py` 88%. Pokrycie C++: 88% linii (827 z 935, `gcovr`).
+- Test end-to-end: 15 testów przechodzi.
+- `tests/test_runtime.py` po poprawce: 40 przebiegów z rzędu bez błędu
+  (przed poprawką 1 błąd na kilkanaście przebiegów).
+- Zasoby (`make resources-quick`, 8 urządzeń `FakeTuyaTransport`, 60 s):
+  RSS najwyżej 50,2 MB (budżet 150 MB), średnie CPU 0,07% (budżet 2%).
+- gitleaks (historia, zmiany w indeksie, system plików obrazu), pip-audit i
+  OSV-Scanner: brak znalezisk.
+
+### Ograniczenia
+
+- Proces SUPLA nie tworzy jeszcze kanałów z `extra_channels`; klient C++
+  ignoruje to pole. Tworzenie kanałów, wybór natywnego kanału HVAC albo
+  kanału dodatkowego dla `fan_speed` i `swing` oraz plik tożsamości należą
+  do U6.
+- Obrazy sprzed U5 nie czytają `channels.json` w formacie 3; powrót wymaga
+  przywrócenia kopii (`docs/next-steps/nas-deployment.md`, punkt 11), a
+  przydziały kanałów dodatkowych zrobione po aktualizacji przepadają.
+- Przy zakresie 16 zostaje 12 przesunięć dla `features.*`; nadmiar dostaje
+  `extra_channel_range_full`.
+- Testy C++ U5 sprawdzają obecne zachowanie klienta (komendy tylko z
+  `power`, `mode`, `target_temperature`); `features.*`, `fan_speed` i
+  `swing` w komendach dochodzą w U6.
+
+### UNVERIFIED
+
+- Zachowanie SUPLA Cloud przy kanale dodatkowym z `active: false` (U6
+  pokazuje go jako niedostępny).
+- Usuwanie kanałów przy `device_removed` z `reserved: false` w
+  `supla-device`.
+- Zgodność przesunięć kanałów dodatkowych po powrocie do starszego obrazu i
+  ponownej aktualizacji przy zmienionym profilu (`HYPOTHESIS` w punkcie 11
+  `nas-deployment.md`).
+
+### REQUIRES_PHYSICAL_DEVICE
+
+- Lista funkcji dodatkowych klimatyzatora Fresh (np. `features.fresh`,
+  `features.fresh_fan`) i ich typy: od nich zależą rodzaje i przesunięcia
+  kanałów dodatkowych.
+- Zachowanie prawdziwych urządzeń przy szybkich zmianach i przy zerwanym
+  połączeniu (ADR 0006).
+
+**Przypomnienie dla autora:** sesje P1 (klimatyzator Fresh, rodzina B) i P2
+(urządzenie rodziny A) na fizycznych urządzeniach dalej czekają. Instrukcja
+krok po kroku jest wyżej, w sekcji „Instrukcja dla autora: sesje P1 i P2”
+wpisu Faz 2 i 4. Po sesjach poprawione profile z `propose-profile` dodadzą
+funkcje dodatkowe, a rdzeń przydzieli im kanały bez zmiany istniejących
+numerów.
+
+### Następny etap
+
+Jednostka U6 `u6-supla-gateway`: proces SUPLA tworzy kanały z
+`extra_channels` (nigdy ich nie usuwa), obsługuje komendy z kanałów
+dodatkowych, plik tożsamości i świadomą ponowną rejestrację. Równolegle
+sesje P1 i P2 autora. Warunek startu: zgoda autora po podsumowaniu A–G tej
+fazy.
 
 ---
 

@@ -12,6 +12,7 @@ import pytest
 
 from tools import (
     audit_vulnerabilities,
+    check_doc_sections,
     check_dockerfile_pins,
     check_forbidden_identifiers,
     check_helpers_untracked,
@@ -572,6 +573,43 @@ def test_repository_allowlist_parses() -> None:
     assert "/etc/" in allowlist.packaged
 
 
+def test_nfr3_27_contract_cases_and_hypothesis_are_never_allowed_in_the_image(
+    tmp_path: Path,
+) -> None:
+    site = "app/.venv/lib/python3.12/site-packages"
+    tar = export_tar(
+        tmp_path / "test-only.tar",
+        {
+            "app/contracts/bridge-cases/handshake.jsonl": b"{}",
+            f"{site}/hypothesis/core.py": b"x",
+            f"{site}/hypothesis-6.0.0.dist-info/METADATA": b"x",
+            f"{site}/_hypothesis_pytestplugin.py": b"x",
+            f"{site}/jsonschema/validators.py": b"x",
+            "app/contracts/bridge-v2.schema.json": b"{}",
+        },
+        ["app/", "data/"],
+    )
+    allowlist = check_image_files.parse_allowlist(ALLOWLIST)
+    with tar.open("rb") as stream:
+        entries, owned = check_image_files.read_export(stream)
+    assert check_image_files.find_problems(entries, owned, allowlist) == [
+        "/app/contracts/bridge-cases/handshake.jsonl: a contract case file "
+        "(contracts/bridge-cases/) is never allowed in the image",
+        f"/{site}/hypothesis/core.py: a file of the hypothesis test package "
+        "is never allowed in the image",
+        f"/{site}/hypothesis-6.0.0.dist-info/METADATA: a file of the hypothesis test package "
+        "is never allowed in the image",
+        f"/{site}/_hypothesis_pytestplugin.py: a file of the hypothesis test package "
+        "is never allowed in the image",
+    ]
+
+
+def test_dockerignore_keeps_test_only_inputs_out_of_the_build_context(repo_root: Path) -> None:
+    lines = (repo_root / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    assert "contracts/bridge-cases/" in lines
+    assert ".hypothesis/" in lines
+
+
 # --- make e2e-cloud (BR9.2): only the checks that need no Docker and no account ---
 
 
@@ -740,3 +778,178 @@ def test_diagnostics_export_target_copies_only_diagnostics(repo_root: Path) -> N
     assert "cp -r /data/diagnostics/. /out/" in result.stdout
     assert '$(realpath "./data")":/data:ro' in result.stdout
     assert "chown -R" in result.stdout
+
+
+# --- contract cases in the research check (U5 Step 10; NFR3.22, NFR3.25, SD-U5-2) -------
+
+FAKE_QUOTED_KEY = "Qw7Rt9Yu3Io5Pa1S"  # 16 characters without an underscore, made up
+SUPLA_STATUS_LINE = (
+    '{"dir":"to_gateway","send":{"message":{"v":2,"type":"supla_status",'
+    '"cloud_connection":"connected","registration":"rejected_registration_disabled"}}}'
+)
+FEATURE_LINE = (
+    '{"core_event":{"v":2,"type":"state_update","device_id":"test-ac-1",'
+    '"state":{"features":{"humidity_current":40}},"connection_state":"online",'
+    '"state_revision":4},"expect":[]}'
+)
+
+
+def case_file(root: Path, text: str) -> Path:
+    return write(root / "contracts" / "bridge-cases" / "case.jsonl", text)
+
+
+def test_research_check_scans_contract_cases_with_the_schema_word_exception(
+    tmp_path: Path,
+) -> None:
+    assert ("contracts/bridge-cases", "*.jsonl") in check_research_docs.SCANNED
+    path = case_file(tmp_path, f"{SUPLA_STATUS_LINE}\n{FEATURE_LINE}\n")
+    assert check_research_docs.scan_text(path, path.read_text(encoding="utf-8")) == []
+    # The exception holds only for contract cases: elsewhere the 16-character names hit.
+    other = tmp_path / "docs" / "research" / "doc.md"
+    assert [f.kind for f in check_research_docs.scan_text(other, FEATURE_LINE)] == ["local_key"]
+
+
+@pytest.mark.parametrize(
+    ("line", "kind"),
+    [
+        (SUPLA_STATUS_LINE.replace("}}}", f',"last_error":"{FAKE_QUOTED_KEY}"}}}}}}'), "local_key"),
+        ('{"setup":{"local_key":"abc123"}}', "secret_field"),
+        ('{"send":{"raw":"connect 10.0.0.5"}}', "ipv4"),
+    ],
+)
+def test_research_check_still_finds_secrets_in_contract_cases(
+    tmp_path: Path, line: str, kind: str
+) -> None:
+    path = case_file(tmp_path, line + "\n")
+    findings = check_research_docs.scan_text(path, path.read_text(encoding="utf-8"))
+    assert [f.kind for f in findings] == [kind]
+
+
+def test_schema_words_come_from_the_v2_schema() -> None:
+    words = check_research_docs.schema_words()
+    assert {"cloud_connection", "rejected_registration_disabled", "extra_channels"} <= words
+    assert {"HvacState", "supla_status", "measurement"} <= words
+    assert check_research_docs.without_allowed_quotes('"a":"b"', frozenset({"a"})) == '" ":"b"'
+
+
+# --- EN/PL document sections (U5 Step 10; BR5.7, NFR5.9, NFR5.10) -----------------------
+
+SCHEMA_V2 = json.dumps({"oneOf": [{"$ref": "#/$defs/hello"}, {"$ref": "#/$defs/error"}]})
+CASE_LINES = (
+    '{"sides":["gateway"]}\n'
+    '{"dir":"to_gateway","send":{"message":{"v":2,"type":"hello"}},"expect":[]}\n'
+    '{"dir":"to_supla","send":{"message":{"v":2,"type":"error"}},"expect":{}}\n'
+)
+
+
+def doc_root(tmp_path: Path, cases: str = CASE_LINES) -> Path:
+    root = tmp_path / "repo"
+    write(root / "contracts" / "bridge-v2.schema.json", SCHEMA_V2)
+    write(root / "contracts" / "bridge-cases" / "a.jsonl", cases)
+    (root / "docs").mkdir(parents=True)
+    return root
+
+
+def sections(*ids: str) -> str:
+    return "# Title\n\n" + "".join(f"<!-- section: {i} -->\n\n## {i}\n\ntext\n\n" for i in ids)
+
+
+def test_doc_sections_pass_without_pairs_and_on_the_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = doc_root(tmp_path)
+    write(root / "docs" / "notes.md", "## no marker needed without a Polish file\n")
+    assert check_doc_sections.main(["--root", str(root)]) == 0
+    assert "OK (0 document pairs)" in capsys.readouterr().out
+    assert check_doc_sections.main([]) == 0
+
+
+def test_doc_sections_match_in_the_same_order(tmp_path: Path) -> None:
+    root = doc_root(tmp_path)
+    write(root / "docs" / "architecture.md", sections("processes", "flows"))
+    write(root / "docs" / "architecture.pl.md", sections("processes", "flows"))
+    write(root / "docs" / "ipc-protocol.md", sections("rules", "msg-hello", "msg-error"))
+    write(root / "docs" / "ipc-protocol.pl.md", sections("rules", "msg-hello", "msg-error"))
+    assert check_doc_sections.check(root) == ([], 2)
+
+
+def test_doc_sections_report_order_headings_missing_files_and_types(tmp_path: Path) -> None:
+    root = doc_root(tmp_path, cases='{"sides":["gateway"]}\n')
+    write(root / "docs" / "architecture.md", sections("processes", "flows"))
+    write(root / "docs" / "architecture.pl.md", sections("flows", "processes") + "## Extra\n")
+    write(root / "docs" / "ipc-protocol.md", sections("msg-hello"))
+    write(root / "docs" / "ipc-protocol.pl.md", sections("msg-hello"))
+    write(root / "docs" / "glossary.pl.md", sections("terms"))
+    problems, pairs = check_doc_sections.check(root)
+    assert pairs == 2
+    assert problems == [
+        "docs/glossary.pl.md: no English file glossary.md",
+        "docs/architecture.md and docs/architecture.pl.md: section markers differ "
+        "(en ['processes', 'flows'], pl ['flows', 'processes'])",
+        "docs/architecture.pl.md:15: heading without a section marker",
+        "docs/ipc-protocol.md: no section msg-<type> for ['error']",
+        "contracts/bridge-cases: no contract case for the message types ['error', 'hello']",
+    ]
+    assert check_doc_sections.main(["--root", str(root)]) == 1
+
+
+def test_doc_sections_main_reports_an_unreadable_schema(tmp_path: Path) -> None:
+    root = tmp_path / "empty"
+    root.mkdir()
+    assert check_doc_sections.main(["--root", str(root)]) == 2
+
+
+def test_repository_documents_have_both_language_pairs_and_every_message(
+    repo_root: Path,
+) -> None:
+    # U5 Step 11 (BR5.1, BR5.2, NFR5.9, NFR5.10): both pairs exist and pass the check.
+    assert check_doc_sections.check(repo_root) == ([], 2)
+    english = (repo_root / "docs" / "ipc-protocol.md").read_text(encoding="utf-8")
+    ids = check_doc_sections.section_ids(english)
+    assert [i for i in ids if i.startswith("msg-")] == [
+        f"msg-{kind}" for kind in check_doc_sections.message_types(repo_root)
+    ]
+
+
+# --- ADR 0003-0007 (U5 Step 11; BR5.3, NFR5.11) -----------------------------------------
+
+NEW_ADRS = ("0003", "0004", "0005", "0006", "0007")
+ADR_SECTIONS = ("## Kontekst", "## Decyzja", "## Rozważone alternatywy", "## Konsekwencje")
+
+
+def adr_links(index: str) -> dict[str, str]:
+    """ADR number -> linked file name, from the table rows of ``docs/adr/index.md``."""
+    links: dict[str, str] = {}
+    for line in index.splitlines():
+        if line.startswith("| [") and "](" in line:
+            number = line.split("[", 1)[1].split("]", 1)[0]
+            links[number] = line.split("](", 1)[1].split(")", 1)[0]
+    return links
+
+
+def test_adr_index_lists_0003_to_0007_with_existing_files(repo_root: Path) -> None:
+    adr_dir = repo_root / "docs" / "adr"
+    links = adr_links((adr_dir / "index.md").read_text(encoding="utf-8"))
+    assert set(NEW_ADRS) <= set(links)
+    for number in NEW_ADRS:
+        assert links[number].startswith(f"{number}-")
+        assert (adr_dir / links[number]).is_file(), links[number]
+    listed = {name.split("-", 1)[0] for name in links.values()}
+    on_disk = {path.name.split("-", 1)[0] for path in adr_dir.glob("[0-9][0-9][0-9][0-9]-*.md")}
+    assert on_disk == listed  # no ADR file left out of the index
+
+
+@pytest.mark.parametrize("number", NEW_ADRS)
+def test_new_adr_has_the_sections_and_two_alternatives(repo_root: Path, number: str) -> None:
+    (path,) = (repo_root / "docs" / "adr").glob(f"{number}-*.md")
+    text = path.read_text(encoding="utf-8")
+    positions = [text.find(heading + "\n") for heading in ADR_SECTIONS]
+    assert -1 not in positions, path.name
+    assert positions == sorted(positions), path.name
+    alternatives = text[positions[2] : positions[3]]
+    assert alternatives.count("\n### ") >= 2, path.name
+
+
+def test_adr_index_parser_ignores_rows_without_links() -> None:
+    index = "| Numer | Tytuł |\n|---|---|\n| [0009](0009-x.md) | X |\n| 0010 | bez linku |\n"
+    assert adr_links(index) == {"0009": "0009-x.md"}

@@ -16,7 +16,9 @@ and the connection stays open. Requests: ``list_devices``, ``read_dps``,
 one discovery at a time, a second one gets ``device_busy``), ``monitor``
 with ``raw: true`` (only ``raw_dps`` events: the raw DPs that changed,
 unknown DPs included) and ``device_hash`` with ``protocol_version`` in
-``list_devices`` and ``read_dps``. C7 errors are mapped to C5 codes in
+``list_devices`` and ``read_dps``. U5 adds ``status`` (C7 ``status()``:
+SUPLA status with ``registration_hint``, ``bridge_connected`` and the
+devices; BR4.1). C7 errors are mapped to C5 codes in
 ``error_code``. Every
 answer goes through the redaction list. Several sessions may be open; a
 closed session ends only its own streams.
@@ -295,6 +297,8 @@ class AdminServer:
             self._spawn(session, request_id, self._raw_write(device_id, dp, message["value"]))
         elif kind == "reset_device":
             self._spawn(session, request_id, self._reset(_string(message, "device_id")))
+        elif kind == "status":
+            self._spawn(session, request_id, self._status())
         else:
             raise RequestError("invalid", "unknown request type")
 
@@ -349,6 +353,10 @@ class AdminServer:
         LOG.warning("reset_device requested device=%s source=admin", device_id)
         result = await self.core.reset_device(device_id)
         return result.to_dict()
+
+    async def _status(self) -> dict[str, Any]:
+        """C7 ``status()`` for ``gateway status`` (U5 BR4.1, NFR9.15), redacted."""
+        return self.core.status().to_dict(self.redaction)
 
     def _start_monitor(
         self, session: AdminSession, request_id: str, device_id: str, *, raw: bool = False

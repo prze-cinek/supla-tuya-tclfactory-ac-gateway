@@ -1,0 +1,6 @@
+{
+  "$comment": "Shortened bridge time limits for the contract cases (SD-U5-7). The only source of these values: the Python runner passes them to BridgeServer, the C++ runner puts them into every welcome it sends, and the welcome lines of the cases must carry the same values (checked in pytest).",
+  "command_confirm_s": 0.3,
+  "heartbeat_interval_s": 0.2,
+  "heartbeat_timeout_s": 0.6
+}

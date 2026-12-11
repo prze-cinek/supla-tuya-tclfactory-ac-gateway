@@ -37,9 +37,9 @@ def bridge() -> int:
             time.sleep(0.05)
     else:
         return 2
-    hello = {"v": 1, "type": "hello", "client": "test-supla", "supported_versions": [1]}
+    hello = {"v": 2, "type": "hello", "client": "test-supla", "supported_versions": [2]}
     status = {
-        "v": 1,
+        "v": 2,
         "type": "supla_status",
         "cloud_connection": "disconnected",
         "registration": "error",
@@ -48,7 +48,7 @@ def bridge() -> int:
     client.sendall((json.dumps(hello) + "\n" + json.dumps(status) + "\n").encode())
     print("supla INFO test stand-in connected", flush=True)
     while not stopping:
-        beat = {"v": 1, "type": "heartbeat", "ts": "2026-12-10T00:00:00Z"}
+        beat = {"v": 2, "type": "heartbeat", "ts": "2026-12-10T00:00:00Z"}
         try:
             client.sendall((json.dumps(beat) + "\n").encode())
         except OSError:

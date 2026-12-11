@@ -129,6 +129,39 @@ def reset_device(ctx: CliContext, device_id: str) -> int:
     return EXIT_OK
 
 
+STATUS_DEVICE_COLUMNS = ("device_id", "name", "connection_state", "error_kind")
+HINT_MESSAGES = {
+    "enable_registration": "hint_enable_registration",
+    "device_removed": "hint_device_removed",
+}
+"""``registration_hint`` code -> message key (BR4.2); an unknown code is shown as is."""
+
+
+def show_status(ctx: CliContext, *, as_json: bool = False) -> int:
+    """``gateway status``: bridge link, SUPLA Cloud, the instruction and the devices (BR4.1)."""
+    status = sanitize(ctx.client().status(), ctx.redaction)
+    if as_json:
+        ctx.print_json(status)
+        return EXIT_OK
+    supla = status.get("supla") if isinstance(status.get("supla"), dict) else {}
+    connected = status.get("bridge_connected") is True
+    ctx.say("status_bridge", state="connected" if connected else "disconnected")
+    ctx.say("status_cloud", state=supla.get("cloud_connection", "-"))
+    ctx.say("status_registration", state=supla.get("registration", "-"))
+    if supla.get("last_error"):
+        ctx.say("status_last_error", error=supla["last_error"])
+    hint = supla.get("registration_hint")
+    if isinstance(hint, str) and hint:
+        key = HINT_MESSAGES.get(hint)
+        ctx.say("status_hint", code=hint, text=ctx.t(key) if key else hint)
+    devices = [d for d in status.get("devices", []) if isinstance(d, dict)]
+    if devices:
+        _table(ctx, devices, STATUS_DEVICE_COLUMNS)
+    else:
+        ctx.say("devices_none")
+    return EXIT_OK
+
+
 def compare_snapshots(ctx: CliContext, first: Path, second: Path, *, as_json: bool = False) -> int:
     """DPs added, removed and changed from ``first`` to ``second`` (BR5.2)."""
     before, after = load_snapshot(first), load_snapshot(second)

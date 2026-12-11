@@ -41,7 +41,7 @@ from typing import Any
 
 from gateway.clock import Clock, RandomSource, isoformat
 from gateway.profiles.library import DeviceProfile
-from gateway.registry.channels import ChannelAllocation
+from gateway.registry.channels import ChannelAllocation, extra_channels_of
 from gateway.registry.config import DeviceConfig, GatewayConfig
 from gateway.state.batches import BatchBook, Outcome
 from gateway.state.commands import CommandMemory, rejected_status, validate_command
@@ -129,6 +129,35 @@ class DeviceSpec:
     transport_factory: TransportFactory | None
     initial_state: ConnectionState
     validation_error: str | None = None
+    bridge_excluded: bool = False
+    """U5 (SD-U5-3): the device does not fit the ``snapshot`` budget of the bridge."""
+
+
+def device_view(spec: DeviceSpec, state: DeviceState | None = None) -> DeviceView | None:
+    """The C7 view of a device; ``None`` without a channel range (BR1.12).
+
+    Without ``state`` the view carries the initial connection state and no
+    confirmed values (the core uses it for the ``snapshot`` budget).
+    """
+    allocation = spec.allocation
+    if allocation is None or allocation.subdevice_id is None:
+        return None
+    profile = spec.profile
+    capabilities = profile.capabilities() if profile else {}
+    return DeviceView(
+        device_id=spec.config.device_id,
+        name=spec.config.name,
+        channel_first=allocation.first_channel,
+        channel_size=allocation.range_size,
+        subdevice_id=allocation.subdevice_id,
+        capabilities=capabilities,
+        state=dict(state.confirmed_state) if state else {},
+        connection_state=state.connection_state if state else spec.initial_state,
+        state_revision=state.state_revision if state else 0,
+        diagnostic_only=profile.diagnostic_only if profile else False,
+        extra_channels=extra_channels_of(allocation, capabilities),
+        bridge_excluded=spec.bridge_excluded,
+    )
 
 
 class SubscriptionStatus(StrEnum):
@@ -361,22 +390,7 @@ class StateSync:
         return sorted(views, key=lambda view: view.channel_first)
 
     def _view(self, record: _Device) -> DeviceView | None:
-        allocation = record.spec.allocation
-        if allocation is None or allocation.subdevice_id is None:
-            return None
-        profile = record.spec.profile
-        return DeviceView(
-            device_id=record.device_id,
-            name=record.spec.config.name,
-            channel_first=allocation.first_channel,
-            channel_size=allocation.range_size,
-            subdevice_id=allocation.subdevice_id,
-            capabilities=profile.capabilities() if profile else {},
-            state=dict(record.state.confirmed_state),
-            connection_state=record.state.connection_state,
-            state_revision=record.state.state_revision,
-            diagnostic_only=profile.diagnostic_only if profile else False,
-        )
+        return device_view(record.spec, record.state)
 
     def _require(self, device_id: str) -> _Device:
         record = self._devices.get(device_id)

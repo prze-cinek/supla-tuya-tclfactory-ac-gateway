@@ -10,7 +10,10 @@ Allowlist lines (``#`` starts a comment):
   of the image owns it (``/var/lib/dpkg/info/*.list``) or another line allows it.
 
 Always rejected, whatever the allowlist says: a file named ``.env`` or
-``.env.*``, any path with a ``helpers`` directory, ``*.key`` files.
+``.env.*``, any path with a ``helpers`` directory, ``*.key`` files, and
+(U5, NFR3.27, NFR6.6) the contract cases (``bridge-cases``) and the
+dev-only ``hypothesis`` package (``hypothesis/``, ``hypothesis-*.dist-info``,
+``_hypothesis_*`` modules).
 
 Usage: ``python tools/check_image_files.py [--allowlist FILE] EXPORT.tar``
 """
@@ -86,13 +89,27 @@ def read_export(stream: IO[bytes]) -> tuple[list[ImageEntry], set[str]]:
 
 def _forbidden(path: str) -> str | None:
     name = path.rsplit("/", 1)[-1]
+    parts = path.split("/")
     if name == ".env" or name.startswith(".env."):
         return "an .env file"
     if "/helpers/" in path + "/":
         return "a file from helpers/"
     if name.endswith(".key"):
         return "a key file"
+    if "bridge-cases" in parts:
+        return "a contract case file (contracts/bridge-cases/)"
+    if _is_hypothesis(parts, name):
+        return "a file of the hypothesis test package"
     return None
+
+
+def _is_hypothesis(parts: list[str], name: str) -> bool:
+    """The dev-only ``hypothesis`` package: its directory, dist-info or top-level modules."""
+    return (
+        "hypothesis" in parts[:-1]
+        or any(part.startswith("hypothesis-") and part.endswith(".dist-info") for part in parts)
+        or "_hypothesis_" in name
+    )
 
 
 def find_problems(

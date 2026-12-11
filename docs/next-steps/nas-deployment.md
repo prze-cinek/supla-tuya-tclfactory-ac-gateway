@@ -117,6 +117,9 @@ Przy jednym urządzeniu SUPLA dwa kontenery nie mogą działać naraz.
    `GATEWAY_IMAGE_TAG=<nowy sha>`, potem `docker compose up -d`.
 4. Sprawdzenie jak w punkcie 4.
 
+Pierwsza aktualizacja do obrazu z U5 zmienia format `channels.json`; przed
+nią przeczytaj punkt 11.
+
 ## 8. Wycofanie wersji
 
 1. `docker compose stop`.
@@ -131,6 +134,8 @@ pierwszego startu obrazu U4. Obraz U4 przy pierwszym starcie zapisuje
 `channels.json` w nowym formacie (z `subdeviceId`), a obraz U1 tego formatu
 nie czyta. Stara wersja pliku zostaje na wolumenie jako
 `channels.json.v1.bak`, ale przywrócenie całej kopii jest pewniejsze.
+
+Wycofanie z obrazu U5 do obrazu U4 albo U1 opisuje punkt 11.
 
 ## 9. Sekrety urządzeń z Docker secrets (opcjonalnie)
 
@@ -188,6 +193,83 @@ gdy nie są już potrzebne:
 docker run --rm --user 0 --entrypoint /bin/sh -v "$PWD/data":/data gateway:<sha> \
   -c "rm -f /data/diagnostics/*.json"
 ```
+
+## 11. Aktualizacja do obrazu z U5 i powrót do starszego obrazu
+
+Obraz z U5 (most w wersji 2, kanały dodatkowe) przy pierwszym starcie
+zmienia `data/channels.json` na format 3 (pole `extra_channels` w każdym
+przydziale). Robi to raz, w jednym atomowym zapisie, a wcześniej kopiuje
+oryginał:
+
+- plik z obrazu U4 (format 2) do `channels.json.v2.bak`;
+- plik z obrazu U1 (format 1) do `channels.json.v1.bak`.
+
+Kopia ma tryb 0600 i właściciela 10001. Gdy plik o tej nazwie już istnieje,
+nie jest nadpisywany: nowa kopia dostaje przyrostek z czasem UTC, np.
+`channels.json.v2.bak.20261211T120000Z`. Drugi start niczego nie zmienia.
+
+Obrazy sprzed U5 nie czytają formatu 3. Dlatego przed aktualizacją:
+
+1. `docker compose stop`.
+2. Zrób kopię całego katalogu danych jak w punkcie 5 i zachowaj ją razem z
+   poprzednim plikiem `gateway-<stary sha>.tar.gz` (obraz zostaw wczytany w
+   Dockerze).
+3. Zaktualizuj jak w punkcie 7.
+
+**Objaw powrotu bez przywrócenia.** Gdy na danych w formacie 3 uruchomisz
+obraz U4, kontener działa, ale żadne urządzenie nie startuje: w
+`docker exec supla-tuya-gateway gateway health` wszystkie włączone
+urządzenia mają `config_error`, a w `docker compose logs` jest linia
+`channel ranges unavailable, no device is started: /data/channels.json:
+unexpected content; the file is not overwritten (expected format_version 2
+or version 1)`. Obraz U1 też odrzuca ten plik. Plik nie jest wtedy
+zmieniany, więc da się wrócić jednym z dwóch sposobów niżej.
+
+**Powrót do starszego obrazu bez `make`.**
+
+1. `docker compose stop`.
+2. Pewniejszy sposób: przywróć całą kopię sprzed aktualizacji jak w
+   punkcie 6, obrazem `gateway:<stary sha>`.
+3. Bez całej kopii: przywróć sam plik kanałów z kopii zrobionej przez
+   migrację. Najpierw sprawdź, jakie kopie są na wolumenie:
+
+   ```bash
+   docker run --rm --user 0 --entrypoint /bin/sh -v "$PWD/data":/data gateway:<stary sha> \
+     -c "ls -l /data/channels.json*"
+   ```
+
+   Powrót do obrazu U4 (kopia `.v2.bak`):
+
+   ```bash
+   docker run --rm --user 0 --entrypoint /bin/sh -v "$PWD/data":/data gateway:<stary sha> \
+     -c "cp /data/channels.json.v2.bak /data/channels.json \
+         && chown 10001:10001 /data/channels.json && chmod 0600 /data/channels.json"
+   ```
+
+   Powrót do obrazu U1 (szkielet): to samo polecenie z
+   `/data/channels.json.v1.bak`. Gdy są kopie z przyrostkiem czasu, wybierz
+   najnowszą kopię: tę z najpóźniejszym przyrostkiem (ostatnia migracja), a
+   gdy przyrostków nie ma, plik bez przyrostka; w poleceniu `cp` podaj jej
+   pełną nazwę. Kopia z przyrostkiem powstaje dopiero przy kolejnej migracji
+   po wcześniejszym powrocie, więc tylko najnowsza zawiera urządzenia dodane
+   w starszym obrazie razem z ich zakresami i `SubDeviceId`; najstarsza
+   pasuje tylko wtedy, gdy po pierwszym powrocie nie dodano urządzeń.
+4. W `.env` ustaw poprzedni `GATEWAY_IMAGE_TAG` i `docker compose up -d`.
+5. Sprawdzenie jak w punkcie 4: urządzenia znowu mają `online` albo
+   `connecting`.
+
+**Co przepada.** Kopia `.v2.bak` albo `.v1.bak` nie zawiera przydziałów
+kanałów dodatkowych zrobionych przez obraz z U5. Zakresy kanałów i
+`SubDeviceId` są w niej te same, bo migracja ich nie zmienia. Urządzenia
+dodane w panelu po aktualizacji nie mają w tej kopii przydziału. Po
+ponownej aktualizacji do obrazu z U5 migracja przydziela kanały dodatkowe od
+nowa: przy tym samym profilu wychodzą te same przesunięcia (stała reguła:
+2 `fan_speed`, 3 `swing`, `features.*` od 4 alfabetycznie), a przy zmienionym
+profilu mogą być inne (`HYPOTHESIS`: SUPLA Cloud może wtedy zgłosić konflikt
+kanałów utworzonych w U6).
+
+Na komputerze z repozytorium całą kopię przywraca
+`make restore-data BACKUP=<plik>`.
 
 ## Ograniczenia
 

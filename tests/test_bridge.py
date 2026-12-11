@@ -24,7 +24,7 @@ from gateway.state.statesync import DeviceSpec, StateSync, SyncSettings
 from gateway.transport.fake import FakeDevice, FakeTuyaTransport
 from gateway.validation import validate
 
-HELLO = {"v": 1, "type": "hello", "client": "test", "supported_versions": [1]}
+HELLO = {"v": 2, "type": "hello", "client": "test", "supported_versions": [2]}
 
 
 @dataclass
@@ -123,7 +123,7 @@ async def test_hello_gives_welcome_then_snapshot_with_capabilities(setup: Setup)
     await client.send(HELLO)
     welcome = await client.receive()
     assert welcome["type"] == "welcome"
-    assert welcome["version"] == 1
+    assert welcome["version"] == 2
     assert welcome["timeouts"] == {
         "command_confirm_s": 0.5,
         "heartbeat_interval_s": 5.0,
@@ -134,7 +134,8 @@ async def test_hello_gives_welcome_then_snapshot_with_capabilities(setup: Setup)
     entry = snapshot["devices"][0]
     assert entry["channel_range"] == {"first": 16, "size": 16}
     assert entry["subdevice_id"] == 2
-    assert entry["capabilities"]["power"] == {"access": "writable"}
+    assert entry["capabilities"]["power"] == {"access": "writable", "type": "boolean"}
+    assert entry["extra_channels"] == []
     assert entry["capabilities"]["current_temperature"]["access"] == "read_only"
     assert entry["state"]["current_temperature"] == 25
     for message in (welcome, snapshot):
@@ -145,7 +146,7 @@ async def test_hello_gives_welcome_then_snapshot_with_capabilities(setup: Setup)
 
 async def test_unsupported_version_gets_error_and_disconnect(setup: Setup) -> None:
     client = await setup.connect(hello=False)
-    await client.send({**HELLO, "supported_versions": [2]})
+    await client.send({**HELLO, "supported_versions": [1]})
     error = await client.receive()
     assert (error["type"], error["code"]) == ("error", "unsupported_version")
     assert await client.reader.readline() == b""
@@ -153,8 +154,8 @@ async def test_unsupported_version_gets_error_and_disconnect(setup: Setup) -> No
 
 async def test_messages_before_hello_are_refused(setup: Setup) -> None:
     client = await setup.connect(hello=False)
-    await client.send({"v": 1, "type": "heartbeat", "ts": "x"})
-    assert (await client.receive())["code"] == "unsupported_version"
+    await client.send({"v": 2, "type": "heartbeat", "ts": "x"})
+    assert (await client.receive())["code"] == "unknown_type"  # C3 v2: only hello first
     await client.close()
 
 
@@ -166,15 +167,15 @@ async def test_too_long_line_broken_json_and_unknown_type_keep_the_connection(se
     assert (await client.receive())["code"] == "malformed_json"
     await client.send_raw(b"[1, 2]\n")
     assert (await client.receive())["code"] == "malformed_json"
-    await client.send({"v": 1, "type": "teleport"})
+    await client.send({"v": 2, "type": "teleport"})
     assert (await client.receive())["code"] == "unknown_type"
-    await client.send({"v": 1, "type": "command", "command_id": "c1"})
+    await client.send({"v": 2, "type": "command", "command_id": "c1"})
     error = await client.receive()
     assert error["code"] == "malformed_json"
     assert "changes: expected a required key" in error["message"]
-    await client.send({"v": 1, "type": "heartbeat", "ts": "2026-12-10T00:00:00Z"})
+    await client.send({"v": 2, "type": "heartbeat", "ts": "2026-12-10T00:00:00Z"})
     await client.send(
-        {"v": 1, "type": "command", "command_id": "c2", "device_id": "x", "changes": {}}
+        {"v": 2, "type": "command", "command_id": "c2", "device_id": "x", "changes": {}}
     )
     assert (await client.receive())["code"] == "unknown_device"
     await client.close()
@@ -185,7 +186,7 @@ async def test_very_long_line_in_many_chunks_is_reported_once(setup: Setup) -> N
     await client.send_raw(b"y" * (3 * MAX_LINE_BYTES))
     await client.send_raw(b"\n")
     assert (await client.receive())["code"] == "message_too_large"
-    await client.send({"v": 1, "type": "teleport"})
+    await client.send({"v": 2, "type": "teleport"})
     assert (await client.receive())["code"] == "unknown_type"
     await client.close()
 
@@ -194,7 +195,7 @@ async def test_command_gives_state_update_then_confirmed_result(setup: Setup) ->
     client = await setup.connect()
     other = await setup.connect()
     command = {
-        "v": 1,
+        "v": 2,
         "type": "command",
         "command_id": "c3",
         "device_id": "test-sim",
@@ -214,7 +215,7 @@ async def test_command_gives_state_update_then_confirmed_result(setup: Setup) ->
 async def test_supla_status_is_passed_on(setup: Setup) -> None:
     client = await setup.connect()
     status = {
-        "v": 1,
+        "v": 2,
         "type": "supla_status",
         "cloud_connection": "disconnected",
         "registration": "error",
@@ -241,7 +242,7 @@ async def test_no_test_secret_crosses_the_bridge(
     client = await setup.connect()
     await client.send(
         {
-            "v": 1,
+            "v": 2,
             "type": "command",
             "command_id": "c4",
             "device_id": "test-sim",

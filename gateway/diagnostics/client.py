@@ -116,7 +116,7 @@ class MonitorStream:
 
 
 class ReadOnlyAdminClient:
-    """C5 requests that never change a device: list, read, monitor, discover, reset."""
+    """C5 requests that never change a device: list, read, monitor, discover, reset, status."""
 
     def __init__(
         self,
@@ -171,6 +171,10 @@ class ReadOnlyAdminClient:
 
     def reset_device(self, device_id: str) -> dict[str, Any]:
         return self._request("reset_device", device_id=device_id)
+
+    def status(self) -> dict[str, Any]:
+        """C7 ``status()`` of the gateway (U5 BR4.1): SUPLA, bridge link and devices."""
+        return self._request("status")
 
     def monitor(self, device_id: str) -> MonitorStream:
         """Open a raw ``monitor`` stream (BR8.4); close it to end the stream."""

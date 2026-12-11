@@ -1,21 +1,31 @@
-"""Stable SUPLA channel ranges and SubDeviceIds per device id (BR1.1-BR1.4, BR1.11, BR1.12).
+"""Stable SUPLA channel ranges, SubDeviceIds and extra channels per device id.
 
-``channels.json`` on the data volume keeps one ``ChannelAllocation`` per
-device id, in file format 2 (``format_version: 2``). A range and its
-``subdevice_id`` depend only on the id, never on the position of the entry
-in a configuration file. A new id gets the lowest free range of the
-configured size that ends before channel 128 (ADR 0001) and the lowest free
+U4 (BR1.1-BR1.4, BR1.11, BR1.12): ``channels.json`` on the data volume keeps
+one ``ChannelAllocation`` per device id. A range and its ``subdevice_id``
+depend only on the id, never on the position of the entry in a
+configuration file. A new id gets the lowest free range of the configured
+size that ends before channel 128 (ADR 0001) and the lowest free
 ``subdevice_id`` from 1; both are written once and never recalculated. A
 disabled, removed or unconfigured device keeps its range as ``reserved``
 with a reason; only ``release_reservation`` with a matching confirmation
 returns the numbers to the pool.
 
-A U1 file (``version: 1``, no ``subdevice_id``) is migrated once on load:
-every allocation gets the ``subdevice_id`` of its position by first channel
-(the same numbers U1 computed), the old file is kept as
-``channels.json.v1.bak`` and the new format is written (RD-U4-3). The file
-is written atomically with mode 0600; a file that cannot be parsed is never
-overwritten (BR1.3).
+U5 (BR2, file format 3): every allocation also keeps ``extra_channels``, a
+map ``function -> {offset, kind}`` of SUPLA channels for functions outside
+the native HVAC channel. ``assign_extra_channels`` (pure) adds an entry the
+first time a function appears; an entry never changes its offset or kind and
+is never removed while the allocation exists. Offsets 2 and 3 are always
+reserved for ``fan_speed`` and ``swing``; ``features.*`` get the lowest
+offset from 4 that was never used in the allocation and is below its
+``range_size``, new functions of one calculation in alphabetical order.
+
+Files of format 1 (U1: ``version: 1``, no ``subdevice_id``) and format 2
+(U4) are migrated once on load, in memory and with one atomic write: the
+original is first copied to ``channels.json.v1.bak`` or
+``channels.json.v2.bak`` (mode 0600; an existing copy is never overwritten,
+the new one gets a time suffix), then format 3 is written (NFR8.15). A file
+that cannot be parsed, or has an unknown format, is never overwritten
+(BR1.3, NFR8.15a).
 """
 
 from __future__ import annotations
@@ -32,14 +42,27 @@ from typing import Any
 
 from gateway.registry.config import DeviceConfig, GatewayConfig
 from gateway.registry.storage import write_atomic
+from gateway.state.model import ExtraChannel
 from gateway.validation import ValidationIssue
 
 CHANNEL_LIMIT = 128
 CHANNELS_FILE = "channels.json"
-BACKUP_SUFFIX = ".v1.bak"
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
+U4_VERSION = 2
 U1_VERSION = 1
+KNOWN_FORMATS = (U1_VERSION, U4_VERSION, FORMAT_VERSION)
 NO_FREE_RANGE = "no free channel range"
+
+FAN_SPEED = "fan_speed"
+SWING = "swing"
+FEATURE_PREFIX = "features."
+FIXED_OFFSETS = {FAN_SPEED: 2, SWING: 3}
+"""ADR 0001 points 2 and 4: 0 HVAC channel, 1 thermometer, 2 fan speed, 3 swing (BR2.2)."""
+FIRST_FEATURE_OFFSET = 4
+
+EXTRA_CHANNEL_KIND_CONFLICT = "extra_channel_kind_conflict"
+EXTRA_CHANNEL_RANGE_FULL = "extra_channel_range_full"
+EXTRA_CHANNEL_STORE_FAILED = "extra_channel_store_failed"
 
 LOG = logging.getLogger("gateway.registry")
 
@@ -55,9 +78,46 @@ class ReservedReason(StrEnum):
     MISSING_FROM_CONFIG = "missing_from_config"
 
 
+class ExtraChannelKind(StrEnum):
+    """Kind of an extra channel; it follows only from the C2 function type (BR2.4)."""
+
+    SWITCH = "switch"
+    LEVEL = "level"
+    MEASUREMENT = "measurement"
+
+
+KIND_BY_TYPE = {
+    "boolean": ExtraChannelKind.SWITCH,
+    "enum": ExtraChannelKind.LEVEL,
+    "composite": ExtraChannelKind.LEVEL,
+    "integer": ExtraChannelKind.MEASUREMENT,
+}
+"""``string`` (and a missing type) gets no channel (BR2.4)."""
+
+
+@dataclass(frozen=True)
+class ExtraChannelSlot:
+    """One stored extra channel of an allocation (ENT-U5-2); never changes once written."""
+
+    function: str
+    offset: int
+    kind: ExtraChannelKind
+
+
+@dataclass(frozen=True)
+class ExtraChannelWarning:
+    """A function that gets no new channel (BR2.7, BR2.8); ``code`` is a fixed code (NFR9.16)."""
+
+    code: str
+    function: str
+
+
 @dataclass(frozen=True)
 class ChannelAllocation:
-    """A fixed channel range and SubDeviceId of one device id (entities.md)."""
+    """A fixed channel range and SubDeviceId of one device id (entities.md).
+
+    ``extra_channels`` (U5, format 3) is ordered by offset.
+    """
 
     device_id: str
     first_channel: int
@@ -66,6 +126,7 @@ class ChannelAllocation:
     allocated_at: str
     subdevice_id: int | None = None
     reserved_reason: ReservedReason | None = None
+    extra_channels: tuple[ExtraChannelSlot, ...] = ()
 
     @property
     def end(self) -> int:
@@ -92,17 +153,31 @@ class UnknownReservationError(Exception):
 
 
 class ChannelStore:
-    """Reads and writes ``<data dir>/channels.json``."""
+    """Reads and writes ``<data dir>/channels.json``.
 
-    def __init__(self, data_dir: Path) -> None:
+    ``now`` gives the time suffix of a backup copy whose plain name already
+    exists (ISO 8601 text, like ``allocated_at``).
+    """
+
+    def __init__(self, data_dir: Path, now: Callable[[], str] | None = None) -> None:
         self.path = data_dir / CHANNELS_FILE
+        self._now = now or _utc_now
 
-    @property
-    def backup_path(self) -> Path:
-        return self.path.with_name(self.path.name + BACKUP_SUFFIX)
+    def backup_path(self, version: int) -> Path:
+        """``channels.json.v<version>.bak``; with a time suffix when that name exists."""
+        plain = self.path.with_name(f"{self.path.name}.v{version}.bak")
+        if not plain.exists():
+            return plain
+        stamp = datetime.fromisoformat(self._now()).astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+        candidate = plain.with_name(f"{plain.name}.{stamp}")
+        for number in itertools.count(1):
+            if not candidate.exists():
+                return candidate
+            candidate = plain.with_name(f"{plain.name}.{stamp}-{number}")
+        raise AssertionError("unreachable")  # pragma: no cover
 
     def load(self) -> dict[str, ChannelAllocation]:
-        """Read the allocations; migrate a U1 file once (backup, then format 2)."""
+        """Read the allocations; migrate a format 1 or 2 file once (backup, then format 3)."""
         if not self.path.exists():
             return {}
         try:
@@ -115,11 +190,27 @@ class ChannelStore:
             ) from None
         except (OSError, UnicodeDecodeError) as error:
             raise ChannelStoreError(f"{self.path}: cannot be read ({error})") from None
-        if isinstance(document, dict) and "format_version" not in document:
-            allocations = self._parse(document, U1_VERSION)
-            self._migrate(raw, allocations)
-            return self.load()
-        return self._parse(document, FORMAT_VERSION)
+        version = self._format_of(document)
+        allocations = self._parse(document, version)
+        if version != FORMAT_VERSION:
+            self._migrate(raw, version, allocations)
+            if version == U1_VERSION:
+                allocations = _numbered(allocations)
+        return allocations
+
+    def _format_of(self, document: object) -> int:
+        if not isinstance(document, dict):
+            raise self._problem("expected a JSON object")
+        if "format_version" not in document:
+            return U1_VERSION
+        version = document["format_version"]
+        if type(version) is not int or version not in KNOWN_FORMATS[1:]:
+            raise ChannelStoreError(
+                f"{self.path}: unknown format_version {version!r} (this gateway reads 1, 2 "
+                f"and {FORMAT_VERSION}); the file is not overwritten. A newer image wrote it: "
+                "update the image or restore a backup copy"
+            )
+        return int(version)
 
     def _problem(self, detail: str) -> ChannelStoreError:
         return ChannelStoreError(
@@ -127,7 +218,7 @@ class ChannelStore:
         )
 
     def _parse(self, document: object, version: int) -> dict[str, ChannelAllocation]:
-        key = "format_version" if version == FORMAT_VERSION else "version"
+        key = "version" if version == U1_VERSION else "format_version"
         if not isinstance(document, dict) or document.get(key) != version:
             raise self._problem(f"expected format_version {FORMAT_VERSION} or version {U1_VERSION}")
         entries = document.get("allocations")
@@ -144,25 +235,26 @@ class ChannelStore:
             raise self._problem(problem)
         return allocations
 
-    def _migrate(self, raw: bytes, allocations: Mapping[str, ChannelAllocation]) -> None:
-        numbered = {
-            device_id: replace(allocations[device_id], subdevice_id=number)
-            for device_id, number in _positions(allocations).items()
-        }
+    def _migrate(
+        self, raw: bytes, version: int, allocations: Mapping[str, ChannelAllocation]
+    ) -> None:
+        """Copy the original, then write format 3 once; the original stays on any error."""
+        migrated = _numbered(allocations) if version == U1_VERSION else dict(allocations)
+        backup = self.backup_path(version)
         try:
-            write_atomic(self.backup_path, raw)
+            write_atomic(backup, raw)
         except OSError as error:
             raise ChannelStoreError(
-                f"{self.backup_path}: cannot be written ({error.strerror}); "
-                f"{self.path} is not migrated"
+                f"{backup}: cannot be written ({error.strerror}); {self.path} is not migrated"
             ) from None
-        self.save(numbered)
+        self.save(migrated)
         LOG.info(
-            "channel ranges migrated to format %d file=%s backup=%s devices=%d",
+            "channel ranges migrated from format %d to format %d file=%s backup=%s devices=%d",
+            version,
             FORMAT_VERSION,
             self.path,
-            self.backup_path,
-            len(numbered),
+            backup,
+            len(migrated),
         )
 
     def save(self, allocations: Mapping[str, ChannelAllocation]) -> None:
@@ -187,6 +279,10 @@ def _entry(allocation: ChannelAllocation) -> dict[str, Any]:
         "status": allocation.status.value,
         "reserved_reason": allocation.reserved_reason.value if allocation.reserved_reason else None,
         "allocated_at": allocation.allocated_at,
+        "extra_channels": {
+            slot.function: {"offset": slot.offset, "kind": slot.kind.value}
+            for slot in allocation.extra_channels
+        },
     }
 
 
@@ -194,20 +290,20 @@ def _parse_entry(entry: object, version: int) -> ChannelAllocation | None:
     if not isinstance(entry, dict):
         return None
     try:
-        reason = entry.get("reserved_reason") if version == FORMAT_VERSION else None
+        reason = entry.get("reserved_reason") if version != U1_VERSION else None
         allocation = ChannelAllocation(
             device_id=str(entry["device_id"]),
             first_channel=entry["first_channel"],
             range_size=entry["range_size"],
             status=AllocationStatus(entry["status"]),
             allocated_at=str(entry["allocated_at"]),
-            subdevice_id=entry["subdevice_id"] if version == FORMAT_VERSION else None,
+            subdevice_id=entry["subdevice_id"] if version != U1_VERSION else None,
             reserved_reason=ReservedReason(reason) if reason is not None else None,
         )
     except (KeyError, ValueError):
         return None
     numbers: list[object] = [allocation.first_channel, allocation.range_size]
-    if version == FORMAT_VERSION:
+    if version != U1_VERSION:
         numbers.append(allocation.subdevice_id)
     if not all(type(number) is int for number in numbers):
         return None
@@ -215,7 +311,34 @@ def _parse_entry(entry: object, version: int) -> ChannelAllocation | None:
         return None
     if allocation.subdevice_id is not None and allocation.subdevice_id < 1:
         return None
-    return allocation
+    if version != FORMAT_VERSION:
+        return allocation
+    slots = _parse_slots(entry.get("extra_channels"), allocation.range_size)
+    return None if slots is None else replace(allocation, extra_channels=slots)
+
+
+def _parse_slots(value: object, range_size: int) -> tuple[ExtraChannelSlot, ...] | None:
+    """``extra_channels`` of a format 3 entry; ``None`` when it is not what format 3 writes."""
+    if not isinstance(value, dict):
+        return None
+    slots: list[ExtraChannelSlot] = []
+    for function, item in value.items():
+        if not isinstance(item, dict) or not _channel_function(str(function)):
+            return None
+        offset = item.get("offset")
+        try:
+            kind = ExtraChannelKind(str(item.get("kind")))
+        except ValueError:
+            return None
+        if type(offset) is not int or not 2 <= offset < range_size:
+            return None
+        fixed = FIXED_OFFSETS.get(str(function))
+        if offset != fixed and (fixed is not None or offset < FIRST_FEATURE_OFFSET):
+            return None
+        slots.append(ExtraChannelSlot(str(function), offset, kind))
+    if len({slot.offset for slot in slots}) != len(slots):
+        return None
+    return tuple(sorted(slots, key=lambda slot: slot.offset))
 
 
 def _consistency_problem(allocations: Sequence[ChannelAllocation], version: int) -> str | None:
@@ -225,7 +348,7 @@ def _consistency_problem(allocations: Sequence[ChannelAllocation], version: int)
     if any(item.end > CHANNEL_LIMIT for item in ordered):
         return f"a range ends after channel {CHANNEL_LIMIT - 1}"
     numbers = [item.subdevice_id for item in ordered]
-    if version == FORMAT_VERSION and len(set(numbers)) != len(numbers):
+    if version != U1_VERSION and len(set(numbers)) != len(numbers):
         return "duplicate subdevice_id"
     return None
 
@@ -236,6 +359,14 @@ def _positions(allocations: Mapping[str, ChannelAllocation]) -> dict[str, int]:
     return {allocation.device_id: index for index, allocation in enumerate(ordered, start=1)}
 
 
+def _numbered(allocations: Mapping[str, ChannelAllocation]) -> dict[str, ChannelAllocation]:
+    """A U1 file with the ``subdevice_id`` of each position (the numbers U1 computed)."""
+    return {
+        device_id: replace(allocations[device_id], subdevice_id=number)
+        for device_id, number in _positions(allocations).items()
+    }
+
+
 def subdevice_ids(allocations: Mapping[str, ChannelAllocation]) -> dict[str, int]:
     """SUPLA SubDeviceId per device id, as written in each allocation (BR1.2, BR1.12)."""
     return {
@@ -243,6 +374,89 @@ def subdevice_ids(allocations: Mapping[str, ChannelAllocation]) -> dict[str, int
         for device_id, allocation in allocations.items()
         if allocation.subdevice_id is not None
     }
+
+
+# --- extra channels (U5, BR2) ---------------------------------------------------------
+
+
+def _channel_function(function: str) -> bool:
+    return function in FIXED_OFFSETS or (
+        function.startswith(FEATURE_PREFIX) and len(function) > len(FEATURE_PREFIX)
+    )
+
+
+def channel_kind(capability: Mapping[str, Any] | None) -> ExtraChannelKind | None:
+    """The kind of a visible function's channel; ``None`` for hidden, ``string`` or untyped."""
+    if capability is None or capability.get("access") == "hidden":
+        return None
+    return KIND_BY_TYPE.get(str(capability.get("type")))
+
+
+def assign_extra_channels(
+    allocation: ChannelAllocation, capabilities: Mapping[str, Mapping[str, Any]]
+) -> tuple[ChannelAllocation, list[ExtraChannelWarning]]:
+    """Add slots for functions seen for the first time (BR2.2-BR2.9); pure, no I/O.
+
+    Existing slots never change. The result is ``allocation`` itself when
+    nothing was added. Warnings: ``extra_channel_kind_conflict`` (a stored
+    function now has another kind) and ``extra_channel_range_full`` (no free
+    offset below ``range_size``).
+    """
+    stored = {slot.function: slot for slot in allocation.extra_channels}
+    used = {slot.offset for slot in allocation.extra_channels}
+    added: list[ExtraChannelSlot] = []
+    warnings: list[ExtraChannelWarning] = []
+    for function in sorted(capabilities):
+        kind = channel_kind(capabilities[function]) if _channel_function(function) else None
+        if kind is None:
+            continue
+        slot = stored.get(function)
+        if slot is not None:
+            if slot.kind is not kind:
+                warnings.append(ExtraChannelWarning(EXTRA_CHANNEL_KIND_CONFLICT, function))
+            continue
+        offset = _free_offset(function, used, allocation.range_size)
+        if offset is None:
+            warnings.append(ExtraChannelWarning(EXTRA_CHANNEL_RANGE_FULL, function))
+            continue
+        used.add(offset)
+        added.append(ExtraChannelSlot(function, offset, kind))
+    if not added:
+        return allocation, warnings
+    slots = sorted((*allocation.extra_channels, *added), key=lambda slot: slot.offset)
+    return replace(allocation, extra_channels=tuple(slots)), warnings
+
+
+def _free_offset(function: str, used: set[int], range_size: int) -> int | None:
+    fixed = FIXED_OFFSETS.get(function)
+    if fixed is not None:
+        return fixed if fixed < range_size and fixed not in used else None
+    for offset in range(FIRST_FEATURE_OFFSET, range_size):
+        if offset not in used:
+            return offset
+    return None
+
+
+def extra_channels_of(
+    allocation: ChannelAllocation | None, capabilities: Mapping[str, Mapping[str, Any]]
+) -> tuple[ExtraChannel, ...]:
+    """Every stored slot as C7/C3 ``ExtraChannel`` with today's access (BR2.4a, BR2.6, BR2.7)."""
+    if allocation is None:
+        return ()
+    channels: list[ExtraChannel] = []
+    for slot in allocation.extra_channels:
+        capability = capabilities.get(slot.function)
+        active = capability is not None and channel_kind(capability) is slot.kind
+        values: tuple[str, ...] | None = None
+        access = "read_only"
+        if active and capability is not None:
+            access = str(capability.get("access"))
+            if slot.kind is ExtraChannelKind.LEVEL and "values" in capability:
+                values = tuple(str(value) for value in capability["values"])
+        channels.append(
+            ExtraChannel(slot.function, slot.kind.value, slot.offset, active, access, values)
+        )
+    return tuple(channels)
 
 
 # --- allocation ----------------------------------------------------------------------
@@ -398,6 +612,65 @@ class DeviceRegistry:
     def __init__(self, store: ChannelStore, now: Callable[[], str] = _utc_now) -> None:
         self.store = store
         self._now = now
+        self._warned: set[tuple[str, str, str]] = set()
+        """(code, device id, function) already logged since this start (NFR9.16)."""
+
+    def assign_extra_channels(
+        self, device_id: str, capabilities: Mapping[str, Mapping[str, Any]]
+    ) -> ChannelAllocation | None:
+        """Add extra channels for new functions and save them (BR2.1, BR2.5, BR2.10).
+
+        The file is written only when a slot was added. When ``save`` fails
+        (``ChannelStoreError``) the stored allocation is kept, one
+        ``extra_channel_store_failed`` error is logged per device and start,
+        and the next calculation tries again; the device is not stopped.
+        Returns ``None`` when the device has no allocation. A failing
+        ``load`` raises ``ChannelStoreError`` to the caller.
+        """
+        allocations = self.store.load()
+        allocation = allocations.get(device_id)
+        if allocation is None:
+            return None
+        updated, warnings = assign_extra_channels(allocation, capabilities)
+        for warning in warnings:
+            self._warn_once(warning.code, device_id, warning.function)
+        if updated is allocation:
+            return allocation
+        try:
+            self.store.save({**allocations, device_id: updated})
+        except ChannelStoreError as error:
+            if self._first(EXTRA_CHANNEL_STORE_FAILED, device_id, ""):
+                LOG.error(
+                    "extra channels not saved code=%s device=%s error=%s",
+                    EXTRA_CHANNEL_STORE_FAILED,
+                    device_id,
+                    error,
+                    extra={"error_kind": "config", "error_scope": device_id},
+                )
+            return allocation
+        added = [slot for slot in updated.extra_channels if slot not in allocation.extra_channels]
+        LOG.info(
+            "extra channels assigned device=%s channels=%s",
+            device_id,
+            ",".join(f"{slot.function}:{slot.offset}:{slot.kind.value}" for slot in added),
+        )
+        return updated
+
+    def _first(self, code: str, device_id: str, function: str) -> bool:
+        key = (code, device_id, function)
+        if key in self._warned:
+            return False
+        self._warned.add(key)
+        return True
+
+    def _warn_once(self, code: str, device_id: str, function: str) -> None:
+        if self._first(code, device_id, function):
+            LOG.warning(
+                "extra channel not assigned code=%s device=%s function=%s",
+                code,
+                device_id,
+                function,
+            )
 
     def register(self, config: GatewayConfig) -> list[RegisteredDevice]:
         """Return every valid device with its range; persist new or changed allocations.

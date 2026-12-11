@@ -21,7 +21,9 @@ namespace {
 
 using nlohmann::json;
 
-constexpr int kVersion = 1;
+// Contract C3 version 2 is the only version (U5 BR1.3): hello offers [2] and every
+// message carries v 2. Unknown fields (extra_channels) are ignored until U6 uses them.
+constexpr int kVersion = 2;
 constexpr const char* kModule = "bridge";
 constexpr std::size_t kReadChunk = std::size_t{16} * 1024;
 

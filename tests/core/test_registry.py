@@ -131,7 +131,7 @@ def test_u1_file_is_migrated_once_with_the_same_numbers(tmp_path: Path) -> None:
     assert backup.read_text(encoding="utf-8") == original
     assert stat.S_IMODE(backup.stat().st_mode) == 0o600
     document = json.loads(path.read_text(encoding="utf-8"))
-    assert document["format_version"] == 2
+    assert document["format_version"] == 3  # U5: format 1 migrates straight to format 3
     assert register(tmp_path, device("a"), device("c")) == {"a": (0, 1), "c": (32, 3)}
     assert ChannelStore(tmp_path).load()["b"].status is AllocationStatus.RESERVED
     assert backup.read_text(encoding="utf-8") == original
@@ -153,7 +153,7 @@ def v2_entry(device_id: str, first: int, subdevice: object, **extra: Any) -> dic
         v2(v2_entry("a", 0, 0)),
         v2(v2_entry("a", 0, "1")),
         v2(v2_entry("a", 0, 1, reserved_reason="forgotten")),
-        json.dumps({"format_version": 3, "allocations": []}),
+        json.dumps({"format_version": 3, "allocations": [v2_entry("a", 0, 1)]}),
     ],
 )
 def test_damaged_format_2_file_is_never_overwritten(tmp_path: Path, content: str) -> None:
@@ -162,7 +162,7 @@ def test_damaged_format_2_file_is_never_overwritten(tmp_path: Path, content: str
     with pytest.raises(ChannelStoreError, match=r"channels\.json.*not overwritten"):
         register(tmp_path, device("a"))
     assert path.read_text(encoding="utf-8") == content
-    assert not (tmp_path / "channels.json.v1.bak").exists()
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == ["channels.json"]
 
 
 def test_ninth_device_gets_no_free_channel_range_and_gaps_are_reused() -> None:

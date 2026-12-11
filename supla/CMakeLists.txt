@@ -12,7 +12,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-option(GATEWAY_BUILD_TESTS "Build the GoogleTest unit tests (u1_tests)" ON)
+option(GATEWAY_BUILD_TESTS "Build the GoogleTest unit tests (u1_tests, u5_tests)" ON)
 option(GATEWAY_COVERAGE "Instrument the gateway sources for gcovr" OFF)
 
 get_filename_component(THIRD_PARTY "${CMAKE_CURRENT_LIST_DIR}/../third_party" ABSOLUTE)
@@ -90,4 +90,15 @@ if(GATEWAY_BUILD_TESTS)
   target_link_libraries(u1_tests PRIVATE gateway_core GTest::gtest_main)
   include(GoogleTest)
   gtest_discover_tests(u1_tests TEST_PREFIX "u1_" DISCOVERY_MODE PRE_TEST)
+
+  # U5 (BR5.6, NFR4.9): the C++ side of the shared contract cases. The test reads
+  # contracts/bridge-cases/ from the source tree, so the path is a compile definition.
+  add_executable(u5_tests tests/contract_cases_test.cc)
+  target_link_libraries(u5_tests PRIVATE gateway_core GTest::gtest_main)
+  get_filename_component(CONTRACT_CASES_DIR "${CMAKE_CURRENT_LIST_DIR}/../contracts/bridge-cases"
+    ABSOLUTE)
+  target_compile_definitions(u5_tests PRIVATE
+    GATEWAY_CONTRACT_CASES_DIR="${CONTRACT_CASES_DIR}")
+  target_compile_options(u5_tests PRIVATE -Wall -Wextra -Werror)
+  gtest_discover_tests(u5_tests TEST_PREFIX "u5_" DISCOVERY_MODE PRE_TEST)
 endif()

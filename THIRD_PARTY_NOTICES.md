@@ -52,6 +52,7 @@ requests). The wheels in the image also carry their own license files in
 | cyclonedx-python-lib | 11.14.0 | Apache-2.0 | https://pypi.org/project/cyclonedx-python-lib/ |
 | defusedxml | 0.7.1 | PSF-2.0 | https://pypi.org/project/defusedxml/ |
 | filelock | 4.4.2 | MIT | https://pypi.org/project/filelock/ |
+| hypothesis | 6.173.0 | MPL-2.0 | https://pypi.org/project/hypothesis/ (property-based tests, unit U5) |
 | iniconfig | 2.3.1 | MIT | https://pypi.org/project/iniconfig/ |
 | librt | 0.17.0 | MIT | https://pypi.org/project/librt/ |
 | license-expression | 30.4.4 | Apache-2.0 | https://pypi.org/project/license-expression/ |

@@ -140,6 +140,23 @@ async def test_sigterm_then_sigkill_after_the_grace_time() -> None:
     assert stubborn.restart_count == 0
 
 
+async def test_stop_while_the_process_is_starting_still_stops_it() -> None:
+    # stop() right after start(): the child does not exist yet when stop() looks for it.
+    # The supervisor must still signal it (SIGKILL after the grace time) instead of
+    # waiting for a child that runs on.
+    supervisor = SuplaSupervisor(stand_in("ignore-term"), {}, RedactionList(), io.StringIO())
+    supervisor.start()
+    await asyncio.sleep(0)  # the task now waits inside create_subprocess_exec
+    started = time.monotonic()
+    await asyncio.wait_for(supervisor.stop(0.3), 5)
+    assert time.monotonic() - started < 3
+    assert supervisor.process is not None
+    assert supervisor.process.returncode is not None
+    assert supervisor.status in {ProcessStatus.STOPPED, ProcessStatus.FAILED}
+    assert supervisor.restart_count == 0
+    assert not supervisor.running
+
+
 async def test_missing_binary_is_logged_and_retried(caplog: pytest.LogCaptureFixture) -> None:
     supervisor = SuplaSupervisor(
         ["/nonexistent/supla-gateway"], {}, RedactionList(), io.StringIO(), backoff=(0.05, 0.05)

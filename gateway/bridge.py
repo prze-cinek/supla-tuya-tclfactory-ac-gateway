@@ -1,26 +1,33 @@
-"""Core side of contract C3 on top of the C7 core API (BR5.1-BR5.3 of U1; WF9 of U4).
+"""Core side of contract C3 version 2 on top of the C7 core API (U1, U4 WF9, U5 BR1-BR4).
 
 Unix domain socket, one JSON object per line, at most 64 KiB per line. The
-socket file gets mode 0600 before ``listen``. After ``hello`` with
-version 1 the gateway answers ``welcome`` and then ``snapshot``. A too long
-line, broken JSON or an unknown type gets an ``error`` and the connection
-stays open. Messages carry only the fixed device ids from the configuration;
-GUID, AUTHKEY, ``local_key`` and the Tuya ``device_id`` never cross the
-bridge.
+socket file gets mode 0600 before ``listen``. Version 2 is the only version
+(BR1.1): ``hello`` without 2 in ``supported_versions`` gets
+``unsupported_version`` and the connection is closed; after ``hello`` the
+gateway answers ``welcome`` and then ``snapshot``. Before ``hello`` only
+``hello`` is accepted (anything else gets ``unknown_type``), and a session
+without ``hello`` or heartbeat for ``heartbeat_timeout_s`` is closed. Every
+line is checked in this order (SD-U5-1): size (``message_too_large``), JSON
+(``malformed_json``), ``type`` (``unknown_type``), ``v`` (anything but 2:
+``unsupported_version``), schema (``malformed_json``); the connection stays
+open in each case and only a valid message reaches the core. Messages carry
+only the fixed device ids from the configuration; GUID, AUTHKEY,
+``local_key`` and the Tuya ``device_id`` never cross the bridge.
 
-The bridge uses only C7: ``snapshot`` for the snapshot (``subdevice_id``
-comes from the stored channel allocation), ``subscribe`` for
-``state_update``, ``device_added`` and ``device_removed``, and
-``submit_command`` with ``wait_result`` for commands. C7 errors become
+The bridge uses only C7: ``snapshot`` for the snapshot (``subdevice_id`` and
+``extra_channels`` come from the stored channel allocation, BR2.1),
+``subscribe`` for ``state_update``, ``device_added`` and ``device_removed``,
+and ``submit_command`` with ``wait_result`` for commands. C7 errors become
 ``command_result`` statuses here, in one place. Several sessions may be
 connected (the SUPLA process and, in tests, the test bridge client); events
 go to every session, ``command_result`` to the session that sent the
 command.
 
 A device with ``diagnostic_only`` (profile ``diagnostic-only``, BR8.3 of
-U3) keeps its channel range in the core, but the bridge creates no SUPLA
-channels for it: it is left out of ``snapshot`` and ``device_added``, and
-no ``state_update`` or ``device_removed`` is sent for it.
+U3) or ``bridge_excluded`` (the snapshot size budget of the core, SD-U5-3)
+keeps its channel range in the core, but the bridge creates no SUPLA
+channels for it: it is left out of ``snapshot`` and ``device_added``, and no
+``state_update`` or ``device_removed`` is sent for it.
 """
 
 from __future__ import annotations
@@ -46,6 +53,7 @@ from gateway.state.model import (
     CommandResult,
     CommandStatus,
     ConnectionEvent,
+    ConnectionState,
     CoreError,
     DeviceAddedEvent,
     DeviceRemovedEvent,
@@ -61,8 +69,8 @@ from gateway.validation import load_schema, validate
 
 LOG = logging.getLogger("gateway.bridge")
 
-BRIDGE_SCHEMA = "bridge-v1.schema.json"
-PROTOCOL_VERSION = 1
+BRIDGE_SCHEMA = "bridge-v2.schema.json"
+PROTOCOL_VERSION = 2
 MAX_LINE_BYTES = 64 * 1024
 READ_CHUNK = 64 * 1024
 HEARTBEAT_INTERVAL_S = 5.0
@@ -103,6 +111,56 @@ def message_validator(message_type: str) -> Draft202012Validator:
 
 def encode(message: dict[str, Any]) -> bytes:
     return (json.dumps(message, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+
+
+# --- snapshot size budget (SD-U5-3, NFR2.16, NFR2.17) -------------------------------------
+
+ENTRY_MAX_BYTES = 8 * 1024
+BRIDGE_SNAPSHOT_TOO_LARGE = "bridge_snapshot_too_large"
+WORST_NUMBER = -12345678901
+"""A number of 12 characters, e.g. a negative scaled DP value like ``-214748364.8``:
+the longest value counted for numbers (SD-U5-3)."""
+WORST_TEXT = "x" * 32
+"""Assumed length of a free text value (type ``string`` without ``values``)."""
+WORST_CONNECTION_STATE = max((state.value for state in ConnectionState), key=len)
+WORST_REVISION = 9_999_999_999
+
+
+def _worst_value(capability: Mapping[str, Any]) -> Any:
+    values = capability.get("values")
+    if isinstance(values, list) and values:
+        return max((str(value) for value in values), key=lambda text: len(encode({"v": text})))
+    kind = capability.get("type")
+    if kind == "boolean":
+        return False
+    if kind == "string":
+        return WORST_TEXT
+    return WORST_NUMBER
+
+
+def bridge_entry_size_max(view: DeviceView) -> int:
+    """Bytes (UTF-8) of the C3 entry of ``view`` with the longest possible state (SD-U5-3).
+
+    The state holds every visible function with its longest value, numbers as
+    12 characters; the connection state and the revision are the longest
+    ones. The result depends only on the configuration, never on the
+    current state.
+    """
+    worst = {
+        name: _worst_value(capability)
+        for name, capability in view.capabilities.items()
+        if capability.get("access") != "hidden"
+    }
+    entry = view.bridge_entry()
+    entry["state"] = nest_state(worst)
+    entry["connection_state"] = WORST_CONNECTION_STATE
+    entry["state_revision"] = WORST_REVISION
+    return len(encode(entry)) - 1
+
+
+def snapshot_envelope_size() -> int:
+    """Bytes of a ``snapshot`` line without devices, newline included."""
+    return len(encode({"v": PROTOCOL_VERSION, "type": "snapshot", "devices": []}))
 
 
 async def read_lines(reader: asyncio.StreamReader) -> AsyncIterator[bytes | None]:
@@ -162,8 +220,9 @@ class BridgeServer:
         self.heartbeat_interval_s, self.heartbeat_timeout_s = heartbeat
         self.sessions: dict[str, BridgeSession] = {}
         self.last_heartbeat: float | None = None
-        self._diagnostic: set[str] = set()
-        """Devices with ``diagnostic_only`` (BR8.3): never sent to the SUPLA process."""
+        self._hidden: set[str] = set()
+        """Devices with ``diagnostic_only`` (BR8.3) or ``bridge_excluded`` (SD-U5-3):
+        never sent to the SUPLA process."""
         self._server: asyncio.AbstractServer | None = None
         self._events: asyncio.Task[None] | None = None
 
@@ -246,6 +305,7 @@ class BridgeServer:
         session.send({"v": PROTOCOL_VERSION, "type": "error", "code": code, "message": message})
 
     def _handle_line(self, session: BridgeSession, line: bytes) -> None:
+        """Order of SD-U5-1: JSON, ``type``, ``v``, schema, then the handler."""
         try:
             message = json.loads(line)
         except (json.JSONDecodeError, UnicodeDecodeError):
@@ -262,7 +322,12 @@ class BridgeServer:
             self._hello(session, message)
             return
         if session.protocol_version is None:
-            self._error(session, "unsupported_version", "send hello with version 1 first")
+            self._error(session, "unknown_type", "only hello is accepted before the handshake")
+            return
+        if message.get("v") != PROTOCOL_VERSION:
+            self._error(
+                session, "unsupported_version", f"the gateway speaks version {PROTOCOL_VERSION}"
+            )
             return
         issues = validate(message_validator(str(message_type)), message)
         if issues:
@@ -276,12 +341,17 @@ class BridgeServer:
             self._supla_status(message)
 
     def _hello(self, session: BridgeSession, message: dict[str, Any]) -> None:
-        issues = validate(message_validator("hello"), message)
-        if issues or PROTOCOL_VERSION not in message["supported_versions"]:
+        """BR1.1: no version 2 closes the session; a hello off the schema is answered only."""
+        versions = message.get("supported_versions")
+        if isinstance(versions, list) and PROTOCOL_VERSION not in versions:
             self._error(
                 session, "unsupported_version", f"the gateway supports version {PROTOCOL_VERSION}"
             )
             session.writer.close()
+            return
+        issues = validate(message_validator("hello"), message)
+        if issues:
+            self._error(session, "malformed_json", "; ".join(issue.render() for issue in issues))
             return
         session.protocol_version = PROTOCOL_VERSION
         session.client = str(message["client"])
@@ -304,8 +374,8 @@ class BridgeServer:
 
     def _snapshot(self) -> list[dict[str, Any]]:
         views = self.core.snapshot()
-        self._diagnostic = {view.device_id for view in views if view.diagnostic_only}
-        return [view.to_dict() for view in views if not view.diagnostic_only]
+        self._hidden = {view.device_id for view in views if not view.on_bridge}
+        return [view.bridge_entry() for view in views if view.on_bridge]
 
     def _command(self, session: BridgeSession, message: dict[str, Any]) -> None:
         task = asyncio.create_task(self._run_command(session, message))
@@ -357,13 +427,13 @@ class BridgeServer:
 
     def _broadcast(self, event: Event) -> None:
         if isinstance(event, SnapshotEvent):
-            self._diagnostic = {view.device_id for view in event.devices if view.diagnostic_only}
-        elif isinstance(event, DeviceAddedEvent) and event.device.diagnostic_only:
-            self._diagnostic.add(event.device.device_id)
-        elif isinstance(event, DeviceRemovedEvent) and event.device_id in self._diagnostic:
-            self._diagnostic.discard(event.device_id)
-        elif event.target in self._diagnostic:
-            return  # BR8.3: no SUPLA channels, so no state for them either
+            self._hidden = {view.device_id for view in event.devices if not view.on_bridge}
+        elif isinstance(event, DeviceAddedEvent) and not event.device.on_bridge:
+            self._hidden.add(event.device.device_id)
+        elif isinstance(event, DeviceRemovedEvent) and event.device_id in self._hidden:
+            self._hidden.discard(event.device_id)
+        elif event.target in self._hidden:
+            return  # BR8.3, SD-U5-3: no SUPLA channels, so no state for them either
         else:
             self._forward(event)
 
@@ -394,7 +464,11 @@ class BridgeServer:
                 )
         elif isinstance(event, DeviceAddedEvent):
             self._send_all(
-                {"v": PROTOCOL_VERSION, "type": "device_added", "device": event.device.to_dict()}
+                {
+                    "v": PROTOCOL_VERSION,
+                    "type": "device_added",
+                    "device": event.device.bridge_entry(),
+                }
             )
         elif isinstance(event, DeviceRemovedEvent):
             self._send_all(

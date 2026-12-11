@@ -113,7 +113,7 @@ class TestServer {
 };
 
 inline std::string Welcome(double confirm_s = 0.5) {
-  return R"({"v":1,"type":"welcome","session_id":"s1","version":1,"timeouts":{"command_confirm_s":)" +
+  return R"({"v":2,"type":"welcome","session_id":"s1","version":2,"timeouts":{"command_confirm_s":)" +
          std::to_string(confirm_s) +
          R"(,"heartbeat_interval_s":0.05,"heartbeat_timeout_s":1}})"
          "\n";
@@ -123,7 +123,7 @@ inline std::string Welcome(double confirm_s = 0.5) {
 // removed device's range too (ADR 0001), and the SUPLA process must use the
 // number it is given.
 inline std::string Snapshot() {
-  return R"({"v":1,"type":"snapshot","devices":[)"
+  return R"({"v":2,"type":"snapshot","devices":[)"
          R"({"device_id":"bedroom","name":"Bedroom","channel_range":{"first":16,"size":16},)"
          R"("subdevice_id":3,)"
          R"("capabilities":{"power":{"access":"writable"},)"

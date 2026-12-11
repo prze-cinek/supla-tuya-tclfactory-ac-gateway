@@ -97,6 +97,17 @@ MESSAGES: dict[str, dict[str, str]] = {
         "proposal_conflict": "conflicting evidence for {function}: DPs {values}",
         "proposal_unmatched_schema": "no schema entry matches the capture devices",
         "validate_ok": "{path}: OK",
+        "status_bridge": "SUPLA process bridge: {state}",
+        "status_cloud": "SUPLA Cloud connection: {state}",
+        "status_registration": "SUPLA registration: {state}",
+        "status_last_error": "last SUPLA error: {error}",
+        "status_hint": "what to do ({code}): {text}",
+        "hint_enable_registration": (
+            "enable device registration in SUPLA Cloud and wait for the next attempt"
+        ),
+        "hint_device_removed": (
+            "the device was removed in SUPLA Cloud; follow the instructions in docs/next-steps/"
+        ),
     },
     "pl": {
         "remote_error": "błąd bramki {code}: {message}",
@@ -178,6 +189,17 @@ MESSAGES: dict[str, dict[str, str]] = {
         "proposal_conflict": "sprzeczne dowody dla {function}: DP {values}",
         "proposal_unmatched_schema": "żaden wpis schematu nie pasuje do urządzeń z sesji",
         "validate_ok": "{path}: OK",
+        "status_bridge": "most procesu SUPLA: {state}",
+        "status_cloud": "połączenie z SUPLA Cloud: {state}",
+        "status_registration": "rejestracja w SUPLA: {state}",
+        "status_last_error": "ostatni błąd SUPLA: {error}",
+        "status_hint": "co zrobić ({code}): {text}",
+        "hint_enable_registration": (
+            "włącz rejestrację urządzeń w SUPLA Cloud i poczekaj na ponowną próbę"
+        ),
+        "hint_device_removed": (
+            "urządzenie usunięto w SUPLA Cloud; postępuj według instrukcji w docs/next-steps/"
+        ),
     },
 }
 

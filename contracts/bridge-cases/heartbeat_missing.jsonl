@@ -1,0 +1,8 @@
+{"sides":["gateway","supla"],"description":"without a heartbeat for heartbeat_timeout_s the other side closes the session and the SUPLA process connects again (T14, WF1)","setup":{"devices":[{"device_id":"test-ac-1","name":"Living room","channel_range":{"first":0,"size":16},"subdevice_id":1,"capabilities":{"power":{"access":"writable","type":"boolean"},"mode":{"access":"writable","type":"enum","values":["cool","heat"]},"target_temperature":{"access":"writable","type":"integer","minimum":16,"maximum":31}},"extra_channels":[],"state":{"power":true,"mode":"cool","target_temperature":22},"connection_state":"online","state_revision":3}]}}
+{"dir":"to_gateway","origin":"supla","send":{"message":{"v":2,"type":"hello","client":"supla-gateway","supported_versions":[2]}},"fields":["v","type","client","supported_versions"],"expect":[{"type":"welcome","version":2},{"type":"snapshot"}]}
+{"dir":"to_supla","send":{"message":{"v":2,"type":"welcome","session_id":"s1","version":2,"timeouts":{"command_confirm_s":0.3,"heartbeat_interval_s":0.2,"heartbeat_timeout_s":0.6}}},"expect":{"connected":true,"client_sends":[]}}
+{"dir":"to_gateway","origin":"supla","send":{"message":{"v":2,"type":"heartbeat","ts":"2026-12-11T09:00:00.000Z"}},"fields":["v","type","ts"],"expect":[]}
+{"dir":"to_supla","send":{"message":{"v":2,"type":"heartbeat","ts":"2026-12-11T09:00:00.000Z"}},"expect":{"connected":true,"client_sends":[],"parsed":{"type":"heartbeat"}}}
+{"wait_s":0.9}
+{"closed":true}
+{"dir":"to_gateway","origin":"supla","send":{"message":{"v":2,"type":"hello","client":"supla-gateway","supported_versions":[2]}},"fields":["v","type","client","supported_versions"],"expect":[{"type":"welcome","version":2},{"type":"snapshot","devices":[{"device_id":"test-ac-1"}]}]}
