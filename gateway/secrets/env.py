@@ -12,10 +12,6 @@ One trailing newline is removed from a value read from a file. A missing
 secret is a configuration error of that device that names the variable and
 the sources checked, never a value. Every resolved value is added to the
 redaction list before it is used.
-
-``resolve_device_secrets`` is the U1 resolver (variables only); since plan
-Step 12 of U4 ``gateway run`` uses ``resolve_reference`` through the core, and
-the U1 resolver stays only for its U1 tests.
 """
 
 from __future__ import annotations
@@ -192,37 +188,3 @@ def referenced_store_keys(config: GatewayConfig) -> set[str]:
     }
     keys.update(item.device_id for item in config.rejected_devices if item.device_id)
     return keys
-
-
-def resolve_device_secrets(
-    device: DeviceConfig,
-    environ: Mapping[str, str],
-    transport: TransportKind,
-    redaction: RedactionList,
-) -> SecretResolution:
-    """Resolve one device's secrets from variables only (the U1 rule BR1.6)."""
-    source = device.secret_source
-    prefix = f"devices.{device.device_id}.connection"
-    if source.secret_ref is not None:
-        return SecretResolution(
-            issue=ValidationIssue(
-                f"{prefix}.secret_ref",
-                "device_id_env and local_key_env (the secret store arrives in unit U4)",
-            )
-        )
-    names = [name for name in (source.device_id_env, source.local_key_env) if name]
-    missing = [name for name in names if not environ.get(name)]
-    if not missing:
-        device_id = environ[str(source.device_id_env)]
-        local_key = environ[str(source.local_key_env)]
-        redaction.add(device_id, local_key)
-        return SecretResolution(secrets=DeviceSecrets(device_id=device_id, local_key=local_key))
-    variables = ", ".join(missing)
-    if transport is TransportKind.FAKE:
-        return SecretResolution(
-            warning=f"device={device.device_id} secret variables not set: {variables}; "
-            "allowed with GATEWAY_TRANSPORT=fake"
-        )
-    return SecretResolution(
-        issue=ValidationIssue(prefix, f"environment variables set: {variables}")
-    )

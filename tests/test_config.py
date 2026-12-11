@@ -17,7 +17,6 @@ from gateway.registry.config import (
     load_config,
     parse_config,
 )
-from gateway.secrets.env import resolve_device_secrets
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -193,49 +192,7 @@ def test_unreadable_and_invalid_yaml_files(tmp_path: Path, test_local_key: str) 
     assert test_local_key not in str(caught.value)
 
 
-# --- device secrets (BR1.6) ---------------------------------------------------
-
-
-def device(index: int = 0, **changes: Any) -> Any:
-    document = base_document()
-    document["devices"][index]["connection"].update(changes)
-    for key in [key for key, value in changes.items() if value is None]:
-        del document["devices"][index]["connection"][key]
-    return parse_config(document, {}).devices[0]
-
-
-def test_secrets_from_variables_are_redacted(test_device_id: str, test_local_key: str) -> None:
-    redaction = RedactionList()
-    environ = {"TEST_LIVING_DEVICE_ID": test_device_id, "TEST_LIVING_LOCAL_KEY": test_local_key}
-    result = resolve_device_secrets(device(), environ, TransportKind.TINYTUYA, redaction)
-    assert result.secrets is not None
-    assert result.secrets.local_key == test_local_key
-    assert test_local_key not in repr(result.secrets)
-    line = f"connect key={test_local_key} id={test_device_id}"
-    assert redaction.redact(line) == f"connect key={REDACTED} id={REDACTED}"
-
-
-def test_missing_variables_warn_with_fake_and_block_with_tinytuya() -> None:
-    redaction = RedactionList()
-    fake = resolve_device_secrets(device(), {}, TransportKind.FAKE, redaction)
-    assert fake.secrets is None
-    assert fake.issue is None
-    assert fake.warning is not None
-    assert "TEST_LIVING_DEVICE_ID, TEST_LIVING_LOCAL_KEY" in fake.warning
-    real = resolve_device_secrets(device(), {}, TransportKind.TINYTUYA, redaction)
-    assert real.issue is not None
-    assert real.issue.render() == (
-        "devices.living-room.connection: expected environment variables set: "
-        "TEST_LIVING_DEVICE_ID, TEST_LIVING_LOCAL_KEY"
-    )
-    assert len(redaction) == 0
-
-
-def test_secret_ref_is_a_config_error_in_u1() -> None:
-    entry = device(device_id_env=None, local_key_env=None, secret_ref="store:living-room")  # noqa: S106
-    result = resolve_device_secrets(entry, {}, TransportKind.FAKE, RedactionList())
-    assert result.issue is not None
-    assert "secret store arrives in unit U4" in result.issue.expected
+# --- redaction ---------------------------------------------------------------
 
 
 def test_redaction_ignores_short_values_and_prefers_longer_ones() -> None:

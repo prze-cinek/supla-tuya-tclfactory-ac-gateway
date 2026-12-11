@@ -9,7 +9,6 @@ from gateway.secrets.env import (
     DeviceSecrets,
     SecretReference,
     SecretResolution,
-    resolve_device_secrets,
     resolve_name,
     resolve_reference,
 )
@@ -38,7 +37,6 @@ __all__ = [
     "StoredSecret",
     "password_from_environment",
     "reconcile",
-    "resolve_device_secrets",
     "resolve_name",
     "resolve_reference",
 ]
