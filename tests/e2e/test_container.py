@@ -1,10 +1,19 @@
-"""End-to-end test of the skeleton image in a container (plan Step 24, WF7, BR9.1).
+"""End-to-end test of the gateway image in a container (U1 plan Step 24; U4 plan Step 14).
 
 Runs with ``make e2e`` after ``make image``. No SUPLA Cloud, no air
 conditioner: ``GATEWAY_TRANSPORT=fake``, and the SUPLA server address points
 at the container itself (nothing listens there). Test secrets are random per
-run. The data directory ``build/e2e-data`` is prepared and removed with a
-helper container, so no ``sudo`` is needed on the host.
+run. The data directory ``build/e2e-data`` and the secret files in
+``build/e2e-secrets`` are prepared and removed with a helper container, so no
+``sudo`` is needed on the host.
+
+U4 extension (``infrastructure-design/cicd-pipeline.md``, "Rozszerzenie kroku
+9"): three devices whose secrets come from a variable, from ``<NAME>_FILE``
+and from ``/run/secrets`` (BR2.1); directory and file modes (NFR3.9,
+NFR3.11); the admin socket through ``docker exec`` (C5); a panel device in the
+encrypted store and restarts with the same volume (NFR8.11); redaction in
+``docker logs``, ``/data/logs/gateway.log`` and socket answers (NFR3.8); the
+health check (NFR8.10).
 """
 
 from __future__ import annotations
@@ -13,7 +22,7 @@ import json
 import secrets
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -24,7 +33,13 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 IMAGE = "gateway:dev"
 DATA_DIR = REPO_ROOT / "build" / "e2e-data"
 CONFIG_DIR = REPO_ROOT / "build" / "e2e-config"
-CLIENT = Path(__file__).with_name("bridge_test_client.py")
+SECRETS_DIR = REPO_ROOT / "build" / "e2e-secrets"
+BRIDGE_CLIENT = Path(__file__).with_name("bridge_test_client.py")
+ADMIN_CLIENT = Path(__file__).with_name("admin_test_client.py")
+HEALTHY_LIMIT_S = 90.0  # start period 60 s and 3 checks every 5 s (NFR8.10)
+YAML_DEVICES = ("test-sim", "test-sim-file", "test-sim-docker")
+PANEL_DEVICE = "test-sim-panel"
+DATA_DIRS = ("/data/config", "/data/secrets", "/data/logs", "/data/profiles")
 ALLOWED_CHILD_ENV = {
     "SUPLA_EMAIL",
     "SUPLA_SERVER",
@@ -53,6 +68,20 @@ devices:
       address: 192.0.2.10
       device_id_env: TEST_SIM_DEVICE_ID
       local_key_env: TEST_SIM_LOCAL_KEY
+  - id: test-sim-file
+    name: Simulated air conditioner with secret files
+    profile: test-sim-ac
+    connection:
+      address: 192.0.2.11
+      device_id_env: E2E_FILE_DEVICE_ID
+      local_key_env: E2E_FILE_LOCAL_KEY
+  - id: test-sim-docker
+    name: Simulated air conditioner with Docker secrets
+    profile: test-sim-ac
+    connection:
+      address: 192.0.2.12
+      device_id_env: E2E_DOCKER_DEVICE_ID
+      local_key_env: E2E_DOCKER_LOCAL_KEY
 """
 
 PROC_ENV_SCRIPT = """
@@ -70,6 +99,31 @@ for pid in os.listdir('/proc'):
         pass
 """
 
+PANEL_SEED_SCRIPT = """
+import asyncio, os
+from gateway.core import CorePaths, CoreRuntime, NewDevice
+from gateway.observability.errors import ErrorLog
+from gateway.observability.redaction import RedactionList
+
+async def main():
+    redaction = RedactionList()
+    core = await CoreRuntime.open(
+        CorePaths(), os.environ, redaction=redaction, error_log=ErrorLog(redaction)
+    )
+    try:
+        view = await core.add_device(NewDevice(
+            device_id='test-sim-panel', name='Simulated panel device',
+            profile_id='test-sim-ac', address='192.0.2.13',
+            tuya_device_id=os.environ['E2E_PANEL_DEVICE_ID'],
+            local_key=os.environ['E2E_PANEL_LOCAL_KEY'],
+        ))
+        print('added', view.device_id, view.origin)
+    finally:
+        await core.close()
+
+asyncio.run(main())
+"""
+
 
 def docker(*args: str, check: bool = True, stdin: str | None = None) -> str:
     result = subprocess.run(
@@ -80,20 +134,63 @@ def docker(*args: str, check: bool = True, stdin: str | None = None) -> str:
     return result.stdout
 
 
-def helper(command: str) -> str:
+def env_options(environment: dict[str, str]) -> list[str]:
+    return [item for key, value in environment.items() for item in ("-e", f"{key}={value}")]
+
+
+def helper(command: str, *, mounts: Sequence[str] = (), env: dict[str, str] | None = None) -> str:
     """Run a shell command as root in a throwaway container with the data directory."""
+    volumes = [item for mount in (f"{DATA_DIR}:/data", *mounts) for item in ("-v", mount)]
     return docker(
         "run", "--rm", "--user", "0", "--entrypoint", "/bin/sh",
-        "-v", f"{DATA_DIR}:/data", IMAGE, "-c", command,
+        *volumes, *env_options(env or {}), IMAGE, "-c", command,
     )  # fmt: skip
+
+
+def token_pair(prefix: str) -> tuple[str, str]:
+    return prefix + secrets.token_hex(9), secrets.token_hex(8)
 
 
 @dataclass
 class Secrets:
+    """Random test values per run; none of them is a real secret."""
+
     device_id: str = field(default_factory=lambda: "e2e" + secrets.token_hex(9))
     local_key: str = field(default_factory=lambda: secrets.token_hex(8))
+    file_pair: tuple[str, str] = field(default_factory=lambda: token_pair("e2f"))
+    docker_pair: tuple[str, str] = field(default_factory=lambda: token_pair("e2d"))
+    panel_pair: tuple[str, str] = field(default_factory=lambda: token_pair("e2p"))
     email: str = field(default_factory=lambda: f"e2e-{secrets.token_hex(6)}@example.invalid")
     server: str = "127.0.0.1"
+
+    def device_values(self) -> list[str]:
+        return [
+            self.device_id,
+            self.local_key,
+            *self.file_pair,
+            *self.docker_pair,
+            *self.panel_pair,
+        ]
+
+
+def prepare_secret_files(values: Secrets) -> None:
+    """``_FILE`` and ``/run/secrets`` files owned by 10001 with mode 0400, as on the NAS."""
+    SECRETS_DIR.mkdir(parents=True, exist_ok=True)
+    helper(
+        "rm -rf /s/* && mkdir -p /s/run /s/file && chmod 0755 /s/run /s/file"
+        ' && printf "%s\\n" "$FILE_ID" > /s/file/e2e_file_device_id'
+        ' && printf "%s" "$FILE_KEY" > /s/file/e2e_file_local_key'
+        ' && printf "%s\\n" "$DOCKER_ID" > /s/run/e2e_docker_device_id'
+        ' && printf "%s" "$DOCKER_KEY" > /s/run/e2e_docker_local_key'
+        " && chown 10001:10001 /s/run/* /s/file/* && chmod 0400 /s/run/* /s/file/*",
+        mounts=[f"{SECRETS_DIR}:/s"],
+        env={
+            "FILE_ID": values.file_pair[0],
+            "FILE_KEY": values.file_pair[1],
+            "DOCKER_ID": values.docker_pair[0],
+            "DOCKER_KEY": values.docker_pair[1],
+        },
+    )
 
 
 @dataclass
@@ -106,27 +203,33 @@ class Gateway:
             "GATEWAY_TRANSPORT": "fake",
             "TEST_SIM_DEVICE_ID": self.secrets.device_id,
             "TEST_SIM_LOCAL_KEY": self.secrets.local_key,
+            "E2E_FILE_DEVICE_ID_FILE": "/e2e-secrets/e2e_file_device_id",
+            "E2E_FILE_LOCAL_KEY_FILE": "/e2e-secrets/e2e_file_local_key",
             "SUPLA_EMAIL": self.secrets.email if email else "",
             "SUPLA_SERVER": self.secrets.server if server else "",
         }
-        options = [item for key, value in environment.items() for item in ("-e", f"{key}={value}")]
         started = time.monotonic()
         docker(
-            "run", "-d", "--name", self.name, *options,
+            "run", "-d", "--name", self.name, *env_options(environment),
             "-v", f"{DATA_DIR}:/data",
             "-v", f"{CONFIG_DIR / 'gateway.yaml'}:/config/gateway.yaml:ro",
+            "-v", f"{SECRETS_DIR / 'file'}:/e2e-secrets:ro",
+            "-v", f"{SECRETS_DIR / 'run'}:/run/secrets:ro",
             "--tmpfs", "/run/gateway:mode=0700,uid=10001,gid=10001",
             IMAGE,
         )  # fmt: skip
         return started
 
-    def wait_healthy(self, started: float, limit: float = 30) -> float:
+    def wait_healthy(self, started: float, limit: float = HEALTHY_LIMIT_S) -> float:
         while time.monotonic() - started < limit:
             status = docker("inspect", "--format", "{{.State.Health.Status}}", self.name).strip()
             if status == "healthy":
                 return time.monotonic() - started
             time.sleep(0.5)
-        raise AssertionError(f"container not healthy in {limit:g}s:\n{self.logs()}")
+        last = docker("exec", self.name, "gateway", "health", check=False)
+        raise AssertionError(
+            f"container not healthy in {limit:g}s; last gateway health:\n{last}\n{self.logs()}"
+        )
 
     def wait_log(self, text: str, limit: float = 15) -> None:
         deadline = time.monotonic() + limit
@@ -142,8 +245,17 @@ class Gateway:
         )
         return result.stdout + result.stderr
 
-    def exec_python(self, script: str) -> str:
-        return docker("exec", "-i", self.name, "python", "-", stdin=script)
+    def exec_python(self, script: str, env: dict[str, str] | None = None) -> str:
+        options = env_options(env or {})
+        return docker("exec", "-i", *options, self.name, "python", "-", stdin=script)
+
+    def modes(self, *paths: str) -> dict[str, str]:
+        output = docker("exec", self.name, "stat", "-c", "%a %u %n", *paths)
+        result = {}
+        for line in output.splitlines():
+            mode, owner, path = line.split(maxsplit=2)
+            result[path] = f"{mode} {owner}"
+        return result
 
     def stop(self) -> tuple[float, int]:
         started = time.monotonic()
@@ -157,12 +269,18 @@ class Gateway:
 
 
 def file_hashes() -> dict[str, str]:
-    listing = helper("cd /data && find . -type f | sort | xargs -r sha256sum")
+    """Hashes of the files on the volume; the rotating log files are left out."""
+    listing = helper("cd /data && find . -type f ! -path './logs/*' | sort | xargs -r sha256sum")
     hashes = {}
     for line in listing.splitlines():
         digest, path = line.split(maxsplit=1)
         hashes[path] = digest
     return hashes
+
+
+def allocations() -> dict[str, dict[str, Any]]:
+    document = json.loads(helper("cat /data/channels.json"))
+    return {item["device_id"]: item for item in document["allocations"]}
 
 
 def identity_values() -> list[str]:
@@ -180,17 +298,22 @@ def gateway() -> Iterator[Gateway]:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     helper("rm -rf /data/* /data/.[!.]* ; chown 10001:10001 /data && chmod 0700 /data")
     instance = Gateway(f"gateway-e2e-{secrets.token_hex(4)}", Secrets())
+    prepare_secret_files(instance.secrets)
     yield instance
     instance.remove()
-    helper("rm -rf /data/* /data/.[!.]*")
+    helper("rm -rf /data/* /data/.[!.]* /s/*", mounts=[f"{SECRETS_DIR}:/s"])
     DATA_DIR.rmdir()
+    SECRETS_DIR.rmdir()
 
 
 @dataclass
 class Results:
     report: dict[str, Any] = field(default_factory=dict)
+    admin: list[dict[str, Any]] = field(default_factory=list)
     logs: list[str] = field(default_factory=list)
     hashes: list[dict[str, str]] = field(default_factory=list)
+    allocations: list[dict[str, dict[str, Any]]] = field(default_factory=list)
+    extra_output: list[str] = field(default_factory=list)
 
 
 @pytest.fixture(scope="module")
@@ -198,15 +321,23 @@ def results() -> Results:
     return Results()
 
 
+def by_id(devices: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {item["device_id"]: item for item in devices}
+
+
 def test_1_start_without_email_and_bridge_scenario(gateway: Gateway, results: Results) -> None:
     started = gateway.start(email=False, server=True)
     assert gateway.wait_healthy(started) < 30  # NFR2.5
-    report = json.loads(gateway.exec_python(CLIENT.read_text(encoding="utf-8")))
+    report = json.loads(gateway.exec_python(BRIDGE_CLIENT.read_text(encoding="utf-8")))
     results.report = report
     assert report["welcome"]["version"] == 1
-    device = report["snapshot"]["devices"][0]
-    assert device["device_id"] == "test-sim"
+    devices = by_id(report["snapshot"]["devices"])
+    assert set(devices) == set(YAML_DEVICES)
+    device = devices["test-sim"]
     assert device["channel_range"] == {"first": 0, "size": 16}
+    ranges = sorted(item["channel_range"]["first"] for item in devices.values())
+    assert ranges == [0, 16, 32]
+    assert sorted(item["subdevice_id"] for item in devices.values()) == [1, 2, 3]
     assert device["capabilities"]["mode"]["access"] == "read_only"
     for name in ("power", "temperature"):
         assert report[name]["result"]["status"] == "confirmed"
@@ -218,7 +349,6 @@ def test_1_start_without_email_and_bridge_scenario(gateway: Gateway, results: Re
     assert report["mode"]["writes"] == 0
     assert report["external"]["state"]["target_temperature"] == 19
     gateway.wait_log("cloud_connection=disconnected registration=error")
-    results.logs.append(gateway.logs())
 
 
 def test_2_supla_process_environment_holds_only_allowed_variables(gateway: Gateway) -> None:
@@ -226,18 +356,64 @@ def test_2_supla_process_environment_holds_only_allowed_variables(gateway: Gatew
     names = {item.split("=", 1)[0] for item in environment}
     assert names <= ALLOWED_CHILD_ENV
     joined = "\n".join(environment)
-    assert gateway.secrets.local_key not in joined
-    assert gateway.secrets.device_id not in joined
+    for value in gateway.secrets.device_values():
+        assert value not in joined
 
 
-def test_3_missing_email_is_named_without_values(gateway: Gateway, results: Results) -> None:
+def test_3_secrets_from_variable_file_and_docker_secret(gateway: Gateway) -> None:
+    """BR2.1: no device reports missing secrets, so all three sources were read."""
+    log = gateway.logs()
+    for device_id in YAML_DEVICES:
+        assert f"device={device_id} secrets not set" not in log
+    assert "secret not found" not in log
+
+
+def test_4_directory_and_socket_modes(gateway: Gateway) -> None:
+    modes = gateway.modes(*DATA_DIRS, "/run/gateway/admin.sock", "/data/logs/gateway.log")
+    for path in DATA_DIRS:
+        assert modes[path] == "700 10001", path  # RD-U4-3
+    assert modes["/run/gateway/admin.sock"] == "600 10001"  # NFR3.11
+    assert modes["/data/logs/gateway.log"] == "600 10001"
+
+
+def test_5_admin_socket_through_docker_exec(gateway: Gateway, results: Results) -> None:
+    report = json.loads(
+        gateway.exec_python(
+            ADMIN_CLIENT.read_text(encoding="utf-8"),
+            env={"E2E_DEVICES": ",".join(YAML_DEVICES)},
+        )
+    )
+    results.admin.append(report)
+    assert set(report["states_before"].values()) == {"online"}
+    listed = by_id(report["list_devices"]["data"]["devices"])
+    assert set(listed) == set(YAML_DEVICES)
+    assert all(item["secrets_masked"] and item["origin"] == "yaml" for item in listed.values())
+    read = report["read_dps"]
+    assert read["type"] == "result"
+    assert read["data"]["device_id"] == "test-sim"
+    assert read["data"]["dps"]
+    refused = report["raw_write_unconfirmed"]
+    assert (refused["type"], refused["code"]) == ("error", "not_confirmed")  # BR4.17
+    reset = report["reset_device"]
+    assert reset["type"] == "result"
+    assert reset["data"]["device_id"] == "test-sim-docker"
+    assert reset["data"]["supervisor_generation"] >= 1
+    assert set(report["states_after"].values()) == {"online"}
+    for device_id, answer in report["read_dps_others"].items():
+        assert answer["type"] == "result", device_id  # the other devices keep working
+    gateway.wait_log("reset_device requested device=test-sim-docker source=admin")
+    gateway.wait_log("raw write refused device=test-sim dp=1 code=not_confirmed")
+    results.logs.append(gateway.logs())
+
+
+def test_6_missing_email_is_named_without_values(gateway: Gateway, results: Results) -> None:
     log = results.logs[0]
     assert "missing SUPLA_EMAIL" in log
     assert "missing=SUPLA_EMAIL" in log
     assert gateway.secrets.server not in log
 
 
-def test_4_restart_with_email_creates_identity_and_keeps_ranges(
+def test_7_restart_with_email_creates_identity_and_keeps_ranges(
     gateway: Gateway, results: Results
 ) -> None:
     elapsed, code = gateway.stop()
@@ -251,6 +427,7 @@ def test_4_restart_with_email_creates_identity_and_keeps_ranges(
     gateway.wait_log("missing SUPLA_SERVER")
     log = gateway.logs()
     assert gateway.secrets.email not in log
+    results.logs.append(log)
     _, code = gateway.stop()
     assert code == 0
     gateway.remove()
@@ -265,7 +442,7 @@ def test_4_restart_with_email_creates_identity_and_keeps_ranges(
     assert "./supla/identity" in results.hashes[1]
 
 
-def test_5_second_restart_keeps_channels_and_identity(gateway: Gateway, results: Results) -> None:
+def test_8_second_restart_keeps_channels_and_identity(gateway: Gateway, results: Results) -> None:
     gateway.remove()
     started = gateway.start(email=True, server=True)
     gateway.wait_healthy(started)
@@ -275,20 +452,98 @@ def test_5_second_restart_keeps_channels_and_identity(gateway: Gateway, results:
     assert (code, elapsed < 15) == (0, True)  # NFR8.3
     results.hashes.append(file_hashes())
     assert results.hashes[2] == results.hashes[1]  # NFR8.5
+    results.allocations.append(allocations())
 
 
-def test_6_no_secrets_in_bridge_traffic_or_logs(gateway: Gateway, results: Results) -> None:
-    forbidden = [
-        gateway.secrets.device_id,
-        gateway.secrets.local_key,
-        gateway.secrets.email,
-        *identity_values(),
-    ]
+def test_9_panel_device_in_store_survives_restarts(gateway: Gateway, results: Results) -> None:
+    """The store and the panel file on the volume; ranges and SubDeviceIds stay (NFR8.11)."""
+    gateway.remove()
+    output = docker(
+        "run", "--rm", "-i", "--entrypoint", "python",
+        "-e", "GATEWAY_TRANSPORT=fake",
+        "-e", f"E2E_PANEL_DEVICE_ID={gateway.secrets.panel_pair[0]}",
+        "-e", f"E2E_PANEL_LOCAL_KEY={gateway.secrets.panel_pair[1]}",
+        "-v", f"{DATA_DIR}:/data",
+        "-v", f"{CONFIG_DIR / 'gateway.yaml'}:/config/gateway.yaml:ro",
+        IMAGE, "-",
+        stdin=PANEL_SEED_SCRIPT,
+    )  # fmt: skip
+    assert f"added {PANEL_DEVICE} panel" in output
+    results.extra_output.append(output)
+    started = gateway.start(email=True, server=True)
+    gateway.wait_healthy(started)
+    modes = gateway.modes("/data/secrets", "/data/secrets/store.enc", "/data/secrets/store.key")
+    assert modes == {
+        "/data/secrets": "700 10001",
+        "/data/secrets/store.enc": "600 10001",
+        "/data/secrets/store.key": "600 10001",
+    }  # NFR3.9
+    devices = [*YAML_DEVICES, PANEL_DEVICE]
+    report = json.loads(
+        gateway.exec_python(
+            ADMIN_CLIENT.read_text(encoding="utf-8"), env={"E2E_DEVICES": ",".join(devices)}
+        )
+    )
+    results.admin.append(report)
+    listed = by_id(report["list_devices"]["data"]["devices"])
+    assert listed[PANEL_DEVICE]["origin"] == "panel"
+    assert set(report["states_after"].values()) == {"online"}
+    results.logs.append(gateway.logs())
+    _, code = gateway.stop()
+    assert code == 0
+    after_add = allocations()
+    before = results.allocations[0]
+    for device_id in YAML_DEVICES:
+        assert after_add[device_id] == before[device_id]
+    panel = after_add[PANEL_DEVICE]
+    assert (panel["first_channel"], panel["subdevice_id"]) == (48, 4)
+    hashes = file_hashes()
+    gateway.remove()
+    started = gateway.start(email=True, server=True)
+    gateway.wait_healthy(started)
+    gateway.wait_log("secret store unlocked key_mode=keyfile entries=1")
+    results.logs.append(gateway.logs())
+    _, code = gateway.stop()
+    assert code == 0
+    assert allocations() == after_add
+    assert file_hashes() == hashes
+
+
+def test_10_health_command_in_the_image(gateway: Gateway) -> None:
+    """NFR8.10: healthy within 90 s, and a missing health file gives exit code 1."""
+    gateway.remove()
+    started = gateway.start(email=True, server=True)
+    assert gateway.wait_healthy(started) < HEALTHY_LIMIT_S
+    result = subprocess.run(
+        ["docker", "exec", gateway.name, "env", "GATEWAY_RUN_DIR=/tmp/no-health",
+         "gateway", "health"],
+        capture_output=True, text=True, check=False, timeout=60,
+    )  # fmt: skip
+    assert result.returncode == 1
+    assert "missing or unreadable" in result.stdout
+    healthy = subprocess.run(
+        ["docker", "exec", gateway.name, "gateway", "health"],
+        capture_output=True, text=True, check=False, timeout=60,
+    )  # fmt: skip
+    assert healthy.returncode == 0, healthy.stdout
+
+
+def test_11_no_secrets_in_traffic_logs_or_log_file(gateway: Gateway, results: Results) -> None:
+    file_log = docker("exec", gateway.name, "sh", "-c", "cat /data/logs/gateway.log*")
+    results.logs.append(gateway.logs())
+    _, code = gateway.stop()
+    assert code == 0
+    forbidden = [*gateway.secrets.device_values(), gateway.secrets.email, *identity_values()]
     traffic = "\n".join(results.report["traffic"])
+    admin = "\n".join(line for report in results.admin for line in report["traffic"])
+    outputs = [traffic, admin, file_log, *results.logs, *results.extra_output]
     for value in forbidden:
-        assert value not in traffic
-        for log in results.logs:
-            assert value not in log
-    assert "[REDACTED]" in results.logs[1]  # the library logs the GUID; it is redacted
-    for log in results.logs:
+        for text in outputs:
+            assert value not in text
+    assert "[REDACTED]" in results.logs[2]  # the library logs the GUID; it is redacted
+    # The file holds the core's own records of every run on this volume; the
+    # SUPLA process output goes to the container output only (OD-U4-1).
+    assert file_log.count("gateway started") >= 6
+    assert "raw write refused device=test-sim dp=1 code=not_confirmed" in file_log
+    for log in [*results.logs, file_log]:
         assert not POLISH_LETTERS & set(log)

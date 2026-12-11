@@ -1,15 +1,26 @@
-"""``gateway run``: start, supervise and stop the skeleton (BR7.1-BR7.3, WF3, WF5, WF6).
+"""``gateway run``: start, supervise and stop the core process (WF1; BR7.1-BR7.3 of U1).
 
-``tini`` starts ``gateway run``. It loads the configuration, checks that the
-data directory is writable (exit code 78 with a ``chown`` hint otherwise),
-assigns channel ranges, starts StateSync and the bridge, and starts the
-SUPLA process as a child with a fresh environment that holds only the
-variables on ``CHILD_ENVIRONMENT`` (SD2). The child is restarted after an
-unexpected exit with a delay of 1 s doubled up to 60 s; the delay goes back
-to 1 s after 5 minutes of stable running. Every 5 s the health state is
-written atomically to ``/run/gateway/health.json`` (0600). SIGTERM stops
-commands (pending ones end with ``timeout``), forwards SIGTERM to the
-child, waits ``shutdown_grace_s``, then sends SIGKILL and removes the socket.
+``tini`` starts ``gateway run``. It checks that the data directory is
+writable (exit code 78 with a ``chown`` hint otherwise), opens the core
+(``CoreRuntime``: both configuration files, the secret store, profiles,
+channel ranges and one supervisor per device), then starts the bridge (C3
+on top of C7), the admin socket (C5), the health file and the SUPLA process
+as a child with a fresh environment that holds only the variables on
+``CHILD_ENVIRONMENT`` (SD2). A configuration that stops the gateway also
+gives exit code 78.
+
+Logs go to the container output and, unless switched off, to
+``/data/logs/gateway.log`` with rotation; both go through the redaction
+list, and unhandled exceptions are routed into logging. ERROR records feed
+the recent-errors buffer. The GUID and AUTHKEY of the gateway (the SUPLA
+identity file on the volume) are registered for redaction.
+
+The child is restarted after an unexpected exit with a delay of 1 s doubled
+up to 60 s; the delay goes back to 1 s after 5 minutes of stable running.
+Every 5 s the health state is written atomically to
+``/run/gateway/health.json`` (0600). SIGTERM stops commands (pending ones
+end with ``timeout``), forwards SIGTERM to the child, waits
+``shutdown_grace_s``, then sends SIGKILL and removes the sockets.
 """
 
 from __future__ import annotations
@@ -22,43 +33,39 @@ import os
 import signal
 import sys
 import time
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, TextIO
 
-from gateway.bridge import HEARTBEAT_TIMEOUT_S, BridgeServer
-from gateway.config import (
-    LOG_LEVELS,
-    ConfigError,
-    GatewayConfig,
-    TransportKind,
-    load_config,
+from gateway.admin import SOCKET_NAME, AdminServer
+from gateway.bridge import BridgeServer
+from gateway.clock import SystemClock
+from gateway.core import CorePaths, CoreRuntime
+from gateway.observability.errors import ErrorLog, ErrorLogHandler
+from gateway.observability.health import HealthInputs, HealthWriter, read_health
+from gateway.observability.logs import (
+    MEGABYTE,
+    add_file_handler,
+    configure_logging,
+    forward_line,
+    install_exception_hooks,
 )
-from gateway.logging_setup import configure_logging, forward_line
-from gateway.profiles import ProfileError, ProfileLibrary, check_transport
-from gateway.registry import (
-    ChannelStore,
-    ChannelStoreError,
-    DeviceRegistry,
-    RegisteredDevice,
-    write_atomic,
-)
-from gateway.secrets_env import RedactionList, resolve_device_secrets
-from gateway.state import ConnectionState, ManagedDevice, StateSync
-from gateway.transport.factory import TransportFactory, TransportUnavailableError
+from gateway.observability.redaction import RedactionList
+from gateway.registry.config import LOG_LEVELS, ConfigError, GatewayConfig, TransportKind
+from gateway.secrets.env import RUN_SECRETS_DIR
 from gateway.transport.fake import FakeControlServer
 
 LOG = logging.getLogger("gateway.runtime")
 
 EXIT_OK = 0
 EXIT_CONFIG = 78  # EX_CONFIG from sysexits.h
-HEALTH_INTERVAL_S = 5.0
-HEALTH_MAX_AGE_S = 15.0
 RESTART_BACKOFF_S = (1.0, 60.0)
 STABLE_RUN_S = 300.0
+RUN_DIR_MODE = 0o700
+IDENTITY_FILE = Path("supla") / "identity"
 
 CHILD_ENVIRONMENT = (
     "SUPLA_EMAIL",
@@ -85,10 +92,15 @@ class RuntimePaths:
     run_dir: Path = Path("/run/gateway")
     profiles_dir: Path = Path("/app/profiles")
     supla_command: tuple[str, ...] = ("/opt/gateway/bin/supla-gateway",)
+    secrets_dir: Path = RUN_SECRETS_DIR
 
     @property
     def bridge_socket(self) -> Path:
         return self.run_dir / "bridge.sock"
+
+    @property
+    def admin_socket(self) -> Path:
+        return self.run_dir / SOCKET_NAME
 
     @property
     def health_file(self) -> Path:
@@ -97,6 +109,14 @@ class RuntimePaths:
     @property
     def fake_control_socket(self) -> Path:
         return self.run_dir / "fake-control.sock"
+
+    @property
+    def log_file(self) -> Path:
+        return self.data_dir / "logs" / "gateway.log"
+
+    @property
+    def core(self) -> CorePaths:
+        return CorePaths(self.config, self.data_dir, self.profiles_dir, self.secrets_dir)
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str]) -> RuntimePaths:
@@ -133,6 +153,20 @@ def child_environment(environ: Mapping[str, str], overrides: Mapping[str, str]) 
     """A fresh environment with only ``CHILD_ENVIRONMENT`` (SD2)."""
     merged = {**environ, **overrides}
     return {name: merged[name] for name in CHILD_ENVIRONMENT if merged.get(name)}
+
+
+def identity_values(data_dir: Path) -> list[str]:
+    """GUID and AUTHKEY from ``<data dir>/supla/identity`` (``key=value`` lines), if present."""
+    try:
+        text = (data_dir / IDENTITY_FILE).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    values = []
+    for line in text.splitlines():
+        key, separator, value = line.partition("=")
+        if separator and key.strip() in {"guid", "authkey"} and value.strip():
+            values.append(value.strip())
+    return values
 
 
 class ProcessStatus(StrEnum):
@@ -211,7 +245,10 @@ class SuplaSupervisor:
             )
         except OSError as error:
             LOG.error(
-                "supla process cannot start command=%s error=%s", self.command[0], error.strerror
+                "supla process cannot start command=%s error=%s",
+                self.command[0],
+                error.strerror,
+                extra={"error_kind": "supla"},
             )
             self.last_exit_code = None
             return
@@ -247,79 +284,8 @@ class SuplaSupervisor:
             await self._task
 
 
-@dataclass
-class HealthState:
-    """What ``health.json`` holds (observability-design.md, monitoring-design.md)."""
-
-    started_monotonic: float = field(default_factory=time.monotonic)
-    supla_status: dict[str, Any] = field(
-        default_factory=lambda: {"cloud_connection": "disconnected", "registration": "pending"}
-    )
-
-    def document(
-        self,
-        supervisor: SuplaSupervisor | None,
-        bridge: BridgeServer | None,
-        devices: Mapping[str, str],
-    ) -> dict[str, Any]:
-        now = time.monotonic()
-        heartbeat = bridge.last_heartbeat if bridge else None
-        heartbeat_age = now - (heartbeat if heartbeat is not None else self.started_monotonic)
-        supla_running = supervisor is not None and supervisor.running
-        bridge_connected = (
-            bridge is not None and bridge.connected and heartbeat_age <= HEARTBEAT_TIMEOUT_S
-        )
-        return {
-            "healthy": supla_running and heartbeat_age <= HEARTBEAT_TIMEOUT_S,
-            "supla_process": "running" if supla_running else "down",
-            "bridge_connection": "connected" if bridge_connected else "disconnected",
-            "heartbeat_age_s": round(heartbeat_age, 3),
-            "cloud_connection": self.supla_status.get("cloud_connection", "disconnected"),
-            "registration": self.supla_status.get("registration", "pending"),
-            "last_error": self.supla_status.get("last_error"),
-            "supla_restart_count": supervisor.restart_count if supervisor else 0,
-            "devices": dict(devices),
-            "checked_at": wall_now(),
-        }
-
-
-def write_health(path: Path, document: Mapping[str, Any]) -> None:
-    write_atomic(path, (json.dumps(document, indent=2) + "\n").encode("utf-8"), 0o600)
-
-
-def evaluate_health(document: Mapping[str, Any], now: datetime) -> tuple[bool, list[str]]:
-    """Healthy only when the core wrote recently, the SUPLA process runs and the bridge is alive."""
-    reasons: list[str] = []
-    try:
-        checked = datetime.fromisoformat(str(document["checked_at"]))
-    except (KeyError, ValueError):
-        return False, ["health file has no valid checked_at"]
-    if (now - checked).total_seconds() > HEALTH_MAX_AGE_S:
-        reasons.append(f"health file older than {HEALTH_MAX_AGE_S:g}s")
-    if document.get("supla_process") != "running":
-        reasons.append("supla process is down")
-    if float(document.get("heartbeat_age_s", HEARTBEAT_TIMEOUT_S + 1)) > HEARTBEAT_TIMEOUT_S:
-        reasons.append(f"no bridge heartbeat for more than {HEARTBEAT_TIMEOUT_S:g}s")
-    return not reasons, reasons
-
-
-def read_health(path: Path, now: datetime | None = None) -> tuple[int, dict[str, Any]]:
-    """``gateway health``: exit code 0 (healthy) or 1 (unhealthy) and the document."""
-    try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return 1, {"healthy": False, "reasons": [f"{path} missing or unreadable"]}
-    if not isinstance(document, dict):
-        return 1, {"healthy": False, "reasons": [f"{path} has unexpected content"]}
-    healthy, reasons = evaluate_health(document, now or datetime.now(UTC))
-    document["healthy"] = healthy
-    if reasons:
-        document["reasons"] = reasons
-    return (0 if healthy else 1), document
-
-
 class Gateway:
-    """The whole core process of the skeleton."""
+    """The whole core process: core, bridge, admin socket, health and the SUPLA child."""
 
     def __init__(
         self,
@@ -330,13 +296,20 @@ class Gateway:
         self.paths = paths
         self.environ = dict(environ)
         self.output = output
+        self.clock = SystemClock()
         self.redaction = RedactionList()
-        self.health = HealthState()
-        self.state: StateSync | None = None
+        self.error_log = ErrorLog(self.redaction)
+        self.core: CoreRuntime | None = None
         self.bridge: BridgeServer | None = None
+        self.admin: AdminServer | None = None
         self.supervisor: SuplaSupervisor | None = None
         self.fake_control: FakeControlServer | None = None
+        self.health: HealthWriter | None = None
         self._health_task: asyncio.Task[None] | None = None
+        self._identity_known = False
+        self._identity_task: asyncio.Task[None] | None = None
+        self._handlers: list[logging.Handler] = []
+        self._restore_hooks: Callable[[], None] | None = None
         self._stop = asyncio.Event()
 
     def request_stop(self) -> None:
@@ -345,33 +318,100 @@ class Gateway:
     async def run(self) -> int:
         """Run until SIGTERM/SIGINT or ``request_stop``; return the exit code."""
         self.redaction.add(self.environ.get("SUPLA_EMAIL"))
-        requested = self.environ.get("GATEWAY_LOG_LEVEL", "").upper()
-        configure_logging(
-            requested if requested in LOG_LEVELS else "INFO", self.redaction, self.output
-        )
+        self._configure_logging()
         try:
-            config = load_config(self.paths.config, self.environ)
             check_data_dir(self.paths.data_dir)
+            self.core = await CoreRuntime.open(
+                self.paths.core,
+                self.environ,
+                redaction=self.redaction,
+                error_log=self.error_log,
+                clock=self.clock,
+            )
         except ConfigError as error:
             LOG.error("configuration error: %s", error)
+            self._unconfigure_logging()
             return EXIT_CONFIG
         except DataDirError as error:
             LOG.error("%s", error)
+            self._unconfigure_logging()
             return EXIT_CONFIG
-        logging.getLogger("gateway").setLevel(config.log_level)
+        config = self._config()
+        self._apply_log_settings(config)
         self._install_signal_handlers()
         self._warn_missing_supla_settings(config)
-        devices, factory = self._prepare_devices(config)
-        await self._start(config, devices, factory)
-        await self._stop.wait()
-        await self._shutdown(config)
+        await self._register_identity()
+        try:
+            await self._start(config)
+            await self._stop.wait()
+        finally:
+            await self._shutdown(config)
+            self._unconfigure_logging()
         return EXIT_OK
+
+    def _config(self) -> GatewayConfig:
+        if self.core is None or self.core.config is None:
+            raise RuntimeError("core is not open")
+        return self.core.config
+
+    # --- logging ---------------------------------------------------------------------
+
+    def _configure_logging(self) -> None:
+        requested = self.environ.get("GATEWAY_LOG_LEVEL", "").upper()
+        level = requested if requested in LOG_LEVELS else "INFO"
+        configure_logging(level, self.redaction, self.output)
+        handler = ErrorLogHandler(self.error_log)
+        logging.getLogger("gateway").addHandler(handler)
+        self._handlers.append(handler)
+        self._restore_hooks = install_exception_hooks(asyncio.get_running_loop())
+
+    def _apply_log_settings(self, config: GatewayConfig) -> None:
+        logging.getLogger("gateway").setLevel(config.log_level)
+        for warning in config.warnings:
+            LOG.warning("configuration warning: %s", warning)
+        settings = config.logging
+        if not settings.file_enabled:
+            return
+        handler = add_file_handler(
+            self.paths.log_file,
+            settings.file_max_mb * MEGABYTE,
+            settings.file_backups,
+            self.redaction,
+        )
+        if handler is not None:
+            self._handlers.append(handler)
+
+    def _unconfigure_logging(self) -> None:
+        if self._restore_hooks is not None:
+            self._restore_hooks()
+            self._restore_hooks = None
+        logger = logging.getLogger("gateway")
+        for handler in self._handlers:
+            logger.removeHandler(handler)
+            handler.close()
+        self._handlers.clear()
+
+    async def _register_identity(self) -> None:
+        if self._identity_known or self.core is None:
+            return
+        values = await asyncio.to_thread(identity_values, self.paths.data_dir)
+        if values:
+            self.core.register_redaction(values)
+            self._identity_known = True
+
+    # --- start and stop ----------------------------------------------------------------
 
     def _install_signal_handlers(self) -> None:
         loop = asyncio.get_running_loop()
         for signal_number in (signal.SIGTERM, signal.SIGINT):
             with contextlib.suppress(NotImplementedError, RuntimeError):
                 loop.add_signal_handler(signal_number, self.request_stop)
+
+    def _remove_signal_handlers(self) -> None:
+        loop = asyncio.get_running_loop()
+        for signal_number in (signal.SIGTERM, signal.SIGINT):
+            with contextlib.suppress(NotImplementedError, RuntimeError, ValueError):
+                loop.remove_signal_handler(signal_number)
 
     def _warn_missing_supla_settings(self, config: GatewayConfig) -> None:
         values = {
@@ -382,75 +422,23 @@ class Gateway:
         if missing:
             LOG.warning("supla cloud not configured missing=%s", ",".join(missing))
 
-    def _prepare_devices(
-        self, config: GatewayConfig
-    ) -> tuple[list[ManagedDevice], TransportFactory]:
-        for rejected in config.rejected_devices:
-            issues = "; ".join(issue.render() for issue in rejected.issues)
-            LOG.error("device rejected device=%s state=config_error %s", rejected.label, issues)
-        factory = TransportFactory(config.transport_kind)
-        try:
-            registered = DeviceRegistry(ChannelStore(self.paths.data_dir)).register(config)
-        except ChannelStoreError as error:
-            LOG.error("channel ranges unavailable, no device is started: %s", error)
-            return [], factory
-        library = ProfileLibrary(self.paths.profiles_dir)
-        return [self._managed(item, library, factory, config) for item in registered], factory
-
-    def _managed(
-        self,
-        item: RegisteredDevice,
-        library: ProfileLibrary,
-        factory: TransportFactory,
-        config: GatewayConfig,
-    ) -> ManagedDevice:
-        device, allocation, subdevice = item.config, item.allocation, item.subdevice_id
-        if not device.enabled:
-            LOG.info("device disabled device=%s", device.device_id)
-            return ManagedDevice(
-                device, allocation, None, None, ConnectionState.DISABLED, subdevice
-            )
-        issue = item.issue
-        profile = None
-        try:
-            profile = library.get(device.profile_id)
-            issue = issue or check_transport(profile, config.transport_kind)
-        except ProfileError as error:
-            issue = issue or error.issues[0]
-        resolution = resolve_device_secrets(
-            device, self.environ, config.transport_kind, self.redaction
-        )
-        if resolution.warning:
-            LOG.warning("%s", resolution.warning)
-        issue = issue or resolution.issue
-        if issue is None:
-            try:
-                transport = factory.create(device, resolution.secrets)
-            except TransportUnavailableError as error:
-                issue = error.issue
-            else:
-                return ManagedDevice(
-                    device, allocation, profile, transport, ConnectionState.CONNECTING, subdevice
-                )
-        LOG.error(
-            "device not started device=%s state=config_error %s", device.device_id, issue.render()
-        )
-        return ManagedDevice(
-            device, allocation, profile, None, ConnectionState.CONFIG_ERROR, subdevice
-        )
-
-    async def _start(
-        self, config: GatewayConfig, devices: list[ManagedDevice], factory: TransportFactory
-    ) -> None:
-        self.paths.run_dir.mkdir(parents=True, exist_ok=True)
-        self.state = StateSync(devices, config.command_confirm_s)
-        self.state.start()
+    async def _start(self, config: GatewayConfig) -> None:
+        core = self._core()
+        self.paths.run_dir.mkdir(mode=RUN_DIR_MODE, parents=True, exist_ok=True)
+        os.chmod(self.paths.run_dir, RUN_DIR_MODE)
+        core.start()
         self.bridge = BridgeServer(
-            self.paths.bridge_socket, self.state, config.command_confirm_s, self._on_supla_status
+            self.paths.bridge_socket, core, config.command_confirm_s, self._on_supla_status
         )
         await self.bridge.start()
-        if config.transport_kind is TransportKind.FAKE:
-            self.fake_control = FakeControlServer(self.paths.fake_control_socket, factory.fakes)
+        bridge = self.bridge
+        core.bridge_probe = lambda: bridge.connected
+        self.admin = AdminServer(self.paths.admin_socket, core, self.redaction)
+        await self.admin.start()
+        if config.transport_kind is TransportKind.FAKE and core.transports is not None:
+            self.fake_control = FakeControlServer(
+                self.paths.fake_control_socket, core.transports.fakes
+            )
             await self.fake_control.start()
         overrides = {
             "SUPLA_SERVER": config.supla_server,
@@ -465,46 +453,54 @@ class Gateway:
             self.output,
         )
         self.supervisor.start()
-        self._health_task = asyncio.create_task(self._health_loop())
+        self.health = HealthWriter(self.paths.health_file, self.clock, self._health_inputs)
+        self._health_task = asyncio.create_task(self.health.run())
         LOG.info(
             "gateway started gateway=%s devices=%d transport=%s",
             config.gateway_id,
-            len(devices),
+            len(core.connection_states()),
             config.transport_kind.value,
         )
 
+    def _core(self) -> CoreRuntime:
+        if self.core is None:
+            raise RuntimeError("core is not open")
+        return self.core
+
     def _on_supla_status(self, status: dict[str, Any]) -> None:
-        if status == self.health.supla_status:
-            return
-        self.health.supla_status = status
-        registration = status.get("registration")
-        level = logging.INFO if registration in {"registered", "pending"} else logging.WARNING
-        LOG.log(
-            level,
-            "supla status cloud_connection=%s registration=%s last_error=%s",
-            status.get("cloud_connection"),
-            registration,
-            status.get("last_error", ""),
+        self._core().report_supla_status(status)
+        if not self._identity_known and self._identity_task is None:
+            self._identity_task = asyncio.create_task(self._register_identity())
+            self._identity_task.add_done_callback(self._identity_done)
+
+    def _identity_done(self, task: asyncio.Task[None]) -> None:
+        self._identity_task = None
+        if not task.cancelled() and task.exception() is not None:
+            LOG.warning("identity file not read error=%s", type(task.exception()).__name__)
+
+    def _health_inputs(self) -> HealthInputs:
+        bridge = self.bridge
+        return HealthInputs(
+            supla_running=self.supervisor is not None and self.supervisor.running,
+            bridge_connected=bridge is not None and bridge.connected,
+            last_bridge_session=bridge.last_heartbeat if bridge is not None else None,
+            devices=self.core.connection_states() if self.core is not None else {},
         )
 
     def health_document(self) -> dict[str, Any]:
-        devices = self.state.connection_states() if self.state else {}
-        return self.health.document(self.supervisor, self.bridge, devices)
-
-    async def _health_loop(self) -> None:
-        while True:
-            try:
-                write_health(self.paths.health_file, self.health_document())
-            except OSError as error:
-                LOG.error("health file cannot be written error=%s", error.strerror)
-            await asyncio.sleep(HEALTH_INTERVAL_S)
+        if self.health is None:
+            return {"healthy": False, "devices": {}}
+        return self.health.document()
 
     async def _shutdown(self, config: GatewayConfig) -> None:
         LOG.info("gateway stopping")
+        self._remove_signal_handlers()
         if self._health_task is not None:
             self._health_task.cancel()
-        if self.state is not None:
-            await self.state.stop()
+        if self.admin is not None:
+            await self.admin.close()
+        if self.core is not None:
+            await self.core.close()
         await asyncio.sleep(0)  # let the bridge send the final command results
         if self.supervisor is not None:
             await self.supervisor.stop(config.shutdown_grace_s)
@@ -523,7 +519,8 @@ def run_gateway(environ: Mapping[str, str], output: TextIO | None = None) -> int
 
 def main_health(environ: Mapping[str, str], output: TextIO | None = None) -> int:
     """Entry point of ``gateway health``: print the JSON, return 0 or 1."""
-    code, document = read_health(RuntimePaths.from_environment(environ).health_file)
+    path = RuntimePaths.from_environment(environ).health_file
+    code, document = read_health(path, datetime.now(UTC))
     target = output or sys.stdout
     target.write(json.dumps(document, indent=2) + "\n")
     return code

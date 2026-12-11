@@ -22,13 +22,19 @@ CONTRACTS_DIR = Path(__file__).resolve().parent.parent / "contracts"
 
 @dataclass(frozen=True)
 class ValidationIssue:
-    """One problem: where it is and what was expected (no value)."""
+    """One problem: where it is, what was expected and a short note (never the value).
+
+    ``message`` is optional (U4, NFR3.13), for example ``duplicate id`` or
+    ``unknown profile``; it never quotes the value of the field.
+    """
 
     field: str
     expected: str
+    message: str = ""
 
     def render(self) -> str:
-        return f"{self.field}: expected {self.expected}"
+        text = f"{self.field}: expected {self.expected}"
+        return f"{text} ({self.message})" if self.message else text
 
 
 @cache
@@ -43,6 +49,14 @@ def load_schema(name: str) -> dict[str, Any]:
 def validator_for(name: str) -> Draft202012Validator:
     """Return a cached validator with format checking (``ipv4``) for one schema."""
     return Draft202012Validator(load_schema(name), format_checker=FormatChecker())
+
+
+@cache
+def validator_for_definition(name: str, definition: str) -> Draft202012Validator:
+    """Return a cached validator for ``#/$defs/<definition>`` of one schema."""
+    schema = load_schema(name)
+    wrapper = {"$ref": f"#/$defs/{definition}", "$defs": schema["$defs"]}
+    return Draft202012Validator(wrapper, format_checker=FormatChecker())
 
 
 def field_path(parts: Iterable[str | int]) -> str:

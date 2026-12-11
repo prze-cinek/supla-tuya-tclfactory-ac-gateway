@@ -1,5 +1,6 @@
 # Local quality gate and helpers. `make check` is the same gate CI runs
-# (infrastructure-design/cicd-pipeline.md): steps 1-9 in order, first failure stops.
+# (infrastructure-design/cicd-pipeline.md): steps 1-9 in order, first failure stops;
+# step 10 (resources) only reports and never fails the gate.
 
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
@@ -38,21 +39,24 @@ BACKUP_DIR ?= .
 BACKUP_IMAGE ?= gateway:$(GATEWAY_IMAGE_TAG)
 
 .PHONY: help check check-online repo lint typecheck deps secrets audit test cov-python \
-        cov-cpp cpp-dev-image image image-export e2e e2e-cloud backup-data restore-data
+        cov-cpp cpp-dev-image image image-export e2e e2e-cloud resources resources-quick \
+        backup-data restore-data
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
 
-check: ## Full local gate (steps 1-9)
-	@echo "== 1/9 repository";      $(MAKE) repo
-	@echo "== 2/9 lint and format"; $(MAKE) lint
-	@echo "== 3/9 types";           $(MAKE) typecheck
-	@echo "== 4/9 dependencies";    $(MAKE) deps
-	@echo "== 5/9 secrets";         $(MAKE) secrets
-	@echo "== 6/9 vulnerabilities"; $(MAKE) audit
-	@echo "== 7/9 tests";           $(MAKE) cov-python cov-cpp
-	@echo "== 8/9 image";           $(MAKE) image
-	@echo "== 9/9 end-to-end";      $(MAKE) e2e
+check: ## Full local gate (steps 1-9 block, step 10 reports)
+	@echo "== 1/10 repository";      $(MAKE) repo
+	@echo "== 2/10 lint and format"; $(MAKE) lint
+	@echo "== 3/10 types";           $(MAKE) typecheck
+	@echo "== 4/10 dependencies";    $(MAKE) deps
+	@echo "== 5/10 secrets";         $(MAKE) secrets
+	@echo "== 6/10 vulnerabilities"; $(MAKE) audit
+	@echo "== 7/10 tests";           $(MAKE) cov-python cov-cpp
+	@echo "== 8/10 image";           $(MAKE) image
+	@echo "== 9/10 end-to-end";      $(MAKE) e2e
+	@echo "== 10/10 resources (report only)"; \
+	  $(MAKE) resources-quick || echo "resources: no result (report only, not blocking)"
 	@echo "make check: OK"
 
 check-online: ## Verify the supla-device tag upstream (needs network)
@@ -166,6 +170,12 @@ e2e: ## Step 9: end-to-end test in the container (fake transport, no SUPLA Cloud
 e2e-cloud: ## Manual end-to-end test against SUPLA Cloud with the author's .env (not in make check)
 	$(PY) tools/e2e_cloud.py
 
+resources-quick: ## Step 10: 8 simulated devices, 60 s of RSS and CPU into build/resources.json (report)
+	$(PY) tools/measure_resources.py --quick --image gateway:$(GATEWAY_IMAGE_TAG)
+
+resources: ## Full NFR2.10 measurement: 60 s warm-up, 5 minutes of RSS and CPU (report)
+	$(PY) tools/measure_resources.py --image gateway:$(GATEWAY_IMAGE_TAG)
+
 backup-data: ## Archive the data directory (owner and modes kept) into BACKUP_DIR
 	@mkdir -p "$(BACKUP_DIR)"
 	@name="data-backup-$$(date +%Y%m%d-%H%M%S)-$(GATEWAY_IMAGE_TAG).tar.gz"; \
@@ -174,7 +184,7 @@ backup-data: ## Archive the data directory (owner and modes kept) into BACKUP_DI
 	  -v "$$(realpath "$(BACKUP_DIR)")":/backup \
 	  $(BACKUP_IMAGE) -c "tar -C /data --numeric-owner -cpzf /backup/$$name . \
 	    && chown $(HOST_UID):$(HOST_GID) /backup/$$name && chmod 0600 /backup/$$name"; \
-	echo "backup-data: wrote $(BACKUP_DIR)/$$name (contains GUID and AUTHKEY: keep it private)"
+	echo "backup-data: wrote $(BACKUP_DIR)/$$name (contains GUID and AUTHKEY, and secrets/store.enc with secrets/store.key that decrypts it: keep it private)"
 
 restore-data: ## Replace the data directory with BACKUP=<file> (stop the container first)
 	@if [ -z "$(BACKUP)" ]; then echo "restore-data: set BACKUP=<file>" >&2; exit 2; fi

@@ -64,7 +64,7 @@ która wersja działa. Zostaw na NAS co najmniej dwa ostatnie pliki
 
 ```bash
 docker compose up -d
-docker compose ps                      # STATUS: healthy (po ok. 5-10 s)
+docker compose ps                      # STATUS: healthy (zwykle po 5-10 s; najwyżej 60 s okresu startowego)
 docker exec supla-tuya-gateway gateway health
 docker compose logs --tail 50
 ```
@@ -76,7 +76,12 @@ rdzeń działa dalej.
 
 ## 5. Kopia zapasowa danych bez `make`
 
-Kopia zawiera GUID i AUTHKEY bramki. Trzymaj ją prywatnie (plik ma tryb 0600).
+Kopia zawiera GUID i AUTHKEY bramki. Od obrazu z U4 (Faza 5) zawiera też
+zaszyfrowany magazyn sekretów `secrets/store.enc` i, w trybie klucza
+`keyfile` (bez `GATEWAY_SECRET_STORE_PASSWORD`), plik `secrets/store.key`,
+który ten magazyn odszyfrowuje. Taka kopia daje dostęp do `local_key`
+klimatyzatorów dodanych z panelu. Trzymaj ją prywatnie (plik ma tryb 0600) i
+nikomu jej nie wysyłaj.
 
 ```bash
 docker compose stop
@@ -119,6 +124,31 @@ Przy jednym urządzeniu SUPLA dwa kontenery nie mogą działać naraz.
    wersja mogła zmienić pliki na wolumenie.
 3. W `.env` ustaw poprzedni `GATEWAY_IMAGE_TAG` i `docker compose up -d`.
 4. Sprawdzenie jak w punkcie 4.
+
+Wycofanie z obrazu U4 do obrazu szkieletu (U1) zawsze wymaga przywrócenia
+danych (punkt 6 albo `make restore-data BACKUP=<plik>`) z kopii sprzed
+pierwszego startu obrazu U4. Obraz U4 przy pierwszym starcie zapisuje
+`channels.json` w nowym formacie (z `subdeviceId`), a obraz U1 tego formatu
+nie czyta. Stara wersja pliku zostaje na wolumenie jako
+`channels.json.v1.bak`, ale przywrócenie całej kopii jest pewniejsze.
+
+## 9. Sekrety urządzeń z Docker secrets (opcjonalnie)
+
+Sekret urządzenia może zamiast zmiennej w `.env` pochodzić z pliku:
+`<NAZWA>_FILE=<ścieżka>` albo plik `/run/secrets/<nazwa małymi literami>`
+(Docker secrets, przykład zakomentowany w `docker-compose.yml`). Hasło
+magazynu może przyjść jako `GATEWAY_SECRET_STORE_PASSWORD_FILE`.
+
+Compose bez trybu Swarm pomija `uid` i `mode` sekretów i montuje plik z
+hosta tak, jak jest. Kontener działa jako UID 10001, więc plik na hoście musi
+mieć właściciela 10001 i tryb 0400:
+
+```bash
+sudo chown 10001:10001 ../gateway-secrets/<plik>
+sudo chmod 0400 ../gateway-secrets/<plik>
+```
+
+Katalog z plikami sekretów trzymaj poza repozytorium i poza kopią `data/`.
 
 ## Ograniczenia
 

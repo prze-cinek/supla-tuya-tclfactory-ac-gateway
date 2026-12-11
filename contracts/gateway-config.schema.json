@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "gateway-config.schema.json",
   "title": "gateway.yaml (contract C6, version 1)",
-  "$comment": "Owner: U1 u1-foundation-skeleton. Extensions from BR1.7: gateway.channels.range_size and gateway.shutdown_grace_s. SD3: additionalProperties false on gateway, a device entry and connection; every connection key is declared in properties and the oneOf branches only carry required. C6 rule changed (NFR Design review): a validation message names the field and the expected format, never the value.",
+  "$comment": "Owner: U1 u1-foundation-skeleton; full validation U4. Extensions from BR1.7: gateway.channels.range_size and gateway.shutdown_grace_s. U4: gateway.timeouts.poll_interval_s and minimums from entities.md for the timeouts, reconnect, rate_limit and logging keys; #/$defs/device also validates the entries of /data/config/devices.panel.yaml (BR1.8). SD3: additionalProperties false on gateway, a device entry and connection; every connection key is declared in properties and the oneOf branches only carry required. C6 rule changed (NFR Design review): a validation message names the field and the expected format, never the value.",
   "type": "object",
   "required": ["gateway", "devices"],
   "properties": {
@@ -53,22 +53,32 @@
               "default": 10,
               "description": "Time a command waits for the device to confirm it (entities.md: at least 1 s). Tests that need shorter times construct StateSync and BridgeServer directly, never through this file."
             },
-            "external_change_s": {"type": "number", "default": 15},
-            "transport_call_s": {"type": "number", "default": 5}
+            "external_change_s": {
+              "type": "number",
+              "default": 15,
+              "description": "Kept for compatibility; after decision Q2 of U4 it no longer drives reads (poll_interval_s does)."
+            },
+            "transport_call_s": {"type": "number", "minimum": 1, "default": 5},
+            "poll_interval_s": {
+              "type": "number",
+              "minimum": 5,
+              "default": 60,
+              "description": "Full read_status of every device (BR4.9, U4 extension); GATEWAY_POLL_INTERVAL_S overrides it."
+            }
           }
         },
         "reconnect": {
           "type": "object",
           "properties": {
-            "initial_s": {"type": "number", "default": 1},
-            "max_s": {"type": "number", "default": 300},
-            "jitter": {"type": "number", "default": 0.2}
+            "initial_s": {"type": "number", "minimum": 0.1, "default": 1},
+            "max_s": {"type": "number", "minimum": 1, "default": 300},
+            "jitter": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.2}
           }
         },
         "rate_limit": {
           "type": "object",
           "properties": {
-            "min_interval_ms": {"type": "integer", "default": 500}
+            "min_interval_ms": {"type": "integer", "minimum": 0, "default": 500}
           }
         },
         "logging": {
@@ -76,8 +86,8 @@
           "properties": {
             "level": {"enum": ["DEBUG", "INFO", "WARNING", "ERROR"], "default": "INFO"},
             "file_enabled": {"type": "boolean", "default": true},
-            "file_max_mb": {"type": "integer", "default": 10},
-            "file_backups": {"type": "integer", "default": 5}
+            "file_max_mb": {"type": "integer", "minimum": 1, "default": 10},
+            "file_backups": {"type": "integer", "minimum": 1, "default": 5}
           }
         }
       }

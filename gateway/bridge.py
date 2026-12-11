@@ -1,16 +1,21 @@
-"""Bridge version zero: the core side of contract C3 used by the skeleton (BR5.1-BR5.3).
+"""Core side of contract C3 on top of the C7 core API (BR5.1-BR5.3 of U1; WF9 of U4).
 
 Unix domain socket, one JSON object per line, at most 64 KiB per line. The
 socket file gets mode 0600 before ``listen``. After ``hello`` with
 version 1 the gateway answers ``welcome`` and then ``snapshot``. A too long
 line, broken JSON or an unknown type gets an ``error`` and the connection
-stays open. Messages carry only the fixed device ids from ``gateway.yaml``;
+stays open. Messages carry only the fixed device ids from the configuration;
 GUID, AUTHKEY, ``local_key`` and the Tuya ``device_id`` never cross the
 bridge.
 
-Several sessions may be connected (the SUPLA process and, in tests, the test
-bridge client). ``state_update`` goes to every session; ``command_result``
-goes to the session that sent the command.
+The bridge uses only C7: ``snapshot`` for the snapshot (``subdevice_id``
+comes from the stored channel allocation), ``subscribe`` for
+``state_update``, ``device_added`` and ``device_removed``, and
+``submit_command`` with ``wait_result`` for commands. C7 errors become
+``command_result`` statuses here, in one place. Several sessions may be
+connected (the SUPLA process and, in tests, the test bridge client); events
+go to every session, ``command_result`` to the session that sent the
+command.
 """
 
 from __future__ import annotations
@@ -23,16 +28,29 @@ import os
 import socket
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from jsonschema import Draft202012Validator, FormatChecker
 
-from gateway.logging_setup import utc_timestamp
-from gateway.state import CommandResult, StateSync, StateUpdate, UnknownDeviceError
+from gateway.observability.logs import utc_timestamp
+from gateway.state.model import (
+    CommandResult,
+    CommandStatus,
+    ConnectionEvent,
+    CoreError,
+    DeviceAddedEvent,
+    DeviceRemovedEvent,
+    DeviceView,
+    Event,
+    StateUpdateEvent,
+    SubscriptionOverflowError,
+    UnknownDeviceError,
+    nest_state,
+)
 from gateway.validation import load_schema, validate
 
 LOG = logging.getLogger("gateway.bridge")
@@ -43,9 +61,30 @@ MAX_LINE_BYTES = 64 * 1024
 READ_CHUNK = 64 * 1024
 HEARTBEAT_INTERVAL_S = 5.0
 HEARTBEAT_TIMEOUT_S = 15.0
+RESULT_MARGIN_S = 1.0
 INCOMING_TYPES = frozenset({"hello", "heartbeat", "command", "supla_status"})
 
 SuplaStatusHandler = Callable[[dict[str, Any]], None]
+
+
+class BridgeCore(Protocol):
+    """The part of C7 the bridge uses."""
+
+    def snapshot(self) -> list[DeviceView]: ...
+
+    def subscribe(self) -> AsyncIterator[Event]: ...
+
+    async def submit_command(
+        self,
+        device_id: str,
+        changes: Mapping[str, Any],
+        source: str = "supla",
+        command_id: str | None = None,
+    ) -> str: ...
+
+    async def wait_result(
+        self, command_id: str, timeout_s: float | None = None
+    ) -> CommandResult: ...
 
 
 @cache
@@ -100,25 +139,25 @@ class BridgeSession:
 
 
 class BridgeServer:
-    """Accepts sessions and connects them to StateSync."""
+    """Accepts sessions and connects them to the core (C7)."""
 
     def __init__(
         self,
         path: Path,
-        state: StateSync,
+        core: BridgeCore,
         command_confirm_s: float,
         on_supla_status: SuplaStatusHandler | None = None,
         heartbeat: tuple[float, float] = (HEARTBEAT_INTERVAL_S, HEARTBEAT_TIMEOUT_S),
     ) -> None:
         self.path = path
-        self.state = state
+        self.core = core
         self.command_confirm_s = command_confirm_s
         self.on_supla_status = on_supla_status
         self.heartbeat_interval_s, self.heartbeat_timeout_s = heartbeat
         self.sessions: dict[str, BridgeSession] = {}
         self.last_heartbeat: float | None = None
         self._server: asyncio.AbstractServer | None = None
-        state.subscribe(self._broadcast_state)
+        self._events: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -131,9 +170,15 @@ class BridgeServer:
             os.umask(old_umask)
         os.chmod(self.path, 0o600)  # before listen (BR5.3); start_unix_server calls listen
         self._server = await asyncio.start_unix_server(self._serve, sock=sock)
+        self._events = asyncio.create_task(self._forward_events())
         LOG.info("bridge listening socket=%s", self.path)
 
     async def close(self) -> None:
+        if self._events is not None:
+            self._events.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._events
+            self._events = None
         if self._server is not None:
             self._server.close()
         for session in list(self.sessions.values()):
@@ -247,27 +292,33 @@ class BridgeServer:
                 },
             }
         )
-        session.send({"v": PROTOCOL_VERSION, "type": "snapshot", "devices": self.state.snapshot()})
+        session.send({"v": PROTOCOL_VERSION, "type": "snapshot", "devices": self._snapshot()})
+
+    def _snapshot(self) -> list[dict[str, Any]]:
+        return [view.to_dict() for view in self.core.snapshot()]
 
     def _command(self, session: BridgeSession, message: dict[str, Any]) -> None:
-        device_id = str(message["device_id"])
-        if not self.state.knows(device_id):
-            self._error(session, "unknown_device", f"device {device_id} is not configured")
-            return
         task = asyncio.create_task(self._run_command(session, message))
         session.tasks.add(task)
         task.add_done_callback(session.tasks.discard)
 
     async def _run_command(self, session: BridgeSession, message: dict[str, Any]) -> None:
+        device_id = str(message["device_id"])
         try:
-            result = await self.state.submit_command(
-                str(message["command_id"]), str(message["device_id"]), message["changes"]
+            command_id = await self.core.submit_command(
+                device_id, message["changes"], "supla", str(message["command_id"])
             )
         except UnknownDeviceError:
-            self._error(
-                session, "unknown_device", f"device {message['device_id']} is not configured"
-            )
+            self._error(session, "unknown_device", f"device {device_id} is not configured")
             return
+        except CoreError as error:  # rejected: the core stored the final status
+            command_id = error.command_id or str(message["command_id"])
+        try:
+            result = await self.core.wait_result(
+                command_id, self.command_confirm_s + RESULT_MARGIN_S
+            )
+        except CoreError:  # no result in time (or forgotten): the client sees a timeout
+            result = CommandResult(command_id, CommandStatus.TIMEOUT)
         session.send(command_result_message(result))
 
     def _supla_status(self, message: dict[str, Any]) -> None:
@@ -279,15 +330,61 @@ class BridgeServer:
         if self.on_supla_status is not None:
             self.on_supla_status(status)
 
-    def _broadcast_state(self, update: StateUpdate) -> None:
-        message = {
-            "v": PROTOCOL_VERSION,
-            "type": "state_update",
-            "device_id": update.device_id,
-            "state": update.state,
-            "connection_state": update.connection_state.value,
-            "state_revision": update.state_revision,
-        }
+    # --- events from the core -------------------------------------------------------
+
+    async def _forward_events(self) -> None:
+        """Send C7 events to every session; resubscribe (and resend a snapshot) on overflow."""
+        while True:
+            try:
+                async for event in self.core.subscribe():
+                    self._broadcast(event)
+                return
+            except SubscriptionOverflowError:
+                LOG.warning("bridge fell behind the core events; sending a new snapshot")
+                self._send_all(
+                    {"v": PROTOCOL_VERSION, "type": "snapshot", "devices": self._snapshot()}
+                )
+
+    def _broadcast(self, event: Event) -> None:
+        if isinstance(event, StateUpdateEvent):
+            self._send_all(
+                {
+                    "v": PROTOCOL_VERSION,
+                    "type": "state_update",
+                    "device_id": event.device_id,
+                    "state": nest_state(event.state),
+                    "connection_state": event.connection_state.value,
+                    "state_revision": event.state_revision,
+                }
+            )
+        elif isinstance(event, ConnectionEvent):
+            view = next((v for v in self.core.snapshot() if v.device_id == event.device_id), None)
+            if view is not None:
+                self._send_all(
+                    {
+                        "v": PROTOCOL_VERSION,
+                        "type": "state_update",
+                        "device_id": view.device_id,
+                        "state": nest_state(view.state),
+                        "connection_state": event.connection_state.value,
+                        "state_revision": view.state_revision,
+                    }
+                )
+        elif isinstance(event, DeviceAddedEvent):
+            self._send_all(
+                {"v": PROTOCOL_VERSION, "type": "device_added", "device": event.device.to_dict()}
+            )
+        elif isinstance(event, DeviceRemovedEvent):
+            self._send_all(
+                {
+                    "v": PROTOCOL_VERSION,
+                    "type": "device_removed",
+                    "device_id": event.device_id,
+                    "reserved": event.reserved,
+                }
+            )
+
+    def _send_all(self, message: dict[str, Any]) -> None:
         for session in list(self.sessions.values()):
             if session.protocol_version is not None:
                 session.send(message)

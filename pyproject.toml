@@ -9,6 +9,7 @@ authors = [{ name = "prze-cinek" }]
 dependencies = [
     "pyyaml>=6.0.2",
     "jsonschema>=4.23",
+    "cryptography>=44",
 ]
 
 [project.scripts]

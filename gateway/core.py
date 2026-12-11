@@ -1,0 +1,839 @@
+"""Core library API (contract C7): StateSync, DeviceRegistry, Observability and Admin.
+
+``CoreRuntime.open`` runs the start of the core (WF1): it reads
+``gateway.yaml`` and ``devices.panel.yaml``, unlocks the secret store,
+reconciles it with both files, loads the profile library, assigns channel
+ranges and prepares one ``DeviceSpec`` per device entry. ``start`` starts
+the supervisors. The bridge (U5), the panel (U7), the CLI (U3) and the admin
+socket use only the methods of this class.
+
+Panel operations (WF5-WF7):
+
+- ``add_device`` refuses an id that has any entry in either file
+  (``ConflictActiveIdError``), writes the secrets to the store, the entry
+  (with ``secret_ref`` only) to ``devices.panel.yaml`` and the range to
+  ``channels.json``, in this order, under the single volume writer; a
+  failure undoes the earlier writes. Then the supervisor starts and
+  ``DeviceAdded`` is published.
+- ``remove_device`` works only for panel entries and keeps the range
+  reserved.
+- ``test_connection`` probes a new device with a temporary transport and
+  writes nothing.
+
+Every view returned here is a type without secret fields (SD-U4-2).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from gateway.clock import Clock, RandomSource, SystemClock, system_random
+from gateway.observability.errors import ErrorEvent, ErrorLog
+from gateway.observability.redaction import RedactionList
+from gateway.observability.status import DeviceStatus, GatewayStatus, StatusBoard
+from gateway.profiles.library import ProfileError, ProfileLibrary, check_transport
+from gateway.registry.channels import (
+    AllocationStatus,
+    ChannelAllocation,
+    ChannelStore,
+    ChannelStoreError,
+    ConfirmMismatchError,
+    DeviceRegistry,
+    RegisteredDevice,
+    ReservationActiveError,
+    ReservedReason,
+    UnknownReservationError,
+    allocate,
+    list_reservations,
+    release_reservation,
+    reserve,
+)
+from gateway.registry.config import (
+    CONFIG_SCHEMA,
+    PANEL_FILE,
+    DeviceConfig,
+    DeviceOrigin,
+    GatewayConfig,
+    RejectedDevice,
+    SecretSource,
+    load_gateway_config,
+    panel_document,
+)
+from gateway.registry.storage import VolumeWriter, ensure_data_dirs, write_atomic
+from gateway.secrets.env import (
+    RUN_SECRETS_DIR,
+    DeviceSecrets,
+    referenced_store_keys,
+    resolve_reference,
+)
+from gateway.secrets.store import (
+    SecretStore,
+    SecretStoreError,
+    StoreStatus,
+    password_from_environment,
+    reconcile,
+)
+from gateway.state.model import (
+    CommandResult,
+    ConnectionState,
+    CoreError,
+    DeviceView,
+    RawDpsSnapshot,
+    ResetResult,
+    UnknownDeviceError,
+)
+from gateway.state.statesync import DeviceSpec, StateSync, Subscription, SyncSettings
+from gateway.state.supervisor import error_kind
+from gateway.transport.base import TransportError, TuyaTransport
+from gateway.transport.factory import TransportFactory, TransportUnavailableError
+from gateway.validation import ValidationIssue, validate, validator_for_definition
+
+LOG = logging.getLogger("gateway.core")
+
+YAML_DEFINED = "device defined in gateway.yaml; edit the file and restart"
+
+
+# --- errors --------------------------------------------------------------------------
+
+
+class CoreValidationError(CoreError):
+    """``ValidationError`` of C7: the input or the state does not allow the operation."""
+
+    code = "validation_error"
+
+    def __init__(self, message: str, issues: Sequence[ValidationIssue] = ()) -> None:
+        super().__init__(message)
+        self.issues = tuple(issues)
+
+
+class ConflictActiveIdError(CoreError):
+    """``add_device`` with an id that already has an entry in a configuration file."""
+
+    code = "conflict_active_id"
+
+
+class ReservationInUseError(CoreError):
+    """``ReservationActive`` of C7: the range is active or its id is still configured."""
+
+    code = "reservation_active"
+
+
+class ConfirmIdMismatchError(CoreError):
+    """``ConfirmMismatch`` of C7: ``confirm_id`` is not the device id."""
+
+    code = "confirm_mismatch"
+
+
+class StorageError(CoreError):
+    """A file on the data volume could not be written; nothing was changed."""
+
+    code = "internal_error"
+
+
+# --- input and views (no secret fields) -------------------------------------------------
+
+
+@dataclass(frozen=True)
+class NewDevice:
+    """A device added from the panel (C7 ``add_device``, C4 ``NewDevice``)."""
+
+    device_id: str
+    name: str
+    profile_id: str
+    address: str
+    tuya_device_id: str = field(repr=False)
+    local_key: str = field(repr=False)
+    protocol_version: str = "auto"
+
+
+@dataclass(frozen=True)
+class DeviceConfigView:
+    """A configuration entry for the panel and the CLI; secrets are never in it."""
+
+    device_id: str
+    name: str
+    profile_id: str
+    address: str
+    enabled: bool
+    origin: str
+    connection_state: str
+    secrets_masked: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "device_id": self.device_id,
+            "name": self.name,
+            "profile_id": self.profile_id,
+            "address": self.address,
+            "enabled": self.enabled,
+            "origin": self.origin,
+            "connection_state": self.connection_state,
+            "secrets_masked": self.secrets_masked,
+        }
+
+
+@dataclass(frozen=True)
+class Reservation:
+    """A reserved channel range (C7 ``list_reservations``, C4 ``Reservation``)."""
+
+    device_id: str
+    first_channel: int
+    range_size: int
+    subdevice_id: int | None
+    reason: str | None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "device_id": self.device_id,
+            "channel_range": {"first": self.first_channel, "size": self.range_size},
+            "subdevice_id": self.subdevice_id,
+            "reason": self.reason,
+            "active": False,
+        }
+
+
+@dataclass(frozen=True)
+class TestConnectionResult:
+    """Result of ``test_connection`` (BR1.13); ``error_kind`` is timeout, auth or network."""
+
+    __test__ = False  # not a pytest test class
+
+    ok: bool
+    error_kind: str | None
+    protocol_version: str | None
+    dps_count: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "error_kind": self.error_kind,
+            "protocol_version": self.protocol_version,
+            "dps_count": self.dps_count,
+        }
+
+
+@dataclass(frozen=True)
+class CorePaths:
+    """Files of the core; the defaults are the container layout."""
+
+    config: Path = Path("/config/gateway.yaml")
+    data_dir: Path = Path("/data")
+    profiles_dir: Path = Path("/app/profiles")
+    secrets_dir: Path = RUN_SECRETS_DIR
+
+    @property
+    def panel_file(self) -> Path:
+        return self.data_dir / PANEL_FILE
+
+    @property
+    def secret_store_dir(self) -> Path:
+        return self.data_dir / "secrets"
+
+    @property
+    def volume_profiles(self) -> Path:
+        return self.data_dir / "profiles"
+
+
+TransportBuilder = Callable[[], TuyaTransport]
+
+
+class CoreRuntime:
+    """The C7 API of the core process."""
+
+    def __init__(
+        self,
+        paths: CorePaths,
+        environ: Mapping[str, str],
+        *,
+        redaction: RedactionList,
+        error_log: ErrorLog,
+        clock: Clock | None = None,
+        random: RandomSource | None = None,
+    ) -> None:
+        self.paths = paths
+        self.environ = dict(environ)
+        self.redaction = redaction
+        self.error_log = error_log
+        self.clock = clock or SystemClock()
+        self.random = random or system_random()
+        self.writer = VolumeWriter(paths.data_dir)
+        self.board = StatusBoard()
+        self.channels = ChannelStore(paths.data_dir)
+        self.config: GatewayConfig | None = None
+        self.store: SecretStore | None = None
+        self.library: ProfileLibrary | None = None
+        self.transports: TransportFactory | None = None
+        self.sync: StateSync | None = None
+        self.bridge_probe: Callable[[], bool] | None = None
+        self.channel_error: str | None = None
+        self._devices: dict[str, DeviceConfig] = {}
+        self._rejected: list[RejectedDevice] = []
+
+    # --- start (WF1) -------------------------------------------------------------------
+
+    @classmethod
+    async def open(
+        cls,
+        paths: CorePaths,
+        environ: Mapping[str, str],
+        *,
+        redaction: RedactionList,
+        error_log: ErrorLog,
+        clock: Clock | None = None,
+        random: RandomSource | None = None,
+    ) -> CoreRuntime:
+        """Load everything; raise ``ConfigError`` when ``gateway.yaml`` stops the gateway."""
+        core = cls(
+            paths, environ, redaction=redaction, error_log=error_log, clock=clock, random=random
+        )
+        await core._load()
+        return core
+
+    async def _load(self) -> None:
+        config = await asyncio.to_thread(
+            load_gateway_config, self.paths.config, self.paths.panel_file, self.environ
+        )
+        self.config = config
+        self.transports = TransportFactory(config.transport_kind)
+        try:
+            await self.writer.run(lambda: ensure_data_dirs(self.paths.data_dir))
+        except OSError as error:
+            LOG.warning("data subdirectories cannot be created error=%s", error.strerror)
+        if config.panel_file_error is not None:
+            LOG.error(
+                "panel device file unusable %s",
+                config.panel_file_error.render(),
+                extra={"error_kind": "config"},
+            )
+        for rejected in config.rejected_devices:
+            issues = "; ".join(issue.render() for issue in rejected.issues)
+            LOG.error(
+                "device rejected device=%s state=config_error %s",
+                rejected.label,
+                issues,
+                extra={"error_kind": "config", "error_scope": rejected.label},
+            )
+        self.store = await self._open_store(config)
+        self.library = ProfileLibrary(self.paths.profiles_dir, self.paths.volume_profiles)
+        await asyncio.to_thread(self.library.load)
+        registered = await self._register(config)
+        self._devices = {device.device_id: device for device in config.devices}
+        self._rejected = list(config.rejected_devices)
+        specs = [self._spec(item) for item in registered]
+        self.sync = StateSync(specs, SyncSettings.from_config(config), self.clock, self.random)
+
+    async def _open_store(self, config: GatewayConfig) -> SecretStore:
+        password = password_from_environment(self.environ)
+        store = SecretStore(self.paths.secret_store_dir, password, self.redaction)
+        await asyncio.to_thread(store.unlock)
+        both_loaded = config.gateway_file_loaded and config.panel_file_loaded
+        keys = referenced_store_keys(config)
+        try:
+            await self.writer.run(lambda: reconcile(store, keys, both_files_loaded=both_loaded))
+        except SecretStoreError as error:
+            LOG.error("secret store reconciliation failed error=%s", error)
+        return store
+
+    async def _register(self, config: GatewayConfig) -> list[RegisteredDevice]:
+        registry = DeviceRegistry(self.channels)
+        try:
+            return await self.writer.run(lambda: registry.register(config))
+        except ChannelStoreError as error:
+            self.channel_error = str(error)
+            LOG.error(
+                "channel ranges unavailable, no device is started: %s",
+                error,
+                extra={"error_kind": "config"},
+            )
+            return [RegisteredDevice(device, None) for device in config.devices]
+
+    def _spec(self, item: RegisteredDevice) -> DeviceSpec:
+        device = item.config
+        profile = None
+        issue = item.issue
+        if self.channel_error is not None:
+            issue = ValidationIssue(str(self.channels.path), "a readable channel file")
+        if not device.enabled:
+            LOG.info("device disabled device=%s", device.device_id)
+            return DeviceSpec(device, item.allocation, None, None, ConnectionState.DISABLED)
+        try:
+            profile = self._library().get(device.profile_id)
+            issue = issue or check_transport(profile, self._config().transport_kind)
+        except ProfileError as error:
+            issue = issue or error.issues[0]
+        factory: TransportBuilder | None = None
+        if issue is None:
+            resolution = resolve_reference(
+                device,
+                self.environ,
+                self.store,
+                self.redaction,
+                transport=self._config().transport_kind,
+                secrets_dir=self.paths.secrets_dir,
+            )
+            if resolution.warning:
+                LOG.warning("%s", resolution.warning)
+            issue = resolution.issue
+            if issue is None:
+                try:
+                    factory = self._builder(device, resolution.secrets)
+                except TransportUnavailableError as error:
+                    issue = error.issue
+        if issue is not None or factory is None:
+            rendered = issue.render() if issue else "no transport"
+            LOG.error(
+                "device not started device=%s state=config_error %s",
+                device.device_id,
+                rendered,
+                extra={"error_kind": "config", "error_scope": device.device_id},
+            )
+            return DeviceSpec(
+                device, item.allocation, profile, None, ConnectionState.CONFIG_ERROR, rendered
+            )
+        return DeviceSpec(device, item.allocation, profile, factory, ConnectionState.CONNECTING)
+
+    def _builder(self, device: DeviceConfig, secrets: DeviceSecrets | None) -> TransportBuilder:
+        """A transport factory; the first instance is created now to surface config errors."""
+        transports = self._transports()
+        first = [transports.create(device, secrets)]
+
+        def build() -> TuyaTransport:
+            return first.pop() if first else transports.create(device, secrets)
+
+        return build
+
+    def start(self) -> None:
+        self._sync().start()
+
+    async def close(self) -> None:
+        if self.sync is not None:
+            await self.sync.stop()
+
+    # --- accessors ---------------------------------------------------------------------
+
+    def _sync(self) -> StateSync:
+        if self.sync is None:
+            raise RuntimeError("core is not open")
+        return self.sync
+
+    def _config(self) -> GatewayConfig:
+        if self.config is None:
+            raise RuntimeError("core is not open")
+        return self.config
+
+    def _library(self) -> ProfileLibrary:
+        if self.library is None:
+            raise RuntimeError("core is not open")
+        return self.library
+
+    def _secret_store(self) -> SecretStore:
+        if self.store is None:
+            raise RuntimeError("core is not open")
+        return self.store
+
+    def _transports(self) -> TransportFactory:
+        if self.transports is None:
+            raise RuntimeError("core is not open")
+        return self.transports
+
+    def connection_states(self) -> dict[str, str]:
+        return self._sync().connection_states()
+
+    # --- C7 StateSync --------------------------------------------------------------------
+
+    def subscribe(self) -> Subscription:
+        return self._sync().subscribe()
+
+    def snapshot(self) -> list[DeviceView]:
+        return self._sync().snapshot()
+
+    async def submit_command(
+        self,
+        device_id: str,
+        changes: Mapping[str, Any],
+        source: str = "supla",
+        command_id: str | None = None,
+    ) -> str:
+        return await self._sync().submit_command(device_id, changes, source, command_id)
+
+    async def wait_result(self, command_id: str, timeout_s: float | None = None) -> CommandResult:
+        return await self._sync().wait_result(command_id, timeout_s)
+
+    # --- C7 DeviceRegistry -----------------------------------------------------------
+
+    def list_devices(self) -> list[DeviceConfigView]:
+        states = self._sync().connection_states()
+        return [
+            DeviceConfigView(
+                device.device_id,
+                device.name,
+                device.profile_id,
+                device.address,
+                device.enabled,
+                device.origin.value,
+                states.get(device.device_id, ConnectionState.CONFIG_ERROR.value),
+            )
+            for device in self._devices.values()
+        ]
+
+    def _view(self, device_id: str) -> DeviceConfigView:
+        return next(view for view in self.list_devices() if view.device_id == device_id)
+
+    def _configured_ids(self) -> set[str]:
+        ids = set(self._devices)
+        ids.update(item.device_id for item in self._rejected if item.device_id)
+        return ids
+
+    def _validate_new(self, new: NewDevice) -> None:
+        entry = {
+            "id": new.device_id,
+            "name": new.name,
+            "profile": new.profile_id,
+            "connection": {
+                "address": new.address,
+                "protocol_version": new.protocol_version,
+                "secret_ref": new.device_id,
+            },
+        }
+        issues = list(validate(validator_for_definition(CONFIG_SCHEMA, "device"), entry))
+        for name, value in (("device_id", new.tuya_device_id), ("local_key", new.local_key)):
+            if not value:
+                issues.append(ValidationIssue(name, "a non-empty value"))
+        if not issues:
+            try:
+                profile = self._library().get(new.profile_id)
+            except ProfileError as error:
+                issues.extend(error.issues)
+            else:
+                transport_issue = check_transport(profile, self._config().transport_kind)
+                if transport_issue is not None:
+                    issues.append(transport_issue)
+        if issues:
+            raise CoreValidationError("; ".join(issue.render() for issue in issues), issues)
+
+    def _panel_writable(self) -> None:
+        config = self._config()
+        if config.panel_file_error is not None:
+            raise StorageError(f"{self.paths.panel_file} is unusable and is not overwritten")
+        if any(item.origin is DeviceOrigin.PANEL for item in self._rejected):
+            raise StorageError(
+                f"{self.paths.panel_file} has rejected entries; fix the file before changes"
+            )
+
+    async def add_device(self, new: NewDevice) -> DeviceConfigView:
+        """WF5, BR1.9: add a panel device at once; nothing partial stays on the volume."""
+        self._validate_new(new)
+        if new.device_id in self._configured_ids():
+            raise ConflictActiveIdError(f"device id {new.device_id} already has an entry")
+        store = self._secret_store()
+        if store.status is StoreStatus.LOCKED:
+            reason = store.lock_reason.value if store.lock_reason else "unknown"
+            raise CoreValidationError(f"secret store locked ({reason})")
+        self._panel_writable()
+        self.redaction.add(new.tuya_device_id, new.local_key)
+        device = DeviceConfig(
+            new.device_id,
+            new.name,
+            new.profile_id,
+            new.address,
+            SecretSource(secret_ref=new.device_id),
+            protocol_version=new.protocol_version,
+            origin=DeviceOrigin.PANEL,
+        )
+        allocation = await self.writer.run(lambda: self._persist_new(device, new))
+        self._devices[device.device_id] = device
+        secrets = DeviceSecrets(new.tuya_device_id, new.local_key)
+        profile = self._library().get(new.profile_id)
+        try:
+            spec = DeviceSpec(
+                device,
+                allocation,
+                profile,
+                self._builder(device, secrets),
+                ConnectionState.CONNECTING,
+            )
+        except TransportUnavailableError as error:
+            spec = DeviceSpec(
+                device,
+                allocation,
+                profile,
+                None,
+                ConnectionState.CONFIG_ERROR,
+                error.issue.render(),
+            )
+        self._sync().add_device(spec)
+        LOG.info(
+            "device added device=%s origin=panel first_channel=%d subdevice_id=%s",
+            device.device_id,
+            allocation.first_channel,
+            allocation.subdevice_id,
+        )
+        return self._view(device.device_id)
+
+    def _panel_devices(
+        self, extra: DeviceConfig | None = None, without: str | None = None
+    ) -> bytes:
+        devices = [
+            device
+            for device in self._devices.values()
+            if device.origin is DeviceOrigin.PANEL and device.device_id != without
+        ]
+        if extra is not None:
+            devices.append(extra)
+        document = panel_document(devices)
+        return yaml.safe_dump(document, sort_keys=False, allow_unicode=True).encode("utf-8")
+
+    def _write_panel(self, data: bytes | None) -> None:
+        path = self.paths.panel_file
+        if data is None:
+            path.unlink(missing_ok=True)
+            return
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        write_atomic(path, data)
+
+    def _persist_new(self, device: DeviceConfig, new: NewDevice) -> ChannelAllocation:
+        """Store, then panel file, then ``channels.json``; undo on failure (RD-U4-3)."""
+        store = self._secret_store()
+        previous = store.get(device.device_id)
+        panel_path = self.paths.panel_file
+        panel_before = panel_path.read_bytes() if panel_path.exists() else None
+        steps_done: list[str] = []
+        try:
+            store.put(device.device_id, new.tuya_device_id, new.local_key)
+            steps_done.append("store")
+            self._write_panel(self._panel_devices(extra=device))
+            steps_done.append("panel")
+            return self._allocate(device.device_id)
+        except (OSError, SecretStoreError, ChannelStoreError, CoreError) as error:
+            self._undo_add(device.device_id, steps_done, previous, panel_before)
+            if isinstance(error, CoreError):
+                raise
+            raise StorageError(f"device {device.device_id} not added: {error}") from None
+
+    def _undo_add(
+        self, device_id: str, steps: list[str], previous: Any, panel_before: bytes | None
+    ) -> None:
+        store = self._secret_store()
+        try:
+            if "panel" in steps:
+                self._write_panel(panel_before)
+            if "store" in steps:
+                if previous is not None:
+                    store.put(device_id, previous.tuya_device_id, previous.local_key)
+                else:
+                    store.delete(device_id)
+        except (OSError, SecretStoreError) as error:
+            LOG.error("add_device rollback incomplete device=%s error=%s", device_id, error)
+        LOG.warning("add_device rolled back device=%s steps=%s", device_id, ",".join(steps))
+
+    def _allocate(self, device_id: str) -> ChannelAllocation:
+        allocations = self.channels.load()
+        existing = allocations.get(device_id)
+        if existing is not None:
+            allocation = replace(existing, status=AllocationStatus.ACTIVE, reserved_reason=None)
+        else:
+            new = allocate(allocations, device_id, self._config().channel_range_size)
+            if new is None:
+                raise CoreValidationError(
+                    f"device {device_id}: no free channel range",
+                    [ValidationIssue(f"devices.{device_id}", "a free channel range")],
+                )
+            allocation = new
+        allocations[device_id] = allocation
+        self.channels.save(allocations)
+        return allocation
+
+    async def remove_device(self, device_id: str) -> None:
+        """WF6, BR1.10: only panel entries; the range stays reserved."""
+        device = self._devices.get(device_id)
+        if device is None:
+            raise UnknownDeviceError(f"device {device_id} is not configured")
+        if device.origin is DeviceOrigin.YAML:
+            raise CoreValidationError(YAML_DEFINED)
+        store = self._secret_store()
+        if store.status is StoreStatus.LOCKED:
+            raise CoreValidationError("secret store locked")
+        self._panel_writable()
+        await self._sync().remove_device(device_id, publish=False)
+        data = self._panel_devices(without=device_id)
+        try:
+            await self.writer.run(lambda: self._persist_removal(device_id, data))
+        except (OSError, SecretStoreError, ChannelStoreError) as error:
+            LOG.error("device removal not fully saved device=%s error=%s", device_id, error)
+            raise StorageError(f"device {device_id} removal not saved: {error}") from None
+        finally:
+            del self._devices[device_id]
+            self._sync().publish_removed(device_id, reserved=True)
+        LOG.info("device removed device=%s range=reserved", device_id)
+
+    def _persist_removal(self, device_id: str, panel: bytes) -> None:
+        self._write_panel(panel)
+        self._secret_store().delete(device_id)
+        allocations = self.channels.load()
+        if device_id in allocations:
+            self.channels.save(reserve(allocations, device_id, ReservedReason.REMOVED))
+
+    async def list_reservations(self) -> list[Reservation]:
+        allocations = await self.writer.run(self.channels.load)
+        return [
+            Reservation(
+                item.device_id,
+                item.first_channel,
+                item.range_size,
+                item.subdevice_id,
+                item.reserved_reason.value if item.reserved_reason else None,
+            )
+            for item in list_reservations(allocations)
+        ]
+
+    async def release_reservation(self, device_id: str, confirm_id: str) -> None:
+        """WF7, BR1.11: remove a reserved range; other numbers do not change."""
+        configured = self._configured_ids()
+
+        def release() -> None:
+            updated = release_reservation(self.channels.load(), device_id, confirm_id, configured)
+            self.channels.save(updated)
+
+        try:
+            await self.writer.run(release)
+        except UnknownReservationError:
+            raise UnknownDeviceError(f"no reservation for device {device_id}") from None
+        except ReservationActiveError:
+            raise ReservationInUseError(
+                f"range of {device_id} is active or still configured"
+            ) from None
+        except ConfirmMismatchError:
+            raise ConfirmIdMismatchError(f"confirm_id does not match {device_id}") from None
+        except ChannelStoreError as error:
+            raise StorageError(str(error)) from None
+        LOG.warning("channel reservation released device=%s", device_id)
+
+    async def test_connection(self, new: NewDevice) -> TestConnectionResult:
+        """BR1.13: connect, read and disconnect a temporary transport; nothing is saved."""
+        self._validate_new(new)
+        self.redaction.add(new.tuya_device_id, new.local_key)
+        device = DeviceConfig(
+            new.device_id,
+            new.name,
+            new.profile_id,
+            new.address,
+            SecretSource(secret_ref=new.device_id),
+            protocol_version=new.protocol_version,
+            origin=DeviceOrigin.PANEL,
+        )
+        secrets = DeviceSecrets(new.tuya_device_id, new.local_key)
+        try:
+            transport = self._transports().create(device, secrets, register=False)
+        except TransportUnavailableError as error:
+            raise CoreValidationError(error.issue.render(), [error.issue]) from None
+        limit = 3 * self._config().transport_call_s
+        try:
+            dps, protocol = await asyncio.wait_for(asyncio.to_thread(_probe, transport), limit)
+        except TimeoutError:
+            return TestConnectionResult(False, "timeout", None, 0)
+        except TransportError as error:
+            return TestConnectionResult(False, error_kind(error).value, None, 0)
+        return TestConnectionResult(True, None, protocol, len(dps))
+
+    # --- C7 Observability ----------------------------------------------------------
+
+    def status(self) -> GatewayStatus:
+        sync = self._sync()
+        devices: list[DeviceStatus] = []
+        for device in self._devices.values():
+            if not sync.knows(device.device_id):
+                continue
+            state = sync.device_state(device.device_id)
+            devices.append(
+                DeviceStatus(
+                    device_id=device.device_id,
+                    name=device.name,
+                    origin=device.origin.value,
+                    connection_state=state.connection_state.value,
+                    protocol_version=state.protocol_version,
+                    last_read_at=state.last_read_at,
+                    next_retry_at=state.next_retry_at,
+                    error_kind=state.error_kind.value if state.error_kind else None,
+                    hint=state.hint,
+                    validation_error=sync.validation_error(device.device_id),
+                    abandoned_threads=sync.abandoned.device_count(device.device_id),
+                )
+            )
+        for rejected in self._rejected:
+            devices.append(
+                DeviceStatus(
+                    device_id=rejected.label,
+                    name=rejected.label,
+                    origin=rejected.origin.value,
+                    connection_state=ConnectionState.CONFIG_ERROR.value,
+                    validation_error="; ".join(issue.render() for issue in rejected.issues),
+                )
+            )
+        store = self._secret_store()
+        if self.bridge_probe is not None:
+            self.board.bridge_connected = self.bridge_probe()
+        return self.board.build(
+            devices,
+            store.status.value,
+            self._config().effective_settings(),
+            secret_store_reason=store.lock_reason.value if store.lock_reason else None,
+            problems=self._problems(),
+        )
+
+    def _problems(self) -> list[str]:
+        problems = []
+        if self.channel_error:
+            problems.append(self.channel_error)
+        config = self._config()
+        if config.panel_file_error is not None:
+            problems.append(config.panel_file_error.render())
+        return problems
+
+    def recent_errors(self, limit: int = 100) -> list[ErrorEvent]:
+        return self.error_log.recent(limit)
+
+    def report_supla_status(self, status: Mapping[str, Any]) -> None:
+        """Called by the bridge (U5) after a ``supla_status`` message."""
+        if not self.board.report_supla_status(status):
+            return
+        registration = status.get("registration")
+        level = logging.INFO if registration in {"registered", "pending"} else logging.WARNING
+        LOG.log(
+            level,
+            "supla status cloud_connection=%s registration=%s last_error=%s",
+            status.get("cloud_connection"),
+            registration,
+            status.get("last_error", ""),
+        )
+
+    def register_redaction(self, values: Iterable[str]) -> None:
+        """Extra values to redact, e.g. the GUID and AUTHKEY (BR2.6)."""
+        self.redaction.add(*values)
+
+    # --- C7 Admin -----------------------------------------------------------------------
+
+    async def read_dps(self, device_id: str) -> RawDpsSnapshot:
+        return await self._sync().read_dps(device_id)
+
+    async def raw_write(self, device_id: str, dp: str, value: Any) -> None:
+        await self._sync().raw_write(device_id, dp, value)
+
+    async def reset_device(self, device_id: str) -> ResetResult:
+        return await self._sync().reset_device(device_id)
+
+
+def _probe(transport: TuyaTransport) -> tuple[dict[str, Any], str | None]:
+    try:
+        transport.connect()
+        dps = transport.read_status()
+        protocol = transport.health_check().protocol_version
+    finally:
+        transport.disconnect()
+    return dps, protocol

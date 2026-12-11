@@ -21,6 +21,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Przygotowanie części B (Step 11a) | ukończone | `skeleton-prep: pinned C++ dependencies, typing stubs, range size 16` |
 | Walking skeleton (część B jednostki U1) | ukończony lokalnie; pierwszy `make e2e-cloud` autora 2026-12-11 | `skeleton: end-to-end slice with fake transport and SUPLA app` |
 | Poprawki szkieletu po teście w SUPLA Cloud i recenzji kodu (Step 26) | ukończone lokalnie; ponowny `make e2e-cloud` czeka na autora | `skeleton-fixes: main thermometer channel, stable subdevice ids, review follow-ups` |
+| Faza 5: rdzeń Pythona (jednostka U4 `u4-core-runtime`) | ukończona lokalnie; `make check` zielone | `u4-core-runtime: core runtime with registry, secret store, profiles, state sync, observability and admin socket` |
 
 ---
 
@@ -490,6 +491,151 @@ Do sprawdzenia przy następnym `make e2e-cloud`
 Autor uruchamia ponownie `make e2e-cloud`, sprawdza punkty `UNVERIFIED`
 powyżej i zatwierdza szkielet. Potem autor wybiera tryb kolejnych punktów
 kontrolnych i startuje Faza 2.
+
+---
+
+## Faza 5: rdzeń Pythona (jednostka U4 `u4-core-runtime`)
+
+Plan: `aidlc/spaces/default/intents/261210-supla-tuya-gateway/construction/u4-core-runtime/code-generation/code-generation-plan.md`
+(kroki 1–15). Metodyka test-after: każda warstwa najpierw zaimplementowana,
+potem przetestowana. Numer fazy pochodzi z nazewnictwa projektu; jednostka U4
+powstała przed U3 (Faza 2) z decyzji planu jednostek.
+
+### Ukończone elementy
+
+- **Układ pakietów:** płaskie moduły z U1 przeniesione do pakietów
+  `gateway/registry/`, `gateway/state/`, `gateway/profiles/`,
+  `gateway/secrets/`, `gateway/observability/`; nowe `gateway/admin/`,
+  `gateway/core.py` (API rdzenia C7) i `gateway/clock.py` (zegar i losowość do
+  wstrzykiwania).
+- **Konfiguracja C6:** drugi plik `/data/config/devices.panel.yaml` (tylko
+  `secret_ref`), pole `origin`, duplikaty `id` w jednym pliku i w obu dają
+  `config_error`, `gateway.timeouts.poll_interval_s` (zmienna
+  `GATEWAY_POLL_INTERVAL_S`), źródło każdej wartości (env, yaml, default),
+  komunikaty bez wartości sekretów. Błędny poziom logów daje INFO i WARNING
+  zamiast błędu startu (zmiana względem U1).
+- **Rejestr kanałów:** `channels.json` w formacie 2 z `subdevice_id`,
+  statusem i przyczyną rezerwacji; migracja pliku z U1 z kopią
+  `channels.json.v1.bak` i tymi samymi numerami; przydział najniższego
+  wolnego zakresu i `SubDeviceId`; rezerwacje i `release_reservation`;
+  jeden pisarz wolumenu (`VolumeWriter`); podkatalogi `/data` z trybem 0700.
+- **Sekrety:** zmienna, `<NAZWA>_FILE` i `/run/secrets/<nazwa>`; zaszyfrowany
+  magazyn `/data/secrets/store.enc` (AES-256-GCM, scrypt albo plik klucza
+  `store.key`), stany `absent`, `unlocked`, `locked` z przyczyną;
+  uzgadnianie wpisów przy starcie; wszystkie wartości na liście redagowania.
+- **Profile:** biblioteka z obrazu i wolumenu, pełne mapowania w obie
+  strony, dostęp według poziomu dowodu (BR3.2), zależność od trybu,
+  `validate_profile`, kontrola nazw marek w `profile.id`. Lista nazw marek
+  jest teraz w obrazie (`/app/tools/forbidden-identifiers.txt`), więc kontrola
+  działa też w kontenerze.
+- **StateSync i nadzorcy:** komendy z `command_id`, partie z oknem ciszy
+  300 ms, `superseded`, potwierdzenia, odczyt okresowy, kolejka priorytetowa
+  na urządzenie, backoff z jitterem, progi `offline`, `auth_error`, strażnik
+  zawieszeń z limitami porzuconych wątków i `reset_device`.
+- **Observability:** redagowanie (krótkie wartości jako całe słowa), plik
+  logów `/data/logs/gateway.log` z rotacją 10 MB × 5, przechwytywanie
+  nieobsłużonych wyjątków, bufor 100 ostatnich błędów, `status()`, plik
+  zdrowia co 5 s i `evaluate_health` z okresem startowym 60 s.
+- **Socket administracyjny C5:** `/run/gateway/admin.sock` (0600),
+  `SO_PEERCRED`, żądania `list_devices`, `read_dps`, `monitor`, `cancel`,
+  `raw_write` (tylko z `confirmed: true`), `reset_device`.
+- **`gateway run`:** most z U1 korzysta z C7, `subdevice_id` pochodzi z
+  przydziału, GUID i AUTHKEY są na liście redagowania.
+- **Obraz i narzędzia:** `HEALTHCHECK --start-period=60s`; zakomentowany
+  przykład Docker secrets w `docker-compose.yml`; nowe zmienne w
+  `.env.example`; `tools/measure_resources.py` z `make resources-quick`
+  (krok 10 `make check`, tylko raport) i `make resources`; komunikat
+  `make backup-data` o `store.enc` i `store.key`; krok 10 w CI
+  (`continue-on-error`).
+- **Licencje:** `LICENSES/Apache-2.0.txt` (cryptography) i
+  `LICENSES/MIT-0.txt` (cffi), opis w `THIRD_PARTY_NOTICES.md`.
+- **Dokumentacja:** ADR 0001 (poprawka pkt 3: `SubDeviceId` zapisany w
+  przydziale, zwolnione zakresy wracają do puli, nowe R6; `scale` dalej
+  potęgą dziesięciu jak w C2), `docs/next-steps/nas-deployment.md` (kopia z
+  kluczem magazynu, pliki Docker secrets z właścicielem 10001 i trybem 0400,
+  wycofanie do obrazu U1 przez `make restore-data`), `SECURITY.md` (magazyn,
+  redagowanie, socket administracyjny zamiast nieaktualnego akapitu).
+
+### Polecenia i testy
+
+| Polecenie | Co sprawdza |
+|---|---|
+| `make check` | kroki 1–9 blokują, krok 10 (zasoby) tylko raportuje |
+| `make cov-python` | 298 testów Pythona (w tym 128 w `tests/core/`), próg pokrycia 80% |
+| `make cov-cpp` | 55 testów C++ bez zmian, `gcovr --fail-under-line 80` |
+| `make e2e` | 11 testów end-to-end w kontenerze |
+| `make resources-quick` | 8 urządzeń `FakeTuyaTransport`, 60 s pomiaru RSS i CPU |
+| `make resources` | ten sam pomiar przez 5 minut (NFR2.10, ręcznie) |
+
+Nowe testy: `tests/core/` (konfiguracja, rejestr, sekrety, profile,
+observability, StateSync, nadzorcy, API C7, socket C5, integracja z
+`gateway run`; scenariusze S1–S22 z `FakeClock`), 5 testów
+`tools/measure_resources.py` w `tests/test_tools.py`. Test w kontenerze
+(`tests/e2e/test_container.py`, `tests/e2e/admin_test_client.py`): 3
+urządzenia z sekretami ze zmiennej, z `<NAZWA>_FILE` i z `/run/secrets`
+(pliki z właścicielem 10001 i trybem 0400), tryby 0700 katalogów `/data` i
+0600 `admin.sock`, `gateway.log`, `store.enc`, `store.key`, socket przez
+`docker exec` (`list_devices`, `read_dps`, `raw_write` bez `confirmed` daje
+`not_confirmed`, `reset_device` jednego urządzenia przy pracy pozostałych),
+urządzenie z panelu w magazynie i dwa restarty z tym samym wolumenem
+(zakresy i `SubDeviceId` bez zmian), redagowanie w `docker logs`, pliku logów
+i odpowiedziach socketu, `healthy` w ciągu 90 s i `gateway health` z
+`GATEWAY_RUN_DIR=/tmp/no-health` z kodem 1 i `missing or unreadable`.
+
+### Wyniki
+
+- `make check`: zielone, kroki 1–10 (2026-12-11).
+- Pokrycie Pythona: 93,85% (4850 instrukcji, `pytest-cov`, gałęzie
+  włączone). Pokrycie C++: 88% linii (826 z 935, `gcovr`, filtr `supla/src`,
+  kod C++ bez zmian).
+- Test end-to-end: 11 testów przechodzi.
+- Zasoby (`make resources-quick`, 8 urządzeń, 60 s po 60 s rozgrzewki): RSS
+  procesu Pythona najwyżej 40,6 MB (budżet 150 MB), średnie CPU 0,08% (budżet
+  2%). Pełny pomiar 5-minutowy (`make resources`) nie był jeszcze uruchomiony.
+- gitleaks (historia, zmiany w indeksie, system plików obrazu), pip-audit i
+  OSV-Scanner: brak znalezisk; `git ls-files helpers` pusty;
+  `check_image_files`: OK (6530 plików).
+
+### Ograniczenia
+
+- Dodawanie urządzeń z panelu (`add_device`) nie ma żądania w socketcie C5.
+  Test w kontenerze dodaje urządzenie z panelu przez `CoreRuntime.add_device`
+  w osobnym kontenerze przy zatrzymanej bramce; pełny przebieg S12 sprawdza
+  test integracyjny w `tests/core/`.
+- Wyjście procesu SUPLA trafia tylko na wyjście kontenera (`docker logs`), nie
+  do `/data/logs/gateway.log`; plik ma tylko logi rdzenia (OD-U4-1).
+- Ponowne użycie zwolnionego `SubDeviceId` przez inne urządzenie może w SUPLA
+  Cloud połączyć je ze starym podurządzeniem (ADR 0001, R6, `HYPOTHESIS`).
+- Wycofanie z obrazu U4 do obrazu U1 wymaga przywrócenia kopii danych sprzed
+  pierwszego startu U4 (`make restore-data`), bo obraz U1 nie czyta nowego
+  formatu `channels.json`.
+- Obraz tylko amd64; obraz arm64 (koło `cryptography` dla aarch64) w U8.
+- Wykluczenie `third_party/nlohmann-json/docs` ze skanu OSV dalej czeka na
+  zatwierdzenie autora.
+
+### UNVERIFIED
+
+- Zachowanie rdzenia U4 z SUPLA Cloud (`make e2e-cloud` po U4 nie był
+  uruchomiony): numery kanałów i `SubDeviceId` po migracji `channels.json`
+  powinny być te same co w szkielecie, więc rejestracja w Cloud nie powinna
+  się zmienić.
+- Powiadomienia UGOS Pro o stanie `unhealthy` z nowym okresem startowym 60 s.
+- Pomiar zasobów na NAS (DXP2800); dotychczasowe liczby są z WSL.
+
+### REQUIRES_PHYSICAL_DEVICE
+
+- Wszystkie DP prawdziwego klimatyzatora. Profile mają dalej tylko symulowane
+  urządzenie; zapis funkcji wymaga dowodu poziomu 1–3.
+- Czasy odpowiedzi, reconnect i zawieszenia prawdziwego transportu Tuya
+  (progi `offline` i strażnik zawieszeń są sprawdzone tylko z
+  `FakeTuyaTransport`).
+
+### Następny etap
+
+Jednostka U3 `u3-tuya-research-diagnostics` (Faza 2): prawdziwy transport
+Tuya LAN (C1), narzędzia badania i diagnostyki DPS oraz CLI przez socket
+administracyjny C5 (`docker exec`), potem odczyt DPS z fizycznego
+klimatyzatora przez autora. Warunek startu: zgoda autora po tym podsumowaniu.
 
 ---
 

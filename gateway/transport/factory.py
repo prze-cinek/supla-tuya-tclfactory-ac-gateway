@@ -7,8 +7,8 @@ gets a configuration error that says so.
 
 from __future__ import annotations
 
-from gateway.config import DeviceConfig, TransportKind
-from gateway.secrets_env import DeviceSecrets
+from gateway.registry.config import DeviceConfig, TransportKind
+from gateway.secrets.env import DeviceSecrets
 from gateway.transport.base import TuyaTransport
 from gateway.transport.fake import FakeDevice, FakeTuyaTransport
 from gateway.validation import ValidationIssue
@@ -29,10 +29,14 @@ class TransportFactory:
         self.kind = kind
         self.fakes: dict[str, FakeTuyaTransport] = {}
 
-    def create(self, device: DeviceConfig, secrets: DeviceSecrets | None) -> TuyaTransport:
+    def create(
+        self, device: DeviceConfig, secrets: DeviceSecrets | None, *, register: bool = True
+    ) -> TuyaTransport:
+        """A new transport instance; ``register=False`` for a temporary one (test_connection)."""
         if self.kind is TransportKind.FAKE:
             transport = FakeTuyaTransport(FakeDevice(device_id=device.device_id))
-            self.fakes[device.device_id] = transport
+            if register:
+                self.fakes[device.device_id] = transport
             return transport
         raise TransportUnavailableError(
             ValidationIssue(

@@ -9,14 +9,15 @@ from typing import Any
 import pytest
 import yaml
 
-from gateway.config import (
+from gateway.observability.redaction import REDACTED, RedactionList
+from gateway.registry.config import (
     DEFAULT_RANGE_SIZE,
     ConfigError,
     TransportKind,
     load_config,
     parse_config,
 )
-from gateway.secrets_env import REDACTED, RedactionList, resolve_device_secrets
+from gateway.secrets.env import resolve_device_secrets
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -90,7 +91,8 @@ def test_literal_supla_server_is_kept() -> None:
         ("GATEWAY_CHANNEL_RANGE_SIZE", "abc"),
         ("GATEWAY_SHUTDOWN_GRACE_S", "0.5"),
         ("GATEWAY_SHUTDOWN_GRACE_S", "soon"),
-        ("GATEWAY_LOG_LEVEL", "LOUD"),
+        # A wrong GATEWAY_LOG_LEVEL no longer stops the start (U4, NFR9.6):
+        # tests/core/test_config.py checks the INFO fallback and the warning.
         ("GATEWAY_TRANSPORT", "serial"),
     ],
 )
@@ -237,6 +239,8 @@ def test_secret_ref_is_a_config_error_in_u1() -> None:
 
 
 def test_redaction_ignores_short_values_and_prefers_longer_ones() -> None:
+    # SD-U4-1 (U4): short values are no longer ignored, they are replaced as whole words.
     redaction = RedactionList(["abc", "secret", "secret-long"])
-    assert len(redaction) == 2
-    assert redaction.redact("abc secret-long secret") == f"abc {REDACTED} {REDACTED}"
+    assert len(redaction) == 3
+    assert redaction.redact("abc secret-long secret") == f"{REDACTED} {REDACTED} {REDACTED}"
+    assert redaction.redact("abcd xabc") == "abcd xabc"

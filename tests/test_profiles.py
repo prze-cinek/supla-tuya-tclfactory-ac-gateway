@@ -9,7 +9,6 @@ from typing import Any
 import pytest
 import yaml
 
-from gateway.config import TransportKind
 from gateway.profiles import (
     PROFILES_DIR,
     Access,
@@ -19,6 +18,7 @@ from gateway.profiles import (
     check_transport,
     parse_profile,
 )
+from gateway.registry.config import TransportKind
 from gateway.transport.fake import SIMULATED_SCHEMA
 
 

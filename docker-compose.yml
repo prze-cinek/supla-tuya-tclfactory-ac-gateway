@@ -15,6 +15,11 @@ services:
       SUPLA_SERVER: ${SUPLA_SERVER:-}
       GATEWAY_TRANSPORT: ${GATEWAY_TRANSPORT:-tinytuya}
       GATEWAY_LOG_LEVEL: ${GATEWAY_LOG_LEVEL:-INFO}
+      # GATEWAY_POLL_INTERVAL_S and GATEWAY_SECRET_STORE_PASSWORD come from
+      # .env when set there (see .env.example). Without a password the secret
+      # store uses key mode keyfile (/data/secrets/store.key) and logs a warning.
+      # The password can also come from a Docker secret (example below):
+      # GATEWAY_SECRET_STORE_PASSWORD_FILE: /run/secrets/store_password
     volumes:
       - ${GATEWAY_DATA_HOST_DIR:-./data}:/data
       - ./config/gateway.yaml:/config/gateway.yaml:ro
@@ -26,3 +31,18 @@ services:
       options:
         max-size: 10m
         max-file: "3"
+    # Optional Docker secrets: each file appears as /run/secrets/<name>, and a
+    # secret name in gateway.yaml (e.g. local_key_env: LIVING_ROOM_LOCAL_KEY)
+    # is also looked up in /run/secrets/living_room_local_key.
+    # Compose without Swarm ignores uid and mode of secrets, so the file on the
+    # host must be readable by uid 10001: chown 10001:10001 <file> and
+    # chmod 0400 <file>. Keep the files outside the repository.
+    # secrets:
+    #   - store_password
+    #   - living_room_local_key
+# Files outside the repository and outside the data directory (not in backups).
+# secrets:
+#   store_password:
+#     file: ../gateway-secrets/store_password
+#   living_room_local_key:
+#     file: ../gateway-secrets/living_room_local_key

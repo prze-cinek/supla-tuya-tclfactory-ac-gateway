@@ -51,6 +51,8 @@ RUN uv sync --locked --no-dev --no-install-project --no-cache
 COPY gateway gateway
 COPY contracts contracts
 COPY profiles profiles
+# The brand name list read by the profile id check (gateway/profiles/names.py, BR3.7).
+COPY tools/forbidden-identifiers.txt tools/forbidden-identifiers.txt
 RUN uv sync --locked --no-dev --no-cache
 
 # --- runtime
@@ -80,6 +82,7 @@ USER 10001:10001
 WORKDIR /app
 LABEL org.opencontainers.image.title="supla-tuya-gateway" \
       org.opencontainers.image.licenses="MIT AND GPL-2.0-or-later"
-HEALTHCHECK --interval=5s --timeout=3s --retries=3 --start-period=10s CMD ["gateway", "health"]
+# Start period 60 s as in the health evaluation (NFR8.10, gateway/observability/health.py).
+HEALTHCHECK --interval=5s --timeout=3s --retries=3 --start-period=60s CMD ["gateway", "health"]
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["gateway", "run"]

@@ -10,9 +10,9 @@ from dataclasses import dataclass, replace
 
 import pytest
 
-from gateway.config import DeviceConfig, SecretSource
 from gateway.profiles import ProfileLibrary
 from gateway.registry import AllocationStatus, ChannelAllocation
+from gateway.registry.config import DeviceConfig, SecretSource
 from gateway.state import (
     CommandStatus,
     ConnectionState,

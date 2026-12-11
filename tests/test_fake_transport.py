@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from gateway.config import DeviceConfig, SecretSource, TransportKind
+from gateway.registry.config import DeviceConfig, SecretSource, TransportKind
 from gateway.transport.base import (
     DiscoveredDevice,
     TransportAuthError,

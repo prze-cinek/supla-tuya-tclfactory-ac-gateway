@@ -3,6 +3,7 @@
 - **Status:** zaakceptowany (autor, po podsumowaniu A–G Faz 0 i 1: „Start Part B with all proposed adjustments and range size 16”)
 - **Data:** 2026-12-10
 - **Zmiana:** 2026-12-11 (Step 26, decyzja autora po punkcie kontrolnym szkieletu): termometr główny w drugim numerze zakresu, `SubDeviceId` liczony w rdzeniu ze wszystkich przydziałów (punkty 2 i 3)
+- **Zmiana:** 2026-12-11 (jednostka U4, Faza 5, BR1.2, BR1.12): `SubDeviceId` zapisany w przydziale w `channels.json`, a zwolnione zakresy wracają do puli (punkt 3, poprawka niżej)
 - **Wymagania:** FR5.2, FR5.4, FR5.5, BR1.2, BR1.3, BR6.1, NFR3.4
 - **Źródła:** `docs/research/supla-device-analysis.md` (dalej „SDA”),
   `docs/research/supla-hvac-model.md` („HVM”),
@@ -60,6 +61,31 @@ Fakty, na których opiera się decyzja:
    zmienia, także gdy inne urządzenie zniknie z `gateway.yaml` albo ma błąd
    konfiguracji. Przy 128 kanałach mieści się w `uint8_t`. Nie dodajemy nowego
    pola do `ChannelAllocation` ani do `channels.json`.
+
+   **Poprawka pkt 3 (U4, Faza 5).** Opis wyżej dotyczy szkieletu (U1). Od U4
+   obowiązuje:
+   - `SubDeviceId` jest polem przydziału (`ChannelAllocation.subdevice_id`,
+     `subdeviceId` w `channels.json` w formacie 2) i jest zapisany raz, przy
+     przydziale. Rdzeń go nie przelicza (`gateway/registry/channels.py`,
+     `subdevice_ids` czyta zapisane wartości). Most wysyła go dalej w polu
+     `subdevice_id` wpisu `snapshot`.
+   - Nowy przydział dostaje najniższy wolny zakres w limicie 128 kanałów i
+     najniższy wolny `SubDeviceId`.
+   - Wyłączone, usunięte z panelu albo brakujące w konfiguracji urządzenie
+     dalej rezerwuje zakres i `SubDeviceId` (BR1.4, BR1.11). Rezerwację zwalnia
+     tylko `release_reservation` z potwierdzeniem identyfikatora. Zwolniony
+     zakres i jego `SubDeviceId` wracają do puli i może je dostać następne
+     nowe urządzenie. Numery pozostałych urządzeń się nie zmieniają (S20).
+   - Plik z U1 (bez `subdeviceId`) jest migrowany raz przy starcie obrazu z U4:
+     każdy przydział dostaje numer z pozycji zakresu, czyli tę samą wartość, którą
+     liczył szkielet. Stara wersja zostaje w `channels.json.v1.bak`.
+   - Ponowne użycie zwolnionego `SubDeviceId` przez inne urządzenie może w SUPLA
+     Cloud pokazać stare podurządzenie z nowymi kanałami (`HYPOTHESIS`, R6).
+     Zwolnienie rezerwacji jest więc świadomą decyzją autora.
+
+   Uwaga o profilach (C2): `scale` w profilu nadal jest potęgą dziesięciu
+   (wartość modelu = wartość DP / 10^`scale`), tak jak w schemacie C2 z U1.
+   U4 nie zmienia tej reguły (`gateway/profiles/library.py`).
 4. **Domyślna wielkość zakresu to 16.** Decyzja autora po Fazie 1, przed
    pierwszą rejestracją. 16 kanałów mieści kanał HVAC, termometr, prędkość
    wentylatora i swing (4 kanały dla MVP i funkcji S), wszystkie 7 funkcji
@@ -152,3 +178,4 @@ Każdy klimatyzator to osobny proces SUPLA z własnym GUID i AUTHKEY.
 | R5 | Po zmianie układu kanałów (nowy kanał termometru) urządzenie zarejestrowane wcześniej w SUPLA Cloud przyjmuje nowy kanał bez konfliktu i bierze termometr główny z konfiguracji urządzenia. | UNVERIFIED; sprawdzenie w następnym `make e2e-cloud` |
 | R3 | Jeśli R1 się nie potwierdzi, wracamy do alternatywy A przed pierwszą docelową rejestracją; zmiana dotyczy tylko kodu procesu SUPLA. | HYPOTHESIS |
 | R4 | Kolejność wysyłania szczegółów podurządzeń (po jednym na iterację, jak w bibliotece i Z2S) wystarcza dla kilku klimatyzatorów. | HYPOTHESIS (SDA 6.3, Z2S 2.2) |
+| R6 | Zwolniony `SubDeviceId` dany innemu urządzeniu może w SUPLA Cloud połączyć się ze starym podurządzeniem (nazwa, historia). | HYPOTHESIS; zwolnienie tylko świadomie, przez `release_reservation` |

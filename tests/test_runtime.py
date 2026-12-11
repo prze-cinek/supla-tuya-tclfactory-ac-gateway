@@ -18,22 +18,22 @@ from pathlib import Path
 import pytest
 
 from gateway import cli
-from gateway.logging_setup import configure_logging, forward_line
+from gateway.clock import isoformat
+from gateway.observability.health import read_health
+from gateway.observability.logs import configure_logging, forward_line
+from gateway.observability.redaction import REDACTED, RedactionList
+from gateway.registry.storage import write_atomic
 from gateway.runtime import (
     CHILD_ENVIRONMENT,
     EXIT_CONFIG,
     DataDirError,
     Gateway,
-    HealthState,
     ProcessStatus,
     RuntimePaths,
     SuplaSupervisor,
     check_data_dir,
     child_environment,
-    read_health,
-    write_health,
 )
-from gateway.secrets_env import REDACTED, RedactionList
 
 FIXTURES = Path(__file__).parent / "fixtures"
 STAND_IN = str(FIXTURES / "fake_supla_process.py")
@@ -180,6 +180,7 @@ def paths_for(tmp_path: Path, command: list[str], data_dir: Path | None = None) 
         run_dir=tmp_path / "run",
         profiles_dir=REPO_ROOT / "profiles",
         supla_command=tuple(command),
+        secrets_dir=tmp_path / "run-secrets",  # /run/secrets of the host must not leak in
     )
 
 
@@ -205,43 +206,54 @@ async def test_gateway_run_exits_78_on_bad_configuration(tmp_path: Path) -> None
     assert "GATEWAY_TRANSPORT: expected one of tinytuya, fake" in output.getvalue()
 
 
-# --- health (BR7.3) --------------------------------------------------------------
+# --- health (BR7.3 of U1, replaced by NFR8.10 / RD-U4-4 in U4) ---------------------------
+
+
+def write_health(path: Path, document: dict[str, object]) -> None:
+    write_atomic(path, (json.dumps(document) + "\n").encode("utf-8"))
 
 
 def test_health_document_and_gateway_health(tmp_path: Path) -> None:
-    health = HealthState(started_monotonic=time.monotonic() - 20)
-    document = health.document(None, None, {"test-sim": "online"})
-    assert document["healthy"] is False
-    assert document["supla_process"] == "down"
-    assert document["bridge_connection"] == "disconnected"
-    assert document["supla_restart_count"] == 0
+    now = datetime.now(UTC)
+    document = {
+        "checked_at": isoformat(now),
+        "started_at": isoformat(now - timedelta(seconds=90)),
+        "supla_process": "down",
+        "bridge_connection": "disconnected",
+        "bridge_gap_s": 45.0,
+        "devices": {"test-sim": "online"},
+    }
     path = tmp_path / "health.json"
     write_health(path, document)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    code, read_back = read_health(path)
+    code, read_back = read_health(path, now)
     assert code == 1
     assert "supla process is down" in read_back["reasons"]
-    assert any("no bridge heartbeat" in reason for reason in read_back["reasons"])
+    assert any("no bridge session" in reason for reason in read_back["reasons"])
 
 
 def test_health_file_age_and_bad_files(tmp_path: Path) -> None:
     path = tmp_path / "health.json"
+    now = datetime.now(UTC)
     fresh = {
-        "checked_at": datetime.now(UTC).isoformat(),
+        "checked_at": isoformat(now),
+        "started_at": isoformat(now - timedelta(seconds=5)),
         "supla_process": "running",
-        "heartbeat_age_s": 1.0,
+        "bridge_gap_s": 1.0,
     }
     write_health(path, fresh)
-    assert read_health(path)[0] == 0
-    later = datetime.now(UTC) + timedelta(seconds=20)
-    code, document = read_health(path, later)
+    assert read_health(path, now)[0] == 0
+    assert read_health(path, now + timedelta(seconds=20))[0] == 0  # the limit is 30 s now
+    code, document = read_health(path, now + timedelta(seconds=35))
     assert code == 1
-    assert document["reasons"] == ["health file older than 15s"]
+    assert document["reasons"] == ["health file older than 30s"]
     path.write_text("[]", encoding="utf-8")
-    assert read_health(path)[0] == 1
+    assert read_health(path, now)[0] == 1
     path.write_text("{}", encoding="utf-8")
-    assert read_health(path)[1]["reasons"] == ["health file has no valid checked_at"]
-    assert read_health(tmp_path / "missing.json")[0] == 1
+    assert read_health(path, now)[1]["reasons"] == [
+        "health file has no valid checked_at or started_at"
+    ]
+    assert read_health(tmp_path / "missing.json", now)[0] == 1
 
 
 def test_gateway_health_command(
@@ -306,16 +318,19 @@ async def test_gateway_runs_with_stand_in_and_stops_cleanly(
     assert document["devices"]["living-room"] in {"online", "connecting"}
     assert document["devices"]["office"] == "disabled"
     assert document["devices"]["broken"] == "config_error"
-    assert gateway.state is not None
-    numbers = {entry["device_id"]: entry["subdevice_id"] for entry in gateway.state.snapshot()}
+    assert gateway.core is not None
+    numbers = {view.device_id: view.subdevice_id for view in gateway.core.snapshot()}
     assert numbers == {"living-room": 1, "bedroom": 2, "office": 3, "broken": 4}
-    await wait_until(lambda: gateway.health.supla_status.get("registration") == "error")
+    core = gateway.core
+    await wait_until(lambda: core.board.supla.get("registration") == "error")
     await wait_until(lambda: paths.health_file.exists())
-    write_health(paths.health_file, gateway.health_document())  # the loop writes every 5 s
-    assert read_health(paths.health_file)[0] == 0
+    assert gateway.health is not None
+    await gateway.health.write_once()  # the loop writes every 5 s
+    assert read_health(paths.health_file, datetime.now(UTC))[0] == 0
     gateway.request_stop()
     assert await asyncio.wait_for(task, 10) == 0
     assert not paths.bridge_socket.exists()
+    assert not paths.admin_socket.exists()
     assert not paths.fake_control_socket.exists()
     log = output.getvalue()
     assert "supla INFO test stand-in stopping" in log
@@ -338,8 +353,15 @@ async def test_gateway_with_damaged_channel_file_starts_no_devices(tmp_path: Pat
     (paths.data_dir / "channels.json").write_text("{damaged", encoding="utf-8")
     gateway = Gateway(paths, {"GATEWAY_TRANSPORT": "fake"}, output)
     task = asyncio.create_task(gateway.run())
-    await wait_until(lambda: gateway.state is not None)
-    assert gateway.health_document()["devices"] == {}
+    await wait_until(lambda: gateway.health is not None)
+    states = gateway.health_document()["devices"]
+    assert states == {
+        "living-room": "config_error",
+        "bedroom": "config_error",
+        "office": "disabled",
+    }
+    assert gateway.core is not None
+    assert any("channels.json" in problem for problem in gateway.core.status().problems)
     gateway.request_stop()
     assert await asyncio.wait_for(task, 10) == 0
     assert "channel ranges unavailable, no device is started" in output.getvalue()
@@ -350,7 +372,7 @@ async def test_tinytuya_transport_blocks_devices_in_u1(tmp_path: Path) -> None:
     output = io.StringIO()
     gateway = Gateway(paths_for(tmp_path, stand_in("bridge")), {}, output)
     task = asyncio.create_task(gateway.run())
-    await wait_until(lambda: gateway.state is not None)
+    await wait_until(lambda: gateway.health is not None)
     states = gateway.health_document()["devices"]
     assert states == {
         "living-room": "config_error",

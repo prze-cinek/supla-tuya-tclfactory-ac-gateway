@@ -37,12 +37,49 @@ How this is enforced:
 - `.dockerignore` keeps `helpers/`, `.env`, `data/`, `.git` and key files out
   of the build context; from the walking skeleton on, the image file list is
   checked against `tools/image-allowlist.txt`.
-- Planned in the walking skeleton (not implemented yet in Phases 0 and 1):
-  secrets reach the gateway only as environment variables named in
-  `gateway.yaml` (`device_id_env`, `local_key_env`), their values are added
-  to a log redaction list and replaced with `[REDACTED]`, and the SUPLA
-  process gets a fixed allow-list of environment variables, so device secrets
-  never cross into it.
+- How secrets reach the gateway (since unit U4, Phase 5):
+  - a device in `gateway.yaml` names its secrets by variable names
+    (`device_id_env`, `local_key_env`). Each name is looked up, first
+    non-empty value wins, in the variable `<NAME>`, in the file named by
+    `<NAME>_FILE`, and in the Docker secret file `/run/secrets/<name in
+    lower case>`. One trailing newline is removed from a file value. A
+    missing secret is a configuration error of that device only, and the
+    message names the variable and the sources checked, never a value;
+  - a device added from the panel has only `secret_ref` in
+    `/data/config/devices.panel.yaml`. Its `device_id` and `local_key` are in
+    the encrypted store `/data/secrets/store.enc` (mode 0600, directory
+    0700): AES-256-GCM with a new random nonce on every write and the header
+    as associated data. The key comes from `GATEWAY_SECRET_STORE_PASSWORD` or
+    `GATEWAY_SECRET_STORE_PASSWORD_FILE` (at least 8 characters) through
+    scrypt (n=2^15, r=8, p=1). Without a password the store uses key mode
+    `keyfile`: a random 32-byte key in `/data/secrets/store.key` (mode
+    0600), with a warning in the log, because anyone holding the data
+    volume or its backup can then decrypt the store;
+  - a store that cannot be opened (wrong password, missing key file, changed
+    header, damaged ciphertext, password too short) is `locked`: it is never
+    written, the devices that use it get a configuration error, and devices
+    with variable secrets keep working;
+  - `make backup-data` copies `store.enc` and `store.key` with the rest of
+    `/data`, so a backup must stay private (mode 0600).
+- Redaction: every resolved secret value, the store password, the store key
+  (hex and base64), the SUPLA account e-mail and the gateway's GUID and
+  AUTHKEY are put on one redaction list before they are used. Every log line
+  (container output and `/data/logs/gateway.log`, mode 0600, rotated at
+  10 MB × 5), every unhandled exception (`sys.excepthook`,
+  `threading.excepthook`, the asyncio loop handler), the recent-errors
+  buffer, the status document and every admin socket answer go through it.
+  Values are replaced with `[REDACTED]`, longest first; values shorter than 4
+  characters are replaced only as whole words.
+- The SUPLA process gets a fixed allow-list of environment variables
+  (`CHILD_ENVIRONMENT` in `gateway/runtime.py`), so device secrets never
+  cross into it.
+- The admin socket `/run/gateway/admin.sock` (contract C5, for the CLI
+  through `docker exec`) has mode 0600 in the `tmpfs` directory
+  `/run/gateway` (0700). The gateway checks `SO_PEERCRED` and drops clients
+  whose UID is neither 10001 nor root, and clients from another PID
+  namespace. Its answers never carry secrets. `raw_write` (a raw DP write
+  without evidence levels 1-3) runs only with `confirmed: true` and is
+  logged; `reset_device` is logged too.
 
 If a real key is ever committed, rotating it is the only fix: re-pair the
 device in the vendor app to get a new `local_key`, then rewrite the history.

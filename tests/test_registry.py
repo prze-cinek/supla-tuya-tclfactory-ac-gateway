@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 
-from gateway.config import DeviceConfig, GatewayConfig, SecretSource, TransportKind, parse_config
 from gateway.registry import (
     AllocationStatus,
     ChannelStore,
@@ -19,6 +18,13 @@ from gateway.registry import (
     DeviceRegistry,
     assign_ranges,
     subdevice_ids,
+)
+from gateway.registry.config import (
+    DeviceConfig,
+    GatewayConfig,
+    SecretSource,
+    TransportKind,
+    parse_config,
 )
 
 
@@ -61,8 +67,10 @@ def test_three_devices_get_disjoint_ranges_and_file_mode_0600(tmp_path: Path) ->
     path = tmp_path / "channels.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     document = json.loads(path.read_text(encoding="utf-8"))
-    assert document["version"] == 1
+    # U4 (BR1.2): file format 2 with the subdevice_id written in each allocation.
+    assert document["format_version"] == 2
     assert [entry["device_id"] for entry in document["allocations"]] == ["a", "b", "c"]
+    assert [entry["subdevice_id"] for entry in document["allocations"]] == [1, 2, 3]
 
 
 def test_reordering_yaml_keeps_ranges(tmp_path: Path) -> None:

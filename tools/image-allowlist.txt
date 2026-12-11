@@ -12,6 +12,8 @@
 # Gateway code, Python environment and the SUPLA process binary.
 /app/
 /opt/gateway/bin/
+# Brand name list for the profile id check (BR3.7); also covered by /app/.
+/app/tools/forbidden-identifiers.txt
 
 # Base system: Debian bookworm-slim (merged /usr) with the official Python build.
 /usr/

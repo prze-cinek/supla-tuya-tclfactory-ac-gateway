@@ -20,6 +20,7 @@ from tools import (
     check_submodule,
     check_workflow_pins,
     e2e_cloud,
+    measure_resources,
 )
 
 TERMS = ["rotenso", "tcl", "tpro", "kaisai"]
@@ -593,3 +594,74 @@ def test_e2e_cloud_stops_when_variables_are_missing(
     monkeypatch.delenv("SUPLA_SERVER", raising=False)
     assert e2e_cloud.main(["--env-file", str(tmp_path / "none")]) == 2
     assert "missing SUPLA_EMAIL, SUPLA_SERVER" in capsys.readouterr().err
+
+
+# --- make resources (NFR2.10, PD-U4-4): the parts that need no Docker ---
+
+
+def test_resources_config_has_eight_valid_devices(tmp_path: Path) -> None:
+    from gateway.registry.config import load_gateway_config
+
+    path = write(tmp_path / "gateway.yaml", measure_resources.device_config())
+    environment = measure_resources.device_environment()
+    config = load_gateway_config(path, tmp_path / "panel.yaml", environment)
+    assert [device.device_id for device in config.devices] == [f"sim-{n}" for n in range(1, 9)]
+    assert config.rejected_devices == ()
+    assert set(environment) == {
+        f"SIM_{n}_{kind}" for n in range(1, 9) for kind in ("DEVICE_ID", "LOCAL_KEY")
+    }
+
+
+def test_resources_summary_rss_and_cpu_share() -> None:
+    samples = [
+        {"monotonic": 100.0, "rss_kb": 50 * 1024, "cpu_ticks": 1000},
+        {"monotonic": 130.0, "rss_kb": 60 * 1024, "cpu_ticks": 1030},
+        {"monotonic": 160.0, "rss_kb": 55 * 1024, "cpu_ticks": 1060},
+    ]
+    summary = measure_resources.summarize(samples, clock_ticks=100)
+    assert summary.samples == 3
+    assert summary.rss_mb_max == 60.0
+    assert summary.rss_mb_avg == 55.0
+    assert summary.cpu_percent_avg == 1.0  # 0.6 s of CPU in 60 s
+    assert summary.within_budget
+
+
+def test_resources_over_budget_is_reported_not_failed() -> None:
+    samples = [
+        {"monotonic": 0.0, "rss_kb": 200 * 1024, "cpu_ticks": 0},
+        {"monotonic": 10.0, "rss_kb": 200 * 1024, "cpu_ticks": 100},
+    ]
+    summary = measure_resources.summarize(samples, clock_ticks=100)
+    assert not summary.within_budget
+    line = measure_resources.report_line(
+        {
+            "devices": 8,
+            "duration_s": 60.0,
+            "rss_mb_max": summary.rss_mb_max,
+            "cpu_percent_avg": summary.cpu_percent_avg,
+            "within_budget": summary.within_budget,
+        }
+    )
+    assert "OVER BUDGET (report only)" in line
+
+
+def test_resources_summary_needs_two_samples_over_time() -> None:
+    one = [{"monotonic": 0.0, "rss_kb": 1, "cpu_ticks": 0}]
+    with pytest.raises(ValueError, match="two samples"):
+        measure_resources.summarize(one, clock_ticks=100)
+    same_time = [*one, {"monotonic": 0.0, "rss_kb": 1, "cpu_ticks": 0}]
+    with pytest.raises(ValueError, match="span"):
+        measure_resources.summarize(same_time, clock_ticks=100)
+
+
+def test_resources_main_reports_failure_with_exit_code_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing(image: str, warmup_s: float, duration_s: float) -> dict[str, object]:
+        raise RuntimeError("docker run failed: no image")
+
+    monkeypatch.setattr(measure_resources, "measure", failing)
+    code = measure_resources.main(["--quick", "--output", str(tmp_path / "r.json")])
+    assert code == 2
+    assert "measurement failed" in capsys.readouterr().err
+    assert not (tmp_path / "r.json").exists()

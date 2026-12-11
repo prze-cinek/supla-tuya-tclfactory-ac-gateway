@@ -23,12 +23,12 @@ from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from enum import StrEnum
 from typing import Any, cast
 
-from gateway.config import DeviceConfig
-from gateway.profiles import Access, DatapointMapping, DeviceProfile
-from gateway.registry import ChannelAllocation
+from gateway.profiles.library import Access, DatapointMapping, DeviceProfile
+from gateway.registry.channels import ChannelAllocation
+from gateway.registry.config import DeviceConfig
+from gateway.state.model import CommandResult, CommandStatus, ConnectionState, UnknownDeviceError
 from gateway.transport.base import Dps, TransportAuthError, TransportError, TuyaTransport
 
 LOG = logging.getLogger("gateway.state")
@@ -36,29 +36,19 @@ KEPT_RESULTS = 1000
 SUPERVISOR_POLL_S = 0.2
 SUPERVISOR_JOIN_S = 5.0
 
-
-class ConnectionState(StrEnum):
-    ONLINE = "online"
-    OFFLINE = "offline"
-    CONNECTING = "connecting"
-    CONFIG_ERROR = "config_error"
-    AUTH_ERROR = "auth_error"
-    DISABLED = "disabled"
-
-
-class CommandStatus(StrEnum):
-    PENDING = "pending"
-    CONFIRMED = "confirmed"
-    TIMEOUT = "timeout"
-    SUPERSEDED = "superseded"
-    REJECTED_UNCONFIRMED_FUNCTION = "rejected_unconfirmed_function"
-    DEVICE_OFFLINE = "device_offline"
-    INVALID = "invalid"
-    DUPLICATE = "duplicate"
-
-
-class UnknownDeviceError(Exception):
-    """The command names a device the gateway does not know (C3 ``unknown_device``)."""
+__all__ = [
+    "Command",
+    "CommandResult",
+    "CommandStatus",
+    "ConnectionState",
+    "DeviceState",
+    "DeviceSupervisor",
+    "ManagedDevice",
+    "StateSync",
+    "StateUpdate",
+    "UnknownDeviceError",
+    "validate_changes",
+]
 
 
 @dataclass
@@ -71,13 +61,6 @@ class DeviceState:
     pending_state: dict[str, Any] | None = None
     state_revision: int = 0
     raw_dps: Dps = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class CommandResult:
-    command_id: str
-    status: CommandStatus
-    state: dict[str, Any] | None = None
 
 
 @dataclass

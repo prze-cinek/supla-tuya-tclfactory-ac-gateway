@@ -1,0 +1,842 @@
+"""Full StateSync: state model, commands, batches, supervisors and events (C7 ``StateSync``).
+
+All state lives in the asyncio loop. Timers (debounce, batch deadlines,
+confirming reads, command timeouts) are tasks on the injected ``Clock``, so
+tests drive them with a manual clock. Transport calls run only on the
+supervisor threads (``gateway.state.supervisor``); the hang watchdog
+replaces a hung supervisor (``gateway.state.watchdog``).
+
+Commands (WF2): ``submit_command`` validates in the order of BR4.2. A
+rejected command is stored with its final status and the C7 error is
+raised; a known ``command_id`` returns the original id and ``wait_result``
+answers ``duplicate`` with the original result. An accepted command joins
+the collecting batch of its device (``BatchBook``); the batch closes after
+300 ms of quiet, at most 1 s after its first command, and its fields are
+written through the supervisor queue. The result is known only after a
+confirming read; ``command_confirm_s`` after its creation a command without
+a result ends with ``timeout``. Every command is logged when accepted (or
+rejected) and when finished (BR6.5, OD-U4-2).
+
+Events (WF9): ``subscribe`` gives a stream that starts with ``Snapshot``;
+each subscriber has its own bounded queue (1000) and is disconnected when it
+overflows (BR4.14). ``StateUpdate`` is published only when the confirmed
+state differs from the last published one, except after a (re)connection,
+when the full read is always published (BR4.7, BR4.13).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import uuid
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import timedelta
+from enum import StrEnum
+from typing import Any
+
+from gateway.clock import Clock, RandomSource, isoformat
+from gateway.profiles.library import DeviceProfile
+from gateway.registry.channels import ChannelAllocation
+from gateway.registry.config import DeviceConfig, GatewayConfig
+from gateway.state.batches import BatchBook, Outcome
+from gateway.state.commands import CommandMemory, rejected_status, validate_command
+from gateway.state.model import (
+    Command,
+    CommandResult,
+    CommandResultEvent,
+    CommandSource,
+    CommandStatus,
+    ConnectionEvent,
+    ConnectionState,
+    CoreError,
+    DeviceAddedEvent,
+    DeviceBusyError,
+    DeviceOfflineError,
+    DeviceRemovedEvent,
+    DeviceState,
+    DeviceView,
+    Event,
+    JobKind,
+    RawDpsSnapshot,
+    ResetRefusedError,
+    ResetResult,
+    ResultTimeoutError,
+    SnapshotEvent,
+    StateUpdateEvent,
+    SubscriptionOverflowError,
+    UnknownCommandError,
+    UnknownDeviceError,
+    WriteBatch,
+    flatten_changes,
+    nest_state,
+)
+from gateway.state.supervisor import DeviceSupervisor, SupervisorSettings
+from gateway.state.tracker import HUNG_HINT, Backoff, ConnectionTracker
+from gateway.state.watchdog import AbandonedThreads, HangWatchdog, Watched
+from gateway.transport.base import Dps, TransportError, TuyaTransport
+
+LOG = logging.getLogger("gateway.state.sync")
+
+SUBSCRIBER_CAPACITY = 1000
+TransportFactory = Callable[[], TuyaTransport]
+
+
+@dataclass(frozen=True)
+class SyncSettings:
+    """Timing of StateSync; the defaults are the C6 defaults and the Functional Design."""
+
+    command_confirm_s: float = 10.0
+    transport_call_s: float = 5.0
+    poll_interval_s: float = 60.0
+    min_interval_ms: int = 500
+    backoff: Backoff = field(default_factory=Backoff)
+    debounce_s: float = 0.3
+    batch_max_s: float = 1.0
+    first_confirm_read_s: float = 1.0
+    confirm_read_every_s: float = 2.0
+    subscriber_capacity: int = SUBSCRIBER_CAPACITY
+
+    @classmethod
+    def from_config(cls, config: GatewayConfig) -> SyncSettings:
+        return cls(
+            command_confirm_s=config.command_confirm_s,
+            transport_call_s=config.transport_call_s,
+            poll_interval_s=config.poll_interval_s,
+            min_interval_ms=config.min_interval_ms,
+            backoff=Backoff(
+                config.reconnect_initial_s, config.reconnect_max_s, config.reconnect_jitter
+            ),
+        )
+
+
+@dataclass(frozen=True)
+class DeviceSpec:
+    """One configured device as StateSync needs it; no secret values.
+
+    ``transport_factory`` creates a new transport instance for every
+    supervisor generation; it holds the device secrets in its closure only.
+    """
+
+    config: DeviceConfig
+    allocation: ChannelAllocation | None
+    profile: DeviceProfile | None
+    transport_factory: TransportFactory | None
+    initial_state: ConnectionState
+    validation_error: str | None = None
+
+
+class SubscriptionStatus(StrEnum):
+    ACTIVE = "active"
+    OVERFLOWED = "overflowed"
+    CLOSED = "closed"
+
+
+class Subscription:
+    """One subscriber's bounded event stream (entities.md ``Subscription``)."""
+
+    def __init__(self, capacity: int) -> None:
+        self.subscription_id = uuid.uuid4().hex
+        self.capacity = capacity
+        self.status = SubscriptionStatus.ACTIVE
+        self._queue: asyncio.Queue[Event | None] = asyncio.Queue()
+
+    def offer(self, event: Event) -> bool:
+        """Queue one event; ``False`` (and the stream ends with an error) when it is full."""
+        if self.status is not SubscriptionStatus.ACTIVE:
+            return False
+        if self._queue.qsize() >= self.capacity:
+            self._end(SubscriptionStatus.OVERFLOWED)
+            return False
+        self._queue.put_nowait(event)
+        return True
+
+    def close(self) -> None:
+        if self.status is SubscriptionStatus.ACTIVE:
+            self._end(SubscriptionStatus.CLOSED)
+
+    def _end(self, status: SubscriptionStatus) -> None:
+        self.status = status
+        while not self._queue.empty():
+            self._queue.get_nowait()
+        self._queue.put_nowait(None)
+
+    def __aiter__(self) -> Subscription:
+        return self
+
+    async def __anext__(self) -> Event:
+        item = await self._queue.get()
+        if item is not None:
+            return item
+        self._queue.put_nowait(None)  # every later call ends the same way
+        if self.status is SubscriptionStatus.OVERFLOWED:
+            raise SubscriptionOverflowError(
+                f"subscriber {self.subscription_id} overflowed its queue; subscribe again"
+            )
+        raise StopAsyncIteration
+
+
+@dataclass(eq=False)
+class _Device:
+    spec: DeviceSpec
+    state: DeviceState
+    book: BatchBook
+    tracker: ConnectionTracker | None = None
+    supervisor: DeviceSupervisor | None = None
+    generation: int = 0
+    raw: RawDpsSnapshot | None = None
+    close_timer: asyncio.Task[None] | None = None
+
+    @property
+    def device_id(self) -> str:
+        return self.spec.config.device_id
+
+    @property
+    def runnable(self) -> bool:
+        return (
+            self.spec.transport_factory is not None
+            and self.spec.initial_state is ConnectionState.CONNECTING
+        )
+
+
+def _fields(changes: Mapping[str, Any]) -> str:
+    return ",".join(f"{name}={value}" for name, value in changes.items())
+
+
+class StateSync:
+    """Device states, commands, supervisors and events of the core (C7 ``StateSync``)."""
+
+    def __init__(
+        self,
+        specs: Iterable[DeviceSpec],
+        settings: SyncSettings,
+        clock: Clock,
+        random: RandomSource,
+    ) -> None:
+        self.settings = settings
+        self.clock = clock
+        self.random = random
+        self._devices: dict[str, _Device] = {}
+        for spec in specs:
+            self._devices[spec.config.device_id] = self._record(spec)
+        self._memory = CommandMemory()
+        self._subscribers: list[Subscription] = []
+        self._timers: set[asyncio.Task[None]] = set()
+        self.abandoned = AbandonedThreads()
+        self.watchdog = HangWatchdog(
+            clock, 2 * settings.transport_call_s, self._watched, self._on_hang
+        )
+        self._watchdog_task: asyncio.Task[None] | None = None
+        self._accepting = True
+        self._started = False
+
+    @staticmethod
+    def _record(spec: DeviceSpec) -> _Device:
+        state = DeviceState(spec.config.device_id, spec.initial_state)
+        if spec.config.protocol_version != "auto":
+            state.protocol_version = spec.config.protocol_version
+        return _Device(spec, state, BatchBook(spec.config.device_id))
+
+    # --- lifecycle -------------------------------------------------------------------
+
+    def start(self) -> None:
+        """Start a supervisor for every device that can connect, and the hang watchdog."""
+        self._started = True
+        for record in self._devices.values():
+            if record.runnable:
+                self._start_supervisor(record, fresh=True)
+        self._watchdog_task = asyncio.get_running_loop().create_task(self.watchdog.run())
+
+    async def stop(self) -> None:
+        """Refuse new commands, end pending ones with ``timeout``, stop every supervisor."""
+        self._accepting = False
+        for record in self._devices.values():
+            self._end_pending(record, CommandStatus.TIMEOUT)
+        if self._watchdog_task is not None:
+            self._watchdog_task.cancel()
+        for timer in list(self._timers):
+            timer.cancel()
+        supervisors = [r.supervisor for r in self._devices.values() if r.supervisor is not None]
+        for record in self._devices.values():
+            record.supervisor = None
+        await asyncio.gather(*(supervisor.stop() for supervisor in supervisors))
+        for subscriber in self._subscribers:
+            subscriber.close()
+        self._subscribers.clear()
+
+    def _start_supervisor(self, record: _Device, *, fresh: bool) -> None:
+        factory = record.spec.transport_factory
+        if factory is None:
+            return
+        now = self.clock.monotonic()
+        if fresh or record.tracker is None:
+            record.tracker = ConnectionTracker(
+                record.device_id, self.settings.backoff, self.random, now
+            )
+        try:
+            transport = factory()
+        except Exception:
+            LOG.error("transport cannot be created device=%s", record.device_id, exc_info=True)
+            return
+        record.generation += 1
+        supervisor = DeviceSupervisor(
+            record.device_id,
+            record.generation,
+            transport,
+            self,
+            record.tracker,
+            SupervisorSettings(
+                self.settings.min_interval_ms / 1000.0, self.settings.poll_interval_s
+            ),
+            self.clock,
+            self.random,
+        )
+        record.supervisor = supervisor
+        supervisor.start()
+        self._sync_connection(record)
+
+    # --- timers ----------------------------------------------------------------------
+
+    def _later(self, delay: float, callback: Callable[..., None], *args: Any) -> asyncio.Task[None]:
+        async def fire() -> None:
+            await self.clock.sleep(max(delay, 0.0))
+            try:
+                callback(*args)
+            except Exception:  # a timer must never stop the others
+                LOG.error("state timer failed", exc_info=True)
+
+        task = asyncio.get_running_loop().create_task(fire())
+        self._timers.add(task)
+        task.add_done_callback(self._timers.discard)
+        return task
+
+    def _wall(self, monotonic: float | None) -> str | None:
+        if monotonic is None:
+            return None
+        offset = monotonic - self.clock.monotonic()
+        return isoformat(self.clock.now() + timedelta(seconds=offset))
+
+    def _now_iso(self) -> str:
+        return isoformat(self.clock.now())
+
+    # --- queries ---------------------------------------------------------------------
+
+    def knows(self, device_id: str) -> bool:
+        return device_id in self._devices
+
+    def device_ids(self) -> list[str]:
+        return list(self._devices)
+
+    def device_state(self, device_id: str) -> DeviceState:
+        return self._require(device_id).state
+
+    def validation_error(self, device_id: str) -> str | None:
+        return self._require(device_id).spec.validation_error
+
+    def raw_snapshot(self, device_id: str) -> RawDpsSnapshot | None:
+        return self._require(device_id).raw
+
+    def supervisor(self, device_id: str) -> DeviceSupervisor | None:
+        return self._require(device_id).supervisor
+
+    def generation(self, device_id: str) -> int:
+        return self._require(device_id).generation
+
+    def connection_states(self) -> dict[str, str]:
+        return {
+            device_id: record.state.connection_state.value
+            for device_id, record in self._devices.items()
+        }
+
+    def snapshot(self) -> list[DeviceView]:
+        """Every device with a channel range, ordered by first channel (BR1.12)."""
+        views = [view for record in self._devices.values() if (view := self._view(record))]
+        return sorted(views, key=lambda view: view.channel_first)
+
+    def _view(self, record: _Device) -> DeviceView | None:
+        allocation = record.spec.allocation
+        if allocation is None or allocation.subdevice_id is None:
+            return None
+        profile = record.spec.profile
+        return DeviceView(
+            device_id=record.device_id,
+            name=record.spec.config.name,
+            channel_first=allocation.first_channel,
+            channel_size=allocation.range_size,
+            subdevice_id=allocation.subdevice_id,
+            capabilities=profile.capabilities() if profile else {},
+            state=dict(record.state.confirmed_state),
+            connection_state=record.state.connection_state,
+            state_revision=record.state.state_revision,
+        )
+
+    def _require(self, device_id: str) -> _Device:
+        record = self._devices.get(device_id)
+        if record is None:
+            raise UnknownDeviceError(f"device {device_id} is not configured")
+        return record
+
+    def _current(self, device_id: str, generation: int) -> _Device | None:
+        """The device when ``generation`` is its current supervisor; else ``None`` (stale)."""
+        record = self._devices.get(device_id)
+        if record is None or record.generation != generation or record.supervisor is None:
+            return None
+        return record
+
+    # --- events ----------------------------------------------------------------------
+
+    def subscribe(self) -> Subscription:
+        """A new event stream; its first event is ``Snapshot`` (BR4.14, WF9)."""
+        subscription = Subscription(self.settings.subscriber_capacity)
+        subscription.offer(SnapshotEvent(tuple(self.snapshot())))
+        self._subscribers.append(subscription)
+        return subscription
+
+    def _publish(self, event: Event) -> None:
+        for subscriber in list(self._subscribers):
+            if subscriber.offer(event):
+                continue
+            self._subscribers.remove(subscriber)
+            if subscriber.status is SubscriptionStatus.OVERFLOWED:
+                LOG.warning(
+                    "subscriber disconnected after overflow subscription=%s capacity=%d",
+                    subscriber.subscription_id,
+                    subscriber.capacity,
+                )
+
+    def _publish_state(self, record: _Device) -> None:
+        state = record.state
+        state.last_published_state = dict(state.confirmed_state)
+        self._publish(
+            StateUpdateEvent(
+                record.device_id,
+                dict(state.confirmed_state),
+                state.connection_state,
+                state.state_revision,
+            )
+        )
+
+    # --- commands ----------------------------------------------------------------------
+
+    async def submit_command(
+        self,
+        device_id: str,
+        changes: Mapping[str, Any],
+        source: str = CommandSource.SUPLA.value,
+        command_id: str | None = None,
+    ) -> str:
+        """Validate and queue a command; return its id (C7). Raises the C7 errors."""
+        command_id = command_id or uuid.uuid4().hex
+        record = self._devices.get(device_id)
+        if record is None:
+            LOG.info("command rejected id=%s device=%s code=unknown_device", command_id, device_id)
+            raise UnknownDeviceError(f"device {device_id} is not configured", command_id=command_id)
+        now = self.clock.monotonic()
+        known = self._memory.get(command_id, now)
+        if known is not None:
+            known.duplicate_waits += 1
+            LOG.info("command duplicate id=%s device=%s", command_id, device_id)
+            return command_id
+        flat = flatten_changes(changes)
+        command = Command(command_id, device_id, CommandSource(source), flat, self._now_iso(), now)
+        self._memory.add(command, now)
+        try:
+            self._validate(record, command)
+        except CoreError as error:
+            command.status = rejected_status(error)
+            command.reason = str(error)
+            self._finalize(record, command, rejected_code=error.code)
+            raise
+        LOG.info(
+            "command accepted id=%s device=%s source=%s fields=%s",
+            command_id,
+            device_id,
+            command.source.value,
+            _fields(flat),
+        )
+        record.state.desired_state.update(flat)
+        self._apply_outcomes(record, record.book.add(command, now))
+        self._later(self.settings.command_confirm_s, self._command_deadline, record, command)
+        self._schedule_close(record)
+        return command_id
+
+    def _validate(self, record: _Device, command: Command) -> None:
+        state = record.state
+        profile = record.spec.profile
+        offline = (
+            not self._accepting
+            or state.connection_state is not ConnectionState.ONLINE
+            or record.supervisor is None
+            or profile is None
+        )
+        if offline or profile is None:
+            raise DeviceOfflineError(
+                f"device {record.device_id} is {state.connection_state.value}",
+                command_id=command.command_id,
+            )
+        validate_command(profile, command.changes, state.confirmed_state, command.command_id)
+
+    async def wait_result(self, command_id: str, timeout_s: float | None = None) -> CommandResult:
+        """The final result; ``UnknownCommandError`` or ``ResultTimeoutError`` (C7)."""
+        command = self._memory.get(command_id, self.clock.monotonic())
+        if command is None:
+            raise UnknownCommandError(f"command {command_id} is unknown", command_id=command_id)
+        duplicate = command.duplicate_waits > 0
+        if duplicate:
+            command.duplicate_waits -= 1
+        if command.result is None:
+            future: asyncio.Future[CommandResult] = asyncio.get_running_loop().create_future()
+            command.waiters.append(future)
+            if not await self._wait(future, timeout_s):
+                raise ResultTimeoutError(
+                    f"no result for command {command_id} in {timeout_s}s", command_id=command_id
+                )
+        result = command.result
+        if result is None:  # pragma: no cover - the waiter is resolved with the result
+            raise UnknownCommandError(f"command {command_id} has no result", command_id=command_id)
+        return replace(result, status=CommandStatus.DUPLICATE) if duplicate else result
+
+    async def _wait(self, future: asyncio.Future[Any], timeout_s: float | None) -> bool:
+        if timeout_s is None:
+            await future
+            return True
+        sleeper = asyncio.ensure_future(self.clock.sleep(timeout_s))
+        try:
+            await asyncio.wait({future, sleeper}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            sleeper.cancel()
+        return future.done()
+
+    def _schedule_close(self, record: _Device) -> None:
+        batch = record.book.collecting
+        if batch is None:
+            return
+        if record.close_timer is not None:
+            record.close_timer.cancel()
+        due = min(
+            batch.last_command_at + self.settings.debounce_s,
+            batch.opened_at + self.settings.batch_max_s,
+        )
+        record.close_timer = self._later(due - self.clock.monotonic(), self._close_batch, record)
+
+    def _close_batch(self, record: _Device) -> None:
+        record.close_timer = None
+        plan = record.book.close(record.state.confirmed_state)
+        if plan is None:
+            return
+        self._apply_outcomes(record, plan.outcomes)
+        record.state.pending_state = record.book.pending_state()
+        if not plan.to_write:
+            return
+        supervisor = record.supervisor
+        profile = record.spec.profile
+        if supervisor is None or profile is None:
+            self._end_pending(record, CommandStatus.DEVICE_OFFLINE)
+            return
+        dps = profile.dps_from_changes(plan.to_write)
+        LOG.info(
+            "batch write device=%s batch=%s fields=%s",
+            record.device_id,
+            plan.batch.batch_id,
+            _fields(plan.to_write),
+        )
+        future = supervisor.submit(JobKind.WRITE, lambda transport: transport.write_dps(dps))
+        generation = supervisor.generation
+        future.add_done_callback(lambda done: self._written(record, plan.batch, generation, done))
+        deadline = plan.batch.last_command_at + self.settings.command_confirm_s
+        self._later(deadline - self.clock.monotonic(), self._batch_deadline, record, plan.batch)
+
+    def _written(
+        self, record: _Device, batch: WriteBatch, generation: int, future: asyncio.Future[Any]
+    ) -> None:
+        if future.cancelled() or future.exception() is not None:
+            error = "cancelled" if future.cancelled() else type(future.exception()).__name__
+            LOG.warning(
+                "batch write failed device=%s batch=%s error=%s",
+                record.device_id,
+                batch.batch_id,
+                error,
+            )
+            return
+        if record.generation != generation:
+            return
+        record.book.written(batch, self.clock.monotonic())
+        self._later(self.settings.first_confirm_read_s, self._confirm_read, record, batch)
+
+    def _confirm_read(self, record: _Device, batch: WriteBatch) -> None:
+        if not batch.watches or batch not in record.book.in_flight:
+            return
+        if record.supervisor is not None:
+            record.supervisor.read(JobKind.CONFIRM_READ)
+        self._later(self.settings.confirm_read_every_s, self._confirm_read, record, batch)
+
+    def _batch_deadline(self, record: _Device, batch: WriteBatch) -> None:
+        if batch in record.book.in_flight:
+            self._apply_outcomes(record, record.book.expire(batch))
+            record.state.pending_state = record.book.pending_state()
+
+    def _command_deadline(self, record: _Device, command: Command) -> None:
+        if command.final:
+            return
+        command.status = CommandStatus.TIMEOUT
+        self._finalize(record, command)
+
+    def _apply_outcomes(self, record: _Device, outcomes: Iterable[Outcome]) -> None:
+        for outcome in outcomes:
+            self._finalize(record, outcome.command)
+
+    def _finalize(
+        self, record: _Device, command: Command, rejected_code: str | None = None
+    ) -> None:
+        command.completed_at = self._now_iso()
+        command.live_fields.clear()
+        command.unresolved.clear()
+        result = CommandResult(
+            command.command_id,
+            command.status,
+            nest_state(record.state.confirmed_state),
+            command.superseded_by,
+            command.reason,
+        )
+        command.result = result
+        for waiter in command.waiters:
+            if not waiter.done():
+                waiter.set_result(result)
+        command.waiters.clear()
+        if rejected_code is not None:
+            LOG.info(
+                "command rejected id=%s device=%s code=%s",
+                command.command_id,
+                command.device_id,
+                rejected_code,
+            )
+        else:
+            duration = (self.clock.monotonic() - command.created_monotonic) * 1000
+            LOG.info(
+                "command finished id=%s device=%s status=%s duration_ms=%d superseded_by=%s",
+                command.command_id,
+                command.device_id,
+                command.status.value,
+                duration,
+                command.superseded_by or "",
+            )
+        self._publish(CommandResultEvent(record.device_id, result))
+
+    def _end_pending(self, record: _Device, status: CommandStatus) -> None:
+        """End every command of the device that has no result yet (offline, removed, stop)."""
+        record.book.drop_all()
+        if record.close_timer is not None:
+            record.close_timer.cancel()
+            record.close_timer = None
+        for command in self._memory.pending(record.device_id):
+            command.status = status
+            self._finalize(record, command)
+        record.state.pending_state = {}
+
+    # --- reports from supervisors (in the loop) -------------------------------------
+
+    def supervisor_connected(
+        self, device_id: str, generation: int, dps: Dps, protocol_version: str | None
+    ) -> None:
+        record = self._current(device_id, generation)
+        if record is None:
+            return
+        if protocol_version:
+            record.state.protocol_version = protocol_version
+        self._sync_connection(record, force=True)
+        LOG.info("device online device=%s generation=%d", device_id, generation)
+        self._apply_reading(record, dps, full=True)
+
+    def supervisor_read(self, device_id: str, generation: int, dps: Dps) -> None:
+        record = self._current(device_id, generation)
+        if record is not None:
+            self._apply_reading(record, dps, full=False)
+
+    def supervisor_push(self, device_id: str, generation: int, dps: Dps) -> None:
+        record = self._current(device_id, generation)
+        if record is not None:
+            self._apply_reading(record, dps, full=False)
+
+    def supervisor_connection(self, device_id: str, generation: int) -> None:
+        record = self._current(device_id, generation)
+        if record is not None:
+            self._sync_connection(record)
+
+    def supervisor_thread_exited(self, device_id: str, ident: int) -> None:
+        self.abandoned.ended(ident)
+
+    def _sync_connection(self, record: _Device, *, force: bool = False) -> None:
+        tracker = record.tracker
+        if tracker is None:
+            return
+        state = record.state
+        changed = tracker.state is not state.connection_state
+        state.connection_state = tracker.state
+        online = tracker.state is ConnectionState.ONLINE
+        state.error_kind = None if online else tracker.last_error_kind
+        state.hint = tracker.hint
+        if not online and self.abandoned.device_blocked(record.device_id):
+            state.hint = HUNG_HINT
+        state.next_retry_at = None if online else self._wall(tracker.next_retry_at)
+        if not (changed or force):
+            return
+        level = logging.INFO if online else logging.WARNING
+        LOG.log(
+            level,
+            "device connection changed device=%s state=%s error_kind=%s retry_at=%s",
+            record.device_id,
+            state.connection_state.value,
+            state.error_kind.value if state.error_kind else "",
+            state.next_retry_at or "",
+        )
+        self._publish(
+            ConnectionEvent(
+                record.device_id,
+                state.connection_state,
+                state.error_kind,
+                state.hint,
+                state.next_retry_at,
+            )
+        )
+        if tracker.state in (ConnectionState.OFFLINE, ConnectionState.AUTH_ERROR):
+            self._end_pending(record, CommandStatus.DEVICE_OFFLINE)
+
+    def _apply_reading(self, record: _Device, dps: Dps, *, full: bool) -> None:
+        """Merge a read (BR4.8), publish on change (BR4.7) and resolve waiting fields (BR4.6)."""
+        read_at = self._now_iso()
+        previous = dict(record.raw.dps) if record.raw else {}
+        record.raw = RawDpsSnapshot(record.device_id, {**previous, **dps}, read_at)
+        state = record.state
+        state.last_read_at = read_at
+        profile = record.spec.profile
+        reported = profile.state_from_dps(dps) if profile else {}
+        merged = {**state.confirmed_state, **reported}
+        if merged != state.confirmed_state or full:
+            state.confirmed_state = merged
+            state.state_revision += 1
+        if full or state.confirmed_state != state.last_published_state:
+            self._publish_state(record)
+        self._apply_outcomes(record, record.book.on_reading(reported))
+        state.pending_state = record.book.pending_state()
+
+    # --- hangs and resets (RD-U4-2) ---------------------------------------------------
+
+    def _watched(self) -> list[Watched]:
+        return [r.supervisor for r in self._devices.values() if r.supervisor is not None]
+
+    def _on_hang(self, device_id: str, generation: int) -> None:
+        record = self._current(device_id, generation)
+        if record is None or record.supervisor is None or record.tracker is None:
+            return
+        self.abandoned.add(device_id, record.supervisor.abandon())
+        record.supervisor = None
+        record.tracker.hung(self.clock.monotonic())
+        blocked = self.abandoned.device_blocked(device_id)
+        self._sync_connection(record)
+        if blocked:
+            LOG.error(
+                "device has %d abandoned threads, no new supervisor device=%s; "
+                "run gateway reset-device or restart the gateway",
+                self.abandoned.device_count(device_id),
+                device_id,
+                extra={"error_kind": "device", "error_scope": device_id},
+            )
+            return
+        self._start_supervisor(record, fresh=False)
+
+    async def reset_device(self, device_id: str) -> ResetResult:
+        """A fresh supervisor with a new tracker, without restarting the gateway (C7 Admin)."""
+        record = self._require(device_id)
+        if self.abandoned.gateway_full:
+            raise ResetRefusedError(
+                f"{self.abandoned.gateway_count} abandoned transport threads in the gateway "
+                f"(limit {self.abandoned.gateway_limit}); restart the gateway"
+            )
+        released = self.abandoned.release_device(device_id)
+        old, record.supervisor = record.supervisor, None
+        if old is not None:
+            if old.call_started_at is not None:
+                ident = old.abandon()
+                self.abandoned.add(device_id, ident)
+                self.abandoned.release_device(device_id)
+            else:
+                await old.stop()
+        self._end_pending(record, CommandStatus.DEVICE_OFFLINE)
+        LOG.warning("device reset device=%s released_threads=%d", device_id, released)
+        if record.runnable and self._started:
+            self._start_supervisor(record, fresh=True)
+        return ResetResult(device_id, released, self.abandoned.gateway_count, record.generation)
+
+    # --- admin primitives (BR4.17, BR4.18) ----------------------------------------------
+
+    def _online_supervisor(self, record: _Device) -> DeviceSupervisor:
+        supervisor = record.supervisor
+        if record.state.connection_state is not ConnectionState.ONLINE or supervisor is None:
+            raise DeviceOfflineError(
+                f"device {record.device_id} is {record.state.connection_state.value}"
+            )
+        return supervisor
+
+    async def read_dps(self, device_id: str) -> RawDpsSnapshot:
+        """A fresh raw read through the supervisor queue (BR4.18)."""
+        record = self._require(device_id)
+        supervisor = self._online_supervisor(record)
+        try:
+            dps = await supervisor.read(JobKind.ADMIN)
+        except TransportError as error:
+            raise DeviceOfflineError(
+                f"device {device_id} read failed: {type(error).__name__}"
+            ) from None
+        return RawDpsSnapshot(device_id, dict(dps), self._now_iso())
+
+    async def raw_write(self, device_id: str, dp: str, value: Any) -> None:
+        """One raw DP write through the queue; the caller checked ``confirmed`` (BR4.17)."""
+        record = self._require(device_id)
+        supervisor = self._online_supervisor(record)
+        if record.book.busy() or self._memory.pending(device_id):
+            raise DeviceBusyError(f"device {device_id} has a command in progress")
+        LOG.warning("raw write device=%s dp=%s source=admin", device_id, dp)
+        try:
+            await supervisor.submit(JobKind.ADMIN, lambda transport: transport.write_dp(dp, value))
+        except TransportError as error:
+            raise DeviceOfflineError(
+                f"device {device_id} write failed: {type(error).__name__}"
+            ) from None
+
+    # --- devices added and removed at run time (BR1.9, BR1.10) ----------------------
+
+    def add_device(self, spec: DeviceSpec) -> DeviceView | None:
+        """Register a new device, start its supervisor and publish ``DeviceAdded``."""
+        device_id = spec.config.device_id
+        if device_id in self._devices:
+            raise ValueError(f"device {device_id} is already registered")
+        record = self._record(spec)
+        self._devices[device_id] = record
+        if record.runnable and self._started:
+            self._start_supervisor(record, fresh=True)
+        view = self._view(record)
+        if view is not None:
+            self._publish(DeviceAddedEvent(view))
+        return view
+
+    async def remove_device(
+        self, device_id: str, *, reserved: bool = True, publish: bool = True
+    ) -> None:
+        """Stop the supervisor, end pending commands, publish ``DeviceRemoved``.
+
+        ``publish=False`` lets the caller save the files first and then call
+        ``publish_removed`` (order of BR1.10).
+        """
+        record = self._require(device_id)
+        self._end_pending(record, CommandStatus.DEVICE_OFFLINE)
+        supervisor, record.supervisor = record.supervisor, None
+        del self._devices[device_id]
+        if supervisor is not None:
+            with contextlib.suppress(Exception):
+                await supervisor.stop()
+        if publish:
+            self.publish_removed(device_id, reserved=reserved)
+
+    def publish_removed(self, device_id: str, *, reserved: bool) -> None:
+        self._publish(DeviceRemovedEvent(device_id, reserved))

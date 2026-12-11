@@ -1,4 +1,4 @@
-"""Tests for bridge version zero (plan Step 20)."""
+"""Tests for the bridge (plan Step 20 of U1; on top of the C7 StateSync since U4 Step 12)."""
 
 from __future__ import annotations
 
@@ -15,10 +15,12 @@ from typing import Any
 import pytest
 
 from gateway.bridge import MAX_LINE_BYTES, BridgeServer, message_validator
-from gateway.config import DeviceConfig, SecretSource
+from gateway.clock import SystemClock, system_random
 from gateway.profiles import ProfileLibrary
 from gateway.registry import AllocationStatus, ChannelAllocation
-from gateway.state import ConnectionState, ManagedDevice, StateSync
+from gateway.registry.config import DeviceConfig, SecretSource
+from gateway.state.model import ConnectionState
+from gateway.state.statesync import DeviceSpec, StateSync, SyncSettings
 from gateway.transport.fake import FakeDevice, FakeTuyaTransport
 from gateway.validation import validate
 
@@ -84,15 +86,15 @@ async def bridge(
     tmp_path: Path, heartbeat: tuple[float, float] = (5.0, 15.0)
 ) -> AsyncIterator[Setup]:
     transport = FakeTuyaTransport(FakeDevice("test-sim", confirm_delay=0.05))
-    device = ManagedDevice(
+    spec = DeviceSpec(
         DeviceConfig("test-sim", "Sim", "test-sim-ac", "192.0.2.10", SecretSource("A", "B")),
-        ChannelAllocation("test-sim", 16, 16, AllocationStatus.ACTIVE, "t"),
+        ChannelAllocation("test-sim", 16, 16, AllocationStatus.ACTIVE, "t", subdevice_id=2),
         ProfileLibrary().get("test-sim-ac"),
-        transport,
+        lambda: transport,
         ConnectionState.CONNECTING,
-        subdevice_id=2,
     )
-    sync = StateSync([device], 0.5)
+    settings = SyncSettings(command_confirm_s=0.5, min_interval_ms=0, poll_interval_s=3600.0)
+    sync = StateSync([spec], settings, SystemClock(), system_random())
     statuses: list[dict[str, Any]] = []
     server = BridgeServer(tmp_path / "b.sock", sync, 0.5, statuses.append, heartbeat)
     sync.start()

@@ -22,6 +22,14 @@ absent). They have not been reviewed by a lawyer; see the disclaimer in
 | rpds-py | 2026.9.1 | MIT | https://pypi.org/project/rpds-py/ |
 | attrs | 26.1.0 | MIT | https://pypi.org/project/attrs/ |
 | typing-extensions | 4.16.0 | PSF-2.0 | https://pypi.org/project/typing-extensions/ |
+| cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause | https://pypi.org/project/cryptography/ |
+| cffi | 2.1.1 | MIT-0 | https://pypi.org/project/cffi/ (dependency of cryptography) |
+| pycparser | 3.12 | BSD-3-Clause | https://pypi.org/project/pycparser/ (dependency of cffi) |
+
+The license texts of the runtime packages are in `LICENSES/`: `MIT.txt`,
+`PSF-2.0.txt`, `Apache-2.0.txt` and `BSD-3-Clause.txt` (cryptography is
+offered under either of the last two), and `MIT-0.txt` (cffi). The wheels in
+the image also carry their own license files in `site-packages`.
 
 ## Development and CI Python dependencies (not shipped in the image)
 

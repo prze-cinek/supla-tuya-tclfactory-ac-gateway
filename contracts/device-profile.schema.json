@@ -47,7 +47,15 @@
         "minimum": {"type": ["number", "null"]},
         "maximum": {"type": ["number", "null"]},
         "step": {"type": ["number", "null"]},
-        "mode_dependency": {"type": "object", "description": "Modes in which the function works."},
+        "mode_dependency": {
+          "type": "object",
+          "description": "Modes in which the function works (U4 loader): {modes: [cool, heat, ...]}. Outside these modes a command for the function is rejected (BR3.4).",
+          "additionalProperties": false,
+          "required": ["modes"],
+          "properties": {
+            "modes": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+          }
+        },
         "unsupported": {"type": "boolean"},
         "confidence": {
           "enum": [

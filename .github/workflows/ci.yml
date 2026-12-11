@@ -57,7 +57,7 @@ jobs:
         run: make check-online
 
   image-e2e:
-    name: image-e2e (make check steps 8-9)
+    name: image-e2e (make check steps 8-10)
     needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -89,3 +89,6 @@ jobs:
         run: make image IMAGE_CACHE_FROM=type=gha IMAGE_CACHE_TO=type=gha,mode=max
       - name: 9 end-to-end in the container
         run: make e2e
+      - name: 10 resources (report only, NFR2.10)
+        continue-on-error: true
+        run: make resources-quick
