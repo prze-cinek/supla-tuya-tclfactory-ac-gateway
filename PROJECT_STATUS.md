@@ -23,8 +23,8 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Poprawki szkieletu po teście w SUPLA Cloud i recenzji kodu (Step 26) | ukończone lokalnie; ponowny `make e2e-cloud` czeka na autora | `skeleton-fixes: main thermometer channel, stable subdevice ids, review follow-ups` |
 | Faza 5: rdzeń Pythona (jednostka U4 `u4-core-runtime`) | ukończona lokalnie; `make check` zielone | `u4-core-runtime: core runtime with registry, secret store, profiles, state sync, observability and admin socket` |
 | Fazy 2 i 4: transport Tuya LAN, badania i diagnostyka (jednostka U3 `u3-tuya-research-diagnostics`) | ukończone lokalnie; `make check` zielone; sesje P1 i P2 czekają na autora | `u3-tuya-research-diagnostics` |
-| Fazy 3 i 7: kontrakt mostu v2, kanały dodatkowe, dokumenty i ADR 0003–0007 (jednostka U5 `u5-bridge-contract`) | ukończone lokalnie; `make check` zielone; commit po podsumowaniu A–G | `u5-bridge-contract` (jeszcze nie zrobiony) |
-| Faza 6: pełny proces SUPLA (jednostka U6 `u6-supla-gateway`) | ukończona lokalnie; `make check` zielone; commit po podsumowaniu A–G; sesje P1 i P2 czekają na autora | `u6-supla-gateway` (jeszcze nie zrobiony) |
+| Fazy 3 i 7: kontrakt mostu v2, kanały dodatkowe, dokumenty i ADR 0003–0007 (jednostka U5 `u5-bridge-contract`) | ukończone lokalnie; `make check` zielone | `u5-bridge-contract` (`e828def`, `88a898b`) |
+| Faza 6: pełny proces SUPLA (jednostka U6 `u6-supla-gateway`) | ukończona lokalnie; `make check` zielone; przegląd kodu READY; sesje P1 i P2 czekają na autora | `u6-supla-gateway` (`d6b5429`) |
 
 ---
 
