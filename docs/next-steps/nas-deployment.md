@@ -72,7 +72,10 @@ docker compose logs --tail 50
 `gateway health` pokazuje stan procesu SUPLA, mostu, rejestracji w SUPLA
 Cloud (`registration`) i urządzeń. Bez `SUPLA_EMAIL` albo `SUPLA_SERVER`
 rejestracja ma stan `error` z `last_error: not_configured: <zmienna>`, a
-rdzeń działa dalej.
+rdzeń działa dalej. Od obrazu z U6 bramka tworzy tożsamość SUPLA
+(`data/supla/identity`) dopiero przy pierwszym starcie z obiema zmiennymi
+ustawionymi; w logu jest wtedy linia `.../supla/identity: new identity
+created`.
 
 ## 5. Kopia zapasowa danych bez `make`
 
@@ -118,7 +121,7 @@ Przy jednym urządzeniu SUPLA dwa kontenery nie mogą działać naraz.
 4. Sprawdzenie jak w punkcie 4.
 
 Pierwsza aktualizacja do obrazu z U5 zmienia format `channels.json`; przed
-nią przeczytaj punkt 11.
+nią przeczytaj punkt 11. Aktualizację do obrazu z U6 opisuje punkt 12.
 
 ## 8. Wycofanie wersji
 
@@ -135,7 +138,8 @@ pierwszego startu obrazu U4. Obraz U4 przy pierwszym starcie zapisuje
 nie czyta. Stara wersja pliku zostaje na wolumenie jako
 `channels.json.v1.bak`, ale przywrócenie całej kopii jest pewniejsze.
 
-Wycofanie z obrazu U5 do obrazu U4 albo U1 opisuje punkt 11.
+Wycofanie z obrazu U5 do obrazu U4 albo U1 opisuje punkt 11, a wycofanie z
+obrazu U6 punkt 12.
 
 ## 9. Sekrety urządzeń z Docker secrets (opcjonalnie)
 
@@ -270,6 +274,207 @@ kanałów utworzonych w U6).
 
 Na komputerze z repozytorium całą kopię przywraca
 `make restore-data BACKUP=<plik>`.
+
+## 12. Aktualizacja do obrazu z U6 (proces SUPLA) i powrót
+
+Obraz z U6 ma pełny proces SUPLA: kanały HVAC, termometry, kanały
+dodatkowe, harmonogram tygodniowy i trwałą konfigurację SUPLA w
+`data/supla/`. Polecenia wpisujesz na NAS w katalogu z
+`docker-compose.yml`; `make` nie jest potrzebny.
+
+### 12.1. Dokładna sekwencja aktualizacji
+
+Między `docker compose stop` a `docker compose up -d` nie działa żaden
+kontener bramki, więc kopia jest stanem sprzed aktualizacji, a stary obraz
+nie zmieni danych po kopii. W odróżnieniu od bloku z punktu 5 tu **nie ma**
+`docker compose start` po kopii.
+
+```bash
+cd /volume1/docker/supla-gateway            # katalog z docker-compose.yml
+docker compose stop
+docker run --rm --user 0 --entrypoint /bin/sh \
+  -v "$PWD/data":/data:ro -v "$PWD":/backup gateway:<stary sha> \
+  -c "tar -C /data --numeric-owner -cpzf /backup/data-backup-$(date +%Y%m%d-%H%M%S)-<stary sha>.tar.gz . \
+      && chmod 0600 /backup/data-backup-*.tar.gz"
+# tu NIE ma docker compose start
+docker load -i gateway-<nowy sha>.tar.gz
+# edycja .env: GATEWAY_IMAGE_TAG=<nowy sha> oraz nowa linia TZ=Europe/Warsaw
+docker compose config | grep -E 'TZ|image'
+docker compose up -d
+docker compose ps
+```
+
+Sprawdzenie po starcie:
+
+```bash
+docker exec supla-tuya-gateway gateway status --lang pl
+docker exec supla-tuya-gateway gateway health
+docker run --rm --user 0 --entrypoint /bin/sh -v "$PWD/data":/data:ro gateway:<nowy sha> \
+  -c "ls -la /data/supla && find /data/supla -perm /077"   # druga lista ma być pusta
+```
+
+`gateway status` ma pokazać `supla_process` = `running`, a po rejestracji
+`registration` = `registered`. Katalog `data/supla/` ma tryb 0700, a każdy
+plik w nim 0600 (właściciel 10001):
+
+| Plik | Co zawiera |
+|---|---|
+| `identity` | GUID i AUTHKEY bramki (tworzony raz, przy pierwszym starcie z `SUPLA_EMAIL` i `SUPLA_SERVER`) |
+| `config.json` | konfiguracja zapisana przez SUPLA Cloud, m.in. harmonogram tygodniowy |
+| `channels-registered.json` | kanały zarejestrowane w SUPLA Cloud (powstaje po pierwszej rejestracji) |
+| `rejected` | znacznik odrzucenia rejestracji przez SUPLA Cloud (tylko po odrzuceniu) |
+| `blocked-reason` | powód zatrzymania procesu SUPLA (tylko w stanie `blocked`) |
+| `identity-backup-<czas>/` | stare pliki po resecie tożsamości (punkt 12.5), nigdy nie są usuwane automatycznie |
+
+Pierwszy start obrazu U6 z tą samą tożsamością dodaje kanały dodatkowe do
+istniejącego urządzenia w SUPLA Cloud. Czy SUPLA Cloud przyjmie je bez
+włączenia rejestracji, czy zgłosi konflikt kanałów, nie zostało sprawdzone
+(`UNVERIFIED`, `REQUIRES_PHYSICAL_DEVICE`). Gdy `gateway status` nie dojdzie
+do `registered`, zobacz punkty 12.4 i 12.5.
+
+### 12.2. Strefa czasowa (`TZ`)
+
+Harmonogram tygodniowy SUPLA liczy godzinę i dzień tygodnia z zegara
+kontenera. `docker-compose.yml` ustawia `TZ: ${TZ:-Europe/Warsaw}`, a w
+`.env` możesz to zmienić (linia `TZ=Europe/Warsaw`). Ustaw tę samą strefę,
+którą Twoje konto ma w SUPLA Cloud.
+
+- Obraz nie ma `ENV TZ`. Kontener uruchomiony poza Compose (np. `docker run`
+  bez `-e TZ=...` albo utworzony w GUI UGOS bez tej zmiennej) liczy
+  harmonogram w UTC, czyli w Polsce o 1 h (zima) albo 2 h (lato) za wcześnie.
+- Bramka nie bierze czasu z SUPLA Cloud; zależy od zegara NAS (NTP w UGOS).
+- Znaczniki czasu w logach zostają w UTC.
+
+Sprawdzenie: `docker compose config | grep TZ`.
+
+### 12.3. Harmonogram i ograniczenie trybów `dry`/`fan`
+
+- **Zasada harmonogramu (decyzja 2B).** Gdy kanał HVAC jest w trybie
+  harmonogramu, program wygrywa ze zmianami z pilota i aplikacji Smart Life:
+  bramka przywraca program komendą, najwyżej raz na 60 s na urządzenie.
+  Żeby pilot znowu miał pierwszeństwo, przełącz kanał w aplikacji SUPLA na
+  tryb ręczny (wyłącz harmonogram kanału). W trybie ręcznym kanał pokazuje
+  zawsze stan potwierdzony przez klimatyzator.
+- **Ograniczenie 1B.** `supla-device` v26.12 nie obsługuje trybów `dry`
+  (osuszanie) i `fan` (wentylator). Gdy klimatyzator potwierdzi taki tryb,
+  kanał HVAC w aplikacji SUPLA pokazuje `OFF`, choć urządzenie działa.
+  Ten `OFF` nie wysyła komendy. Wyłączenie z aplikacji SUPLA nie jest wtedy
+  możliwe jednym krokiem, bo kanał już pokazuje `OFF`. **Obejście:** wybierz
+  w aplikacji tryb (np. `COOL`), a potem `OFF`, albo wyłącz klimatyzator
+  pilotem lub panelem urządzenia. To samo ograniczenie pokazuje
+  `gateway status`.
+- W trybie harmonogramu potwierdzony `dry`/`fan` z pilota ma pierwszeństwo
+  przed programem, aż urządzenie wróci do trybu dostępnego w SUPLI. Wyjątek:
+  nowy punkt programu z `OFF` wyłącza urządzenie.
+- Działanie harmonogramu na prawdziwym klimatyzatorze nie zostało sprawdzone
+  (`UNVERIFIED`, `REQUIRES_PHYSICAL_DEVICE`).
+
+### 12.4. Stan `blocked`
+
+Gdy plik w `data/supla/` jest uszkodzony albo reset tożsamości nie skończył
+się, proces SUPLA kończy się kodem 4 i nie jest restartowany. Rdzeń i
+urządzenia działają dalej, ale kontener po ok. 15 s ma stan `unhealthy`
+(przy blokadzie od pierwszego startu dopiero po okresie startowym, ok. 75 s).
+Kontener nie wpada w pętlę restartów.
+
+1. `docker compose logs --tail 100`: linia `ERROR` z nazwą pliku, kodem
+   (`identity_corrupt`, `channel_registry_corrupt`, `reset_in_progress`,
+   `io_error`) i odsyłaczem do tego dokumentu.
+2. `docker exec supla-tuya-gateway gateway status --lang pl` pokazuje
+   `supla_process: blocked`, powód i instrukcję.
+3. Naprawa: przywróć uszkodzony plik z kopii (punkt 6) albo całą kopię.
+   Bramka nigdy nie nadpisuje uszkodzonego pliku sama. Plik `identity`
+   usuń tylko wtedy, gdy chcesz zarejestrować bramkę jako nowe urządzenie.
+4. `docker compose restart`, potem sprawdzenie jak w punkcie 12.1.
+
+### 12.5. Ponowna rejestracja: `gateway supla-identity reset`
+
+Gdy SUPLA Cloud odrzuci bramkę (urządzenie usunięte z konta albo
+rejestracja wyłączona), proces zapisuje znacznik `data/supla/rejected` i
+przestaje łączyć się z SUPLA Cloud, także po restarcie. `gateway status`
+pokazuje wtedy `rejected_*` z instrukcją.
+
+1. W SUPLA Cloud włącz rejestrację nowych urządzeń.
+2. Zresetuj tożsamość (nazwa to `gateway.name` z `gateway.yaml`):
+
+   ```bash
+   docker exec -it supla-tuya-gateway gateway supla-identity reset \
+     --confirm "<gateway.name z gateway.yaml>" --lang pl
+   ```
+
+3. Bramka przenosi `config.json`, `channels-registered.json`, `rejected` i
+   `identity` do `data/supla/identity-backup-<czas>/`, uruchamia proces
+   SUPLA od nowa (przerwa najwyżej 20 s, kontener zostaje `healthy`) i
+   rejestruje się jako nowe urządzenie z nową tożsamością. Dodaj je do
+   swojego konta w SUPLA Cloud. Harmonogram trzeba ustawić od nowa.
+
+Odmowy (kod wyjścia 1, nic nie zostaje zmienione):
+
+- `confirm_mismatch`: `--confirm` nie zgadza się z `gateway.name`;
+- `supla_not_rejected`: SUPLA Cloud nie odrzucił bramki (brak znacznika);
+- `device_busy`: proces SUPLA właśnie się restartuje, spróbuj za minutę;
+- `reset_timeout` albo `io_error`: reset wycofany, zostaje stara tożsamość.
+
+Przerwany reset (zanik zasilania, `docker compose stop`) bramka kończy albo
+wycofuje przy następnym starcie. Katalogi `identity-backup-*` zawierają stary
+GUID i AUTHKEY; usuwasz je ręcznie, gdy wiesz, że nie wrócisz do starej
+tożsamości:
+
+```bash
+docker run --rm --user 0 --entrypoint /bin/sh -v "$PWD/data":/data gateway:<sha> \
+  -c "rm -rf /data/supla/identity-backup-<znacznik czasu>"
+```
+
+### 12.6. Powrót do poprzedniego obrazu
+
+Powrót z obrazu U6 do obrazu U5 albo starszego zawsze wymaga przywrócenia
+całej kopii sprzed aktualizacji (punkt 12.1). Starsze obrazy nie znają
+znacznika `rejected` ani rejestru kanałów i mogłyby łączyć się z SUPLA Cloud
+mimo odrzucenia. Tu też **nie ma** `docker compose start` z punktu 6:
+
+```bash
+docker compose stop
+docker run --rm --user 0 --entrypoint /bin/sh \
+  -v "$PWD/data":/data -v "$PWD":/backup:ro gateway:<stary sha> \
+  -c "find /data -mindepth 1 -delete && tar -C /data --numeric-owner -xpzf /backup/data-backup-<czas>-<stary sha>.tar.gz"
+# edycja .env: GATEWAY_IMAGE_TAG=<stary sha>
+docker compose up -d
+docker compose ps
+```
+
+Sprawdzenie jak w punkcie 4. Poprzednie obrazy z tagiem SHA zostają w
+Dockerze na NAS (co najmniej bieżący i poprzedni, punkt 3).
+
+**Co przepada przy powrocie z całej kopii.** Wszystko, co zmieniło się w
+`data/` po kopii z punktu 12.1:
+
+- urządzenia dodane w panelu po aktualizacji, każda zmiana magazynu
+  sekretów (`secrets/store.enc`) i ich przydziały w `channels.json`;
+- harmonogram i inne ustawienia zapisane przez SUPLA Cloud w
+  `data/supla/config.json` (SUPLA Cloud może je nadpisać przy następnej
+  rejestracji, `UNVERIFIED`);
+- pliki U6 w `data/supla/`: `channels-registered.json`, `rejected`,
+  `blocked-reason` i katalogi `identity-backup-*` z resetów po aktualizacji;
+- nowa tożsamość z resetu zrobionego po aktualizacji: kopia ma starą
+  tożsamość, a powrót do niej przywraca urządzenie, które SUPLA Cloud mogło
+  już usunąć;
+- logi w `data/logs/` z czasu pracy obrazu U6.
+
+**Objaw powrotu do U5 po rejestracji kanałów dodatkowych przez U6**
+(`UNVERIFIED`, `REQUIRES_PHYSICAL_DEVICE`). Obraz U5 z tą samą tożsamością
+zgłasza mniej kanałów. Możliwe objawy:
+
+- SUPLA Cloud przyjmuje rejestrację: kanały dodatkowe są w aplikacji SUPLA
+  offline albo znikają, kanały główne działają, `gateway status` pokazuje
+  `registered`;
+- SUPLA Cloud odrzuca rejestrację: w `docker compose logs` jest linia
+  rejestracji z kodem innym niż sukces, `gateway status` nie pokazuje
+  `registered`, a obraz U5 ponawia połączenia (nie zna znacznika
+  `rejected`).
+
+W obu przypadkach naprawą jest ponowna aktualizacja do obrazu U6 z jego
+danymi (punkt 12.1) albo, gdy chcesz zostać na U5, ręczne usunięcie kanałów
+dodatkowych w SUPLA Cloud.
 
 ## Ograniczenia
 

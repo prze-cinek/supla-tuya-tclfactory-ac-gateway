@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import random
 import time
+from collections.abc import Awaitable
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -43,6 +44,27 @@ class SystemClock:
 
     async def sleep(self, seconds: float) -> None:
         await asyncio.sleep(seconds)
+
+
+async def finishes_within(work: Awaitable[object], clock: Clock, seconds: float) -> bool:
+    """Wait for ``work`` at most ``seconds`` on ``clock``; ``True`` when it finished in time.
+
+    Unlike ``asyncio.wait_for`` the limit follows the injected clock, so tests
+    with a manual clock decide when it passes. Work that did not finish is
+    cancelled.
+    """
+    task = asyncio.ensure_future(work)
+    timer = asyncio.ensure_future(clock.sleep(seconds))
+    try:
+        done, _ = await asyncio.wait({task, timer}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for pending in (task, timer):
+            if not pending.done():
+                pending.cancel()
+    if task in done:
+        task.result()  # re-raise an exception of the work
+        return True
+    return False
 
 
 def system_random() -> RandomSource:

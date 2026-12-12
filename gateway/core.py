@@ -314,6 +314,8 @@ class CoreRuntime:
         self.transports: TransportFactory | None = None
         self.sync: StateSync | None = None
         self.bridge_probe: Callable[[], bool] | None = None
+        self.supla_process_probe: Callable[[], Mapping[str, Any]] | None = None
+        """State of the SUPLA process for ``status()`` (U6 OD-U6-5), set by ``gateway run``."""
         self.channel_error: str | None = None
         self._devices: dict[str, DeviceConfig] = {}
         self._rejected: list[RejectedDevice] = []
@@ -955,6 +957,7 @@ class CoreRuntime:
             self._config().effective_settings(),
             secret_store_reason=store.lock_reason.value if store.lock_reason else None,
             problems=self._problems(),
+            supla_process=self.supla_process_probe() if self.supla_process_probe else None,
         )
 
     def _problems(self) -> list[str]:

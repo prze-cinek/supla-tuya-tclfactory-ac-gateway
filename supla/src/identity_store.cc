@@ -154,13 +154,20 @@ bool IsUsable(const IdentityResult& result) {
 
 std::string IdentityStore::FilePath() const { return directory_ + kFileName; }
 
-IdentityResult IdentityStore::LoadOrCreate() const {
+IdentityResult IdentityStore::LoadOrCreate() const { return LoadOrCreate(true); }
+
+IdentityResult IdentityStore::LoadOrCreate(bool may_create) const {
   struct stat info {};
   if (lstat(FilePath().c_str(), &info) == 0) {
     return Load();
   }
   if (errno != ENOENT) {
     return Failure(IdentityStatus::kIoError, FilePath() + ": cannot be read (" + ErrnoText() + ")");
+  }
+  if (!may_create) {
+    return Failure(IdentityStatus::kAbsent,
+                   FilePath() + ": no identity yet; it is created on the first start with " +
+                       "SUPLA_EMAIL and SUPLA_SERVER set");
   }
   return Create();
 }

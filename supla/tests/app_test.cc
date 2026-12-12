@@ -12,154 +12,18 @@
 #include <string>
 #include <vector>
 
+#include "fake_platform.h"
 #include "test_server.h"
 
 namespace gateway {
 namespace {
 
-using testing::MakeTempDir;
-using testing::Snapshot;
-using testing::TestServer;
+using testing::Connect;
+using testing::Harness;
+using testing::MakeApp;
+using testing::Prepare;
+using testing::RunUntil;
 using testing::Welcome;
-
-struct PortState {
-  HvacSettings settings;
-  bool online = false;
-  int applied = 0;
-  int main_thermometer = kNoThermometer;
-};
-
-struct ThermometerState {
-  std::uint8_t subdevice_id = 0;
-  std::optional<double> temperature;
-  bool online = false;
-  int updates = 0;
-};
-
-// What the fake platform records; the tests read and change it.
-struct PlatformRecord {
-  std::map<int, std::uint8_t> channels;
-  std::map<int, PortState> ports;
-  std::map<int, ThermometerState> thermometers;
-  bool began = false;
-  bool begin_result = true;
-  std::string begin_server;
-  std::string begin_email;
-  std::string guid;
-  int iterations = 0;
-  int status = 5;
-  std::vector<std::string> details;
-};
-
-class FakePort : public HvacPort {
- public:
-  explicit FakePort(PortState* state) : state_(state) {}
-  void Apply(const HvacSettings& settings) override {
-    state_->settings = settings;
-    ++state_->applied;
-  }
-  HvacSettings Read() override { return state_->settings; }
-  void SetOnline(bool online) override { state_->online = online; }
-
- private:
-  PortState* state_;
-};
-
-class FakeThermometer : public ThermometerPort {
- public:
-  explicit FakeThermometer(ThermometerState* state) : state_(state) {}
-  void SetTemperature(std::optional<double> celsius) override {
-    state_->temperature = celsius;
-    ++state_->updates;
-  }
-  void SetOnline(bool online) override { state_->online = online; }
-
- private:
-  ThermometerState* state_;
-};
-
-class FakePlatform : public SuplaPlatform {
- public:
-  explicit FakePlatform(PlatformRecord* record) : record_(record) {}
-  std::unique_ptr<HvacPort> CreateHvac(int channel_number, std::uint8_t subdevice_id,
-                                       int main_thermometer_channel) override {
-    record_->channels[channel_number] = subdevice_id;
-    record_->ports[channel_number].main_thermometer = main_thermometer_channel;
-    return std::make_unique<FakePort>(&record_->ports[channel_number]);
-  }
-  std::unique_ptr<ThermometerPort> CreateThermometer(int channel_number,
-                                                     std::uint8_t subdevice_id) override {
-    record_->thermometers[channel_number].subdevice_id = subdevice_id;
-    return std::make_unique<FakeThermometer>(&record_->thermometers[channel_number]);
-  }
-  bool Begin(const Identity& identity, const std::string& server,
-             const std::string& email) override {
-    record_->began = true;
-    record_->begin_server = server;
-    record_->begin_email = email;
-    record_->guid = ToHex(identity.guid);
-    return record_->begin_result;
-  }
-  void Iterate() override { ++record_->iterations; }
-  int Status() override { return record_->status; }
-  void SendSubdeviceDetails(std::uint8_t subdevice_id, const std::string& name,
-                            const std::string& serial) override {
-    record_->details.push_back(std::to_string(subdevice_id) + ":" + name + ":" + serial);
-  }
-
- private:
-  PlatformRecord* record_;
-};
-
-// One test setup: a temporary data directory, the test bridge server and the fake platform.
-// Fill it with Prepare().
-struct Harness {
-  std::string data_dir;
-  AppConfig config;
-  PlatformRecord record;
-  FakePlatform platform{&record};
-  std::unique_ptr<TestServer> server;
-  std::uint64_t now = 1000;
-};
-
-void Prepare(Harness* harness, bool configured = false) {
-  harness->data_dir = MakeTempDir();
-  harness->config.data_dir = harness->data_dir;
-  harness->config.bridge_socket = harness->data_dir + "/bridge.sock";
-  if (configured) {
-    harness->config.email = "author@example.invalid";
-    harness->config.server = "svr.example.invalid";
-  }
-  harness->server = std::make_unique<TestServer>(harness->config.bridge_socket);
-}
-
-std::unique_ptr<GatewayApp> MakeApp(Harness* harness) {
-  return std::make_unique<GatewayApp>(harness->config, &harness->platform, 77,
-                                      BridgeClientOptions{10, 20});
-}
-
-template <typename Done>
-bool RunUntil(Harness* harness, GatewayApp* app, Done done, int steps = 300) {
-  for (int step = 0; step < steps; ++step) {
-    harness->now += 10;
-    app->Iterate(harness->now);
-    harness->server->Accept();
-    if (done()) {
-      return true;
-    }
-    usleep(500);
-  }
-  return false;
-}
-
-// Waits for hello, sends welcome and the test snapshot; true when the channels exist.
-bool Connect(Harness* harness, GatewayApp* app) {
-  if (!RunUntil(harness, app, [harness] { return harness->server->Received("hello"); })) {
-    return false;
-  }
-  harness->server->Send(Welcome() + Snapshot());
-  return RunUntil(harness, app, [app] { return app->ChannelsCreated(); });
-}
 
 const char* TestEnvironment(const char* name) {
   static const std::map<std::string, std::string> environment = {

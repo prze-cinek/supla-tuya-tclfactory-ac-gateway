@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
-// SUPLA-process side of the bridge (contract C3 version 2, the skeleton subset).
+// SUPLA-process side of the bridge (contract C3 version 2).
 //
 // Unix domain socket, one JSON object per line, at most 64 KiB per line. The
 // client is driven from the main loop (Iterate) and never blocks it: the
 // socket is non-blocking, so the supla-device loop keeps running (element
 // callbacks must not block). After a lost connection it reconnects with a
 // growing delay; the gateway answers every hello with welcome and snapshot.
+// U6 reads extra_channels, device_added, device_removed and the extra functions
+// of HvacState (fan_speed, swing, features); commands carry them the same way.
 
 #ifndef SUPLA_SRC_BRIDGE_CLIENT_H_
 #define SUPLA_SRC_BRIDGE_CLIENT_H_
@@ -16,11 +18,15 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace gateway {
 
 constexpr std::size_t kMaxLineBytes = std::size_t{64} * 1024;
+
+// Value of a function outside the native HVAC channel (fan_speed, swing, features.*).
+using ExtraValue = std::variant<bool, double, std::string>;
 
 struct HvacState {
   std::optional<bool> power;
@@ -29,6 +35,8 @@ struct HvacState {
   // Room temperature reported by the device; read only, never part of a command.
   // nullopt when unknown (missing or null in the message).
   std::optional<double> current_temperature;
+  // fan_speed, swing and features.<name> (U6 BR2.5); a null value is left out.
+  std::map<std::string, ExtraValue> extras;
 };
 
 bool operator==(const HvacState& left, const HvacState& right);
@@ -39,7 +47,22 @@ struct Capability {
   std::string access;  // writable, read_only, hidden
   std::optional<double> minimum;
   std::optional<double> maximum;
+  std::optional<double> step;
+  std::vector<std::string> values;  // enum functions (mode, fan_speed)
 };
+
+// A SUPLA channel for a function outside the native HVAC channel (C3 v2 ExtraChannel).
+struct ExtraChannel {
+  std::string function;  // fan_speed, swing, features.<name>
+  std::string kind;      // switch, level, measurement
+  int offset = 0;
+  bool active = true;
+  std::string access = "read_only";
+  std::vector<std::string> values;  // level
+};
+
+bool operator==(const ExtraChannel& left, const ExtraChannel& right);
+bool operator!=(const ExtraChannel& left, const ExtraChannel& right);
 
 struct DeviceEntry {
   std::string device_id;
@@ -49,6 +72,7 @@ struct DeviceEntry {
   // SUPLA SubDeviceId computed by the core from every range in channels.json (ADR 0001).
   std::uint8_t subdevice_id = 0;
   std::map<std::string, Capability> capabilities;
+  std::vector<ExtraChannel> extra_channels;  // in the order of their offsets
   HvacState state;
   std::string connection_state;
   std::int64_t state_revision = 0;
@@ -58,6 +82,8 @@ enum class MessageType {
   kWelcome,
   kHeartbeat,
   kSnapshot,
+  kDeviceAdded,
+  kDeviceRemoved,
   kStateUpdate,
   kCommandResult,
   kError,
@@ -72,9 +98,11 @@ struct BridgeMessage {
   double command_confirm_s = 10;
   double heartbeat_interval_s = 5;
   double heartbeat_timeout_s = 15;
-  // snapshot
+  // snapshot; device_added (one device)
   std::vector<DeviceEntry> devices;
-  // state_update, command_result
+  // device_removed
+  bool reserved = false;
+  // state_update, command_result, device_removed
   std::string device_id;
   HvacState state;
   bool has_state = false;

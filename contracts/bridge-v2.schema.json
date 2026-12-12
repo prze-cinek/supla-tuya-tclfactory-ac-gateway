@@ -25,7 +25,7 @@
         "target_temperature": {"type": "number"},
         "current_temperature": {"type": ["number", "null"]},
         "fan_speed": {"type": ["string", "null"]},
-        "swing": {"type": ["string", "null"]},
+        "swing": {"type": ["string", "boolean", "null"]},
         "features": {
           "type": "object",
           "additionalProperties": {"type": ["boolean", "string", "number"]}

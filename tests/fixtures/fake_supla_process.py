@@ -3,7 +3,10 @@
 Usage: ``python fake_supla_process.py <mode>``
 
 - ``env``: print the environment as one JSON line and exit 0.
-- ``exit``: exit with code 3 at once.
+- ``exit``: exit with code 1 at once (an unexpected exit: backoff).
+- ``exit3``: exit with code 3 at once (the channel set changed: restart now).
+- ``exit4``: write ``blocked-reason`` (``identity_corrupt``) in
+  ``$GATEWAY_DATA_DIR/supla`` when set, then exit with code 4 (blocked).
 - ``ignore-term``: ignore SIGTERM and sleep (to test SIGKILL after the grace time).
 - ``bridge``: connect to ``GATEWAY_BRIDGE_SOCKET``, send ``hello``, a
   ``supla_status`` and a heartbeat every 0.2 s; exit 0 on SIGTERM.
@@ -63,7 +66,17 @@ def main(mode: str) -> int:
         print(json.dumps(dict(os.environ)), flush=True)
         return 0
     if mode == "exit":
+        return 1
+    if mode == "exit3":
         return 3
+    if mode == "exit4":
+        data_dir = os.environ.get("GATEWAY_DATA_DIR")
+        if data_dir:
+            supla = os.path.join(data_dir, "supla")
+            os.makedirs(supla, mode=0o700, exist_ok=True)
+            with open(os.path.join(supla, "blocked-reason"), "w", encoding="ascii") as handle:
+                handle.write("identity_corrupt\n")
+        return 4
     if mode == "ignore-term":
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         print("ready", flush=True)

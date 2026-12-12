@@ -40,6 +40,16 @@ std::unique_ptr<ThermometerPort> SuplaDevicePlatform::CreateThermometer(int chan
   return std::make_unique<GatewayThermometer>(channel_number, subdevice_id);
 }
 
+std::unique_ptr<ExtraChannelPort> SuplaDevicePlatform::CreateExtra(const ExtraChannel& spec,
+                                                                   int channel_number,
+                                                                   std::uint8_t subdevice_id) {
+  return CreateAdapter(spec, channel_number, subdevice_id);
+}
+
+// Calls onSoftReset (empty for every element), saves element states (no state
+// storage here) and commits GatewayConfig, also without an earlier begin().
+bool SuplaDevicePlatform::PrepareForShutdown() { return SuplaDevice.prepareForShutdown(); }
+
 bool SuplaDevicePlatform::Begin(const Identity& identity, const std::string& server,
                                 const std::string& email) {
   network_ = std::make_unique<Supla::LinuxNetwork>();

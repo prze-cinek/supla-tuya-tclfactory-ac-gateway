@@ -271,7 +271,7 @@ async def test_health_writer_writes_every_five_seconds_with_the_start_time(
 
     def inputs() -> HealthInputs:
         return HealthInputs(
-            supla_running=True,
+            supla_process="running",
             bridge_connected=connected["value"],
             last_bridge_session=None,
             devices={"salon": "offline"},

@@ -18,7 +18,11 @@ with ``raw: true`` (only ``raw_dps`` events: the raw DPs that changed,
 unknown DPs included) and ``device_hash`` with ``protocol_version`` in
 ``list_devices`` and ``read_dps``. U5 adds ``status`` (C7 ``status()``:
 SUPLA status with ``registration_hint``, ``bridge_connected`` and the
-devices; BR4.1). C7 errors are mapped to C5 codes in
+devices; BR4.1). U6 adds ``supla_identity_reset`` (``confirm``: the
+``gateway.name``; result ``{outcome: reset, backup_dir}``; errors
+``invalid``, ``confirm_mismatch``, ``supla_not_rejected``, ``device_busy``,
+``reset_timeout``, ``io_error``; SD-U6-5) and the SUPLA process state in
+``status``. C7 errors are mapped to C5 codes in
 ``error_code``. Every
 answer goes through the redaction list. Several sessions may be open; a
 closed session ends only its own streams.
@@ -35,7 +39,7 @@ import socket
 import struct
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -54,6 +58,7 @@ from gateway.state.model import (
     SubscriptionOverflowError,
     UnknownDeviceError,
 )
+from gateway.supla_identity import IdentityResetError
 
 LOG = logging.getLogger("gateway.admin")
 
@@ -68,6 +73,8 @@ _CREDENTIALS = struct.Struct("3i")
 
 PeerCredentials = tuple[int, int, int]
 """``(pid, uid, gid)`` of the connected process."""
+IdentityReset = Callable[[object], Awaitable[dict[str, Any]]]
+"""``IdentityResetter.reset(confirm)`` (U6 SD-U6-5)."""
 
 ERROR_CODES: tuple[tuple[type[Exception], str], ...] = (
     (UnknownDeviceError, "unknown_device"),
@@ -138,11 +145,13 @@ class AdminServer:
         *,
         peercred: Callable[[socket.socket], PeerCredentials] = read_peercred,
         allowed_uid: int | None = None,
+        identity_reset: IdentityReset | None = None,
     ) -> None:
         self.path = path
         self.core = core
         self.redaction = redaction
         self.peercred = peercred
+        self.identity_reset = identity_reset
         self.allowed_uid = os.getuid() if allowed_uid is None else allowed_uid
         self.sessions: dict[str, AdminSession] = {}
         self._server: asyncio.AbstractServer | None = None
@@ -299,6 +308,8 @@ class AdminServer:
             self._spawn(session, request_id, self._reset(_string(message, "device_id")))
         elif kind == "status":
             self._spawn(session, request_id, self._status())
+        elif kind == "supla_identity_reset":
+            self._spawn(session, request_id, self._identity_reset_request(message.get("confirm")))
         else:
             raise RequestError("invalid", "unknown request type")
 
@@ -312,6 +323,9 @@ class AdminServer:
             data = await work
         except CoreError as error:
             self._error(session, request_id, error_code(error), str(error))
+            return
+        except IdentityResetError as error:
+            self._error(session, request_id, error.code, str(error))
             return
         except Exception:
             LOG.error("admin request failed request=%s", request_id, exc_info=True)
@@ -357,6 +371,12 @@ class AdminServer:
     async def _status(self) -> dict[str, Any]:
         """C7 ``status()`` for ``gateway status`` (U5 BR4.1, NFR9.15), redacted."""
         return self.core.status().to_dict(self.redaction)
+
+    async def _identity_reset_request(self, confirm: object) -> dict[str, Any]:
+        """U6 BR5.4: ``{outcome: reset, backup_dir}``; other fields of the request are ignored."""
+        if self.identity_reset is None:
+            raise IdentityResetError("invalid", "the SUPLA identity reset is not available")
+        return await self.identity_reset(confirm)
 
     def _start_monitor(
         self, session: AdminSession, request_id: str, device_id: str, *, raw: bool = False

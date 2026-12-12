@@ -146,6 +146,28 @@ void Log(Level level, const std::string& module, const std::string& message) {
   std::cout << line << '\n' << std::flush;
 }
 
+bool WarnOnce::First(const std::string& key) {
+  if (keys_.count(key) != 0) {
+    return false;
+  }
+  if (keys_.size() >= limit_) {
+    if (!full_) {
+      full_ = true;
+      gateway::Log(Level::kWarning, "log", "warning limit reached; repeated warnings are dropped");
+    }
+    return false;
+  }
+  keys_.insert(key);
+  return true;
+}
+
+void WarnOnce::Log(Level level, const std::string& module, const std::string& key,
+                   const std::string& message) {
+  if (First(key)) {
+    gateway::Log(level, module, message);
+  }
+}
+
 }  // namespace gateway
 
 extern "C" void supla_vlog(int priority, const char* message) {

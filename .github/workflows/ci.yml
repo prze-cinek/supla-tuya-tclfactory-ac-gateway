@@ -11,17 +11,22 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Manual run: only the slow U6 tests (job slow), see cicd-pipeline.md of U6.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A manual run does not cancel the run of a push to main, and the other way round;
+  # manual runs are never cancelled (the job slow queues them in its own group).
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   checks:
     name: checks (make check steps 1-7, check-online)
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -58,9 +63,10 @@ jobs:
 
   image-e2e:
     name: image-e2e (make check steps 8-10)
+    if: github.event_name != 'workflow_dispatch'
     needs: checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: write # GitHub Actions cache for buildx layers
@@ -92,3 +98,30 @@ jobs:
       - name: 10 resources (report only, NFR2.10)
         continue-on-error: true
         run: make resources-quick
+
+  slow:
+    name: slow (make test-slow, 120 s tests with the real clock)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # A second manual start waits for the first one instead of cancelling it.
+    concurrency:
+      group: slow-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out with full history and submodules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: slow C++ tests (u6slow_)
+        run: make test-slow

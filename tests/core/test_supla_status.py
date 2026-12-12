@@ -137,7 +137,7 @@ def test_br4_3_rejected_registration_keeps_the_health_check_healthy(
     core = offline_core(tmp_path)
     core.report_supla_status(REJECTED)
     inputs = HealthInputs(
-        supla_running=True, bridge_connected=True, last_bridge_session=None, devices={}
+        supla_process="running", bridge_connected=True, last_bridge_session=None, devices={}
     )
     started = datetime(2026, 12, 11, 9, 0, tzinfo=UTC)
     document = health_document(inputs, clock, clock.monotonic(), started)

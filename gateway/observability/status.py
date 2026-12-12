@@ -6,6 +6,11 @@ rejected registration, the instruction code ``registration_hint``
 into an en/pl text. ``bridge_connected`` says whether the SUPLA process has
 an open bridge session.
 
+U6 (OD-U6-3, OD-U6-5) adds the state of the SUPLA process to the SUPLA part:
+``supla_process`` (``running``, ``restarting``, ``paused``, ``down``,
+``blocked``), ``supla_state_age_s``, ``channel_set_restarts`` and, only when
+blocked, ``blocked_reason``.
+
 ``GatewayStatus`` and ``DeviceStatus`` have no field that could hold a Tuya
 ``device_id``, a ``local_key``, a GUID, an AUTHKEY or a password; a leak
 would need a change of the types. ``to_dict`` additionally runs the whole
@@ -123,10 +128,13 @@ class StatusBoard:
         *,
         secret_store_reason: str | None = None,
         problems: Sequence[str] = (),
+        supla_process: Mapping[str, Any] | None = None,
     ) -> GatewayStatus:
+        supla = dict(self.supla)
+        supla.update(supla_process or {})
         return GatewayStatus(
             version=__version__,
-            supla=dict(self.supla),
+            supla=supla,
             bridge_connected=self.bridge_connected,
             secret_store=secret_store,
             devices=tuple(devices),

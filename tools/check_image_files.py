@@ -10,10 +10,12 @@ Allowlist lines (``#`` starts a comment):
   of the image owns it (``/var/lib/dpkg/info/*.list``) or another line allows it.
 
 Always rejected, whatever the allowlist says: a file named ``.env`` or
-``.env.*``, any path with a ``helpers`` directory, ``*.key`` files, and
+``.env.*``, any path with a ``helpers`` directory, ``*.key`` files,
 (U5, NFR3.27, NFR6.6) the contract cases (``bridge-cases``) and the
 dev-only ``hypothesis`` package (``hypothesis/``, ``hypothesis-*.dist-info``,
-``_hypothesis_*`` modules).
+``_hypothesis_*`` modules), and (U6) coverage files of a test build
+(``*.gcda``, ``*.gcno``) and the SUPLA state files (``identity-backup-*``,
+``channels-registered.json``, ``blocked-reason``, ``reset-in-progress``).
 
 Usage: ``python tools/check_image_files.py [--allowlist FILE] EXPORT.tar``
 """
@@ -31,6 +33,8 @@ from typing import IO
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ALLOWLIST = REPO_ROOT / "tools" / "image-allowlist.txt"
 DPKG_LISTS = "/var/lib/dpkg/info/"
+SUPLA_STATE_FILES = frozenset({"channels-registered.json", "blocked-reason", "reset-in-progress"})
+"""State files of the SUPLA process (U6); with ``identity-backup-*`` never in the image."""
 
 
 @dataclass
@@ -100,6 +104,10 @@ def _forbidden(path: str) -> str | None:
         return "a contract case file (contracts/bridge-cases/)"
     if _is_hypothesis(parts, name):
         return "a file of the hypothesis test package"
+    if name.endswith((".gcda", ".gcno")):
+        return "a coverage file of a test build"
+    if name in SUPLA_STATE_FILES or any(part.startswith("identity-backup-") for part in parts):
+        return "a SUPLA state file (U6 data)"
     return None
 
 

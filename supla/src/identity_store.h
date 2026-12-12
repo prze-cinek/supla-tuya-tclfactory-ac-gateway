@@ -24,7 +24,8 @@ struct Identity {
   std::array<std::uint8_t, kIdentityBytes> authkey{};
 };
 
-enum class IdentityStatus { kLoaded, kCreated, kCorrupt, kIoError };
+// kAbsent: no file and creating one was not allowed (LoadOrCreate(false)).
+enum class IdentityStatus { kLoaded, kCreated, kAbsent, kCorrupt, kIoError };
 
 struct IdentityResult {
   IdentityStatus status = IdentityStatus::kIoError;
@@ -45,6 +46,9 @@ class IdentityStore {
 
   // Loads the identity, or creates it when no file exists yet.
   [[nodiscard]] IdentityResult LoadOrCreate() const;
+  // With may_create false a missing file gives kAbsent and nothing is written
+  // (U1 rule: a new identity only when SUPLA_EMAIL and SUPLA_SERVER are set).
+  [[nodiscard]] IdentityResult LoadOrCreate(bool may_create) const;
   [[nodiscard]] std::string FilePath() const;
 
  private:

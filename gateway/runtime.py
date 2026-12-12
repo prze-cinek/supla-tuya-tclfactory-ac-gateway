@@ -17,6 +17,15 @@ identity file on the volume) are registered for redaction.
 
 The child is restarted after an unexpected exit with a delay of 1 s doubled
 up to 60 s; the delay goes back to 1 s after 5 minutes of stable running.
+U6 (RD-U6-3, RD-U6-11) adds the exit codes of the SUPLA process: 3 (the
+channel set changed) restarts it at once without touching the backoff, 4
+(state on disk that will not fix itself) blocks it with the code read from
+``/data/supla/blocked-reason`` until the container restarts. ``pause()`` and
+``resume()`` serve the identity reset (``gateway.supla_identity``): the
+process is stopped, a safety timer resumes it after 20 s only when the reset
+no longer holds the transaction, and a new process starts only when the old
+one ended and no transaction is held. Before every start after ``resume()``
+and after ``registered`` the identity file is read again for redaction.
 Every 5 s the health state is written atomically to
 ``/run/gateway/health.json`` (0600). SIGTERM stops commands (pending ones
 end with ``timeout``), forwards SIGTERM to the child, waits
@@ -32,17 +41,16 @@ import logging
 import os
 import signal
 import sys
-import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, Protocol, TextIO
 
 from gateway.admin import SOCKET_NAME, AdminServer
 from gateway.bridge import BridgeServer
-from gateway.clock import SystemClock
+from gateway.clock import Clock, SystemClock, finishes_within
 from gateway.core import CorePaths, CoreRuntime
 from gateway.observability.errors import ErrorLog, ErrorLogHandler
 from gateway.observability.health import HealthInputs, HealthWriter, read_health
@@ -57,6 +65,7 @@ from gateway.observability.logs import (
 from gateway.observability.redaction import RedactionList
 from gateway.registry.config import LOG_LEVELS, ConfigError, GatewayConfig, TransportKind
 from gateway.secrets.env import RUN_SECRETS_DIR
+from gateway.supla_identity import IdentityResetter, TransactionHold
 from gateway.transport.fake import FakeControlServer
 
 LOG = logging.getLogger("gateway.runtime")
@@ -67,6 +76,14 @@ RESTART_BACKOFF_S = (1.0, 60.0)
 STABLE_RUN_S = 300.0
 RUN_DIR_MODE = 0o700
 IDENTITY_FILE = Path("supla") / "identity"
+BLOCKED_REASON_FILE = Path("supla") / "blocked-reason"
+BLOCKED_REASON_MAX_BYTES = 64
+BLOCKED_REASONS = frozenset({"identity_corrupt", "channel_registry_corrupt", "reset_in_progress"})
+"""Codes the SUPLA process writes before exit code 4 (RD-U6-6); anything else is ``unknown``."""
+EXIT_CHANNEL_SET_CHANGED = 3
+EXIT_BLOCKED = 4
+PAUSE_MAX_S = 20.0
+DEFAULT_GRACE_S = 10.0
 
 CHILD_ENVIRONMENT = (
     "SUPLA_EMAIL",
@@ -170,16 +187,83 @@ def identity_values(data_dir: Path) -> list[str]:
     return values
 
 
+def read_blocked_reason(path: Path) -> str:
+    """The code in ``blocked-reason`` after exit code 4 (RD-U6-3).
+
+    At most 64 bytes; the first line must be one of ``BLOCKED_REASONS``. A
+    missing, empty, too long or unreadable file, or other content, gives
+    ``unknown``. The file is not removed (the next process start does that).
+    """
+    try:
+        with path.open("rb") as handle:
+            data = handle.read(BLOCKED_REASON_MAX_BYTES + 1)
+    except OSError:
+        return "unknown"
+    if not data or len(data) > BLOCKED_REASON_MAX_BYTES:
+        return "unknown"
+    lines = data.decode("ascii", errors="replace").splitlines()
+    code = lines[0] if lines else ""
+    return code if code in BLOCKED_REASONS else "unknown"
+
+
 class ProcessStatus(StrEnum):
     STARTING = "starting"
     RUNNING = "running"
     RESTARTING = "restarting"
     STOPPED = "stopped"
     FAILED = "failed"
+    PAUSED = "paused"
+    BLOCKED = "blocked"
+
+
+class SupervisedProcess(Protocol):
+    """The part of ``asyncio.subprocess.Process`` the supervisor uses (a test seam)."""
+
+    @property
+    def pid(self) -> int: ...
+
+    @property
+    def returncode(self) -> int | None: ...
+
+    @property
+    def stdout(self) -> asyncio.StreamReader | None: ...
+
+    async def wait(self) -> int: ...
+
+    def send_signal(self, sig: int, /) -> None: ...
+
+    def kill(self) -> None: ...
+
+
+Spawner = Callable[[Sequence[str], Mapping[str, str]], Awaitable[SupervisedProcess]]
+
+
+async def spawn_process(
+    command: Sequence[str], environment: Mapping[str, str]
+) -> SupervisedProcess:
+    """Start the SUPLA process with stdout and stderr in one pipe."""
+    return await asyncio.create_subprocess_exec(
+        *command,
+        env=dict(environment),
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+    )
+
+
+class SupervisorBlockedError(RuntimeError):
+    """``pause()`` while the process is blocked: a reset cannot repair damaged files."""
 
 
 class SuplaSupervisor:
-    """Runs the SUPLA process as a child and restarts it with backoff (BR7.1, NFR8.1)."""
+    """Runs the SUPLA process as a child and restarts it (BR7.1, NFR8.1; RD-U6-3, RD-U6-11).
+
+    Exit code 3 restarts at once (``restarting``), 4 blocks without restart
+    (``blocked`` with ``blocked_reason``), any other code restarts with the
+    backoff. ``supla_process`` is the state for health and status:
+    ``running``, ``restarting``, ``paused``, ``down`` or ``blocked``;
+    ``state_since`` is the monotonic time it was entered.
+    """
 
     def __init__(
         self,
@@ -189,6 +273,12 @@ class SuplaSupervisor:
         output: TextIO | None = None,
         backoff: tuple[float, float] = RESTART_BACKOFF_S,
         stable_run_s: float = STABLE_RUN_S,
+        *,
+        clock: Clock | None = None,
+        spawn: Spawner = spawn_process,
+        blocked_reason_file: Path | None = None,
+        before_start: Callable[[], Awaitable[None]] | None = None,
+        grace_s: float = DEFAULT_GRACE_S,
     ) -> None:
         self.name = "supla"
         self.command = list(command)
@@ -197,54 +287,186 @@ class SuplaSupervisor:
         self.output = output
         self.backoff = backoff
         self.stable_run_s = stable_run_s
+        self.clock: Clock = clock or SystemClock()
+        self.spawn = spawn
+        self.blocked_reason_file = blocked_reason_file
+        self.before_start = before_start
+        self.grace_s = grace_s
         self.status = ProcessStatus.STARTING
         self.restart_count = 0
+        self.channel_set_restarts = 0
+        self.blocked_reason: str | None = None
         self.last_exit_code: int | None = None
         self.next_restart_at: str | None = None
-        self.process: asyncio.subprocess.Process | None = None
+        self.process: SupervisedProcess | None = None
+        self._transition: str | None = None
+        self._reported = self.supla_process
+        self.state_since = self.clock.monotonic()
+        self._paused = False
+        self._hold: TransactionHold | None = None
+        self._pause_timer: asyncio.Task[None] | None = None
         self._stopping = asyncio.Event()
+        self._wake = asyncio.Event()
+        self._idle = asyncio.Event()
+        self._changed = asyncio.Event()
         self._grace_s = 0.0
         self._task: asyncio.Task[None] | None = None
+
+    # --- state ------------------------------------------------------------------------
 
     @property
     def running(self) -> bool:
         return self.status is ProcessStatus.RUNNING
 
+    @property
+    def blocked(self) -> bool:
+        return self.status is ProcessStatus.BLOCKED
+
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    @property
+    def process_alive(self) -> bool:
+        return self.process is not None and self.process.returncode is None
+
+    @property
+    def supla_process(self) -> str:
+        """``running``, ``restarting``, ``paused``, ``down`` or ``blocked`` (OD-U6-4)."""
+        if self.status is ProcessStatus.BLOCKED:
+            return "blocked"
+        if self.status is ProcessStatus.PAUSED:
+            return "paused"
+        if self.status is ProcessStatus.RUNNING:
+            return "running"
+        in_transition = self.status in {ProcessStatus.STARTING, ProcessStatus.RESTARTING}
+        if in_transition and self._transition is not None:
+            return self._transition
+        return "down"
+
+    @property
+    def at_rest_point(self) -> bool:
+        """Neither starting nor stopping the process (RD-U6-9 step 1).
+
+        ``running``, or waiting for the backoff after an unexpected exit
+        with no process; a restart after code 3 and ``starting`` are not.
+        """
+        if self.status is ProcessStatus.RUNNING:
+            return True
+        return (
+            self.status is ProcessStatus.RESTARTING
+            and self._transition is None
+            and not self.process_alive
+        )
+
+    def state_age_s(self) -> float:
+        return max(self.clock.monotonic() - self.state_since, 0.0)
+
+    def _set(self, status: ProcessStatus, transition: str | None) -> None:
+        self.status = status
+        self._transition = transition
+        reported = self.supla_process
+        if reported != self._reported:
+            self._reported = reported
+            self.state_since = self.clock.monotonic()
+        changed, self._changed = self._changed, asyncio.Event()
+        changed.set()
+
+    async def wait_change(self, timeout_s: float) -> None:
+        """Return after the next state change or after ``timeout_s``."""
+        await finishes_within(self._changed.wait(), self.clock, timeout_s)
+
+    def block(self, reason: str) -> None:
+        """Stop starting the process until the container restarts (``blocked``)."""
+        self.blocked_reason = reason
+        self._set(ProcessStatus.BLOCKED, None)
+        self._wake.set()
+
+    # --- the loop ----------------------------------------------------------------------
+
     def start(self) -> None:
         self._task = asyncio.create_task(self._run())
 
+    def _must_wait(self) -> bool:
+        """The only check before a start (RD-U6-9): never while paused, blocked or held."""
+        if self._paused or self.status is ProcessStatus.BLOCKED:
+            return True
+        return self._hold is not None and self._hold.held
+
     async def _run(self) -> None:
         delay = self.backoff[0]
-        while not self._stopping.is_set():
-            started = time.monotonic()
-            await self._run_once()
-            if self._stopping.is_set():
-                break
-            if time.monotonic() - started >= self.stable_run_s:
-                delay = self.backoff[0]
-            self.restart_count += 1
-            self.status = ProcessStatus.RESTARTING
-            self.next_restart_at = wall_now()
-            LOG.warning(
-                "supla process exited code=%s restart_count=%d next_restart_s=%g",
-                self.last_exit_code,
-                self.restart_count,
-                delay,
-            )
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._stopping.wait(), delay)
-            delay = min(delay * 2, self.backoff[1])
+        window_start: float | None = None
+        try:
+            while not self._stopping.is_set():
+                self._wake.clear()
+                if self._must_wait():
+                    self._idle.set()
+                    await self._wake.wait()
+                    continue
+                self._idle.clear()
+                if window_start is None:
+                    window_start = self.clock.monotonic()
+                await self._run_once()
+                if self._stopping.is_set():
+                    break
+                if self._paused:
+                    continue
+                if self.last_exit_code == EXIT_CHANNEL_SET_CHANGED:
+                    self._restart_for_channel_set()
+                    continue
+                if self.last_exit_code == EXIT_BLOCKED:
+                    await self._block_from_file()
+                    continue
+                if self.clock.monotonic() - window_start >= self.stable_run_s:
+                    delay = self.backoff[0]
+                window_start = None
+                if await self._back_off(delay) and self._paused:
+                    continue  # a reset interrupted the backoff: the delay stays (RD-U6-9)
+                delay = min(delay * 2, self.backoff[1])
+        finally:
+            self._idle.set()
+
+    def _restart_for_channel_set(self) -> None:
+        """Exit code 3: start again now, without backoff or ``restart_count`` (RD-U6-3)."""
+        self.channel_set_restarts += 1
+        self._set(ProcessStatus.RESTARTING, "restarting")
+        LOG.info(
+            "supla process restart reason=channel_set_changed channel_set_restarts=%d",
+            self.channel_set_restarts,
+        )
+
+    async def _block_from_file(self) -> None:
+        """Exit code 4: no restart; the reason comes only from ``blocked-reason``."""
+        reason = "unknown"
+        if self.blocked_reason_file is not None:
+            reason = await asyncio.to_thread(read_blocked_reason, self.blocked_reason_file)
+        self.block(reason)
+        LOG.error(
+            "supla process blocked reason=%s; it is not restarted until the container "
+            "restarts, see docs/next-steps/",
+            reason,
+            extra={"error_kind": "supla"},
+        )
+
+    async def _back_off(self, delay: float) -> bool:
+        """Wait the restart delay; ``True`` when ``pause()`` or ``stop()`` cut it short."""
+        self.restart_count += 1
+        self._set(ProcessStatus.RESTARTING, None)
+        self.next_restart_at = wall_now()
+        LOG.warning(
+            "supla process exited code=%s restart_count=%d next_restart_s=%g",
+            self.last_exit_code,
+            self.restart_count,
+            delay,
+        )
+        self._idle.set()
+        self._wake.clear()
+        return await finishes_within(self._wake.wait(), self.clock, delay)
 
     async def _run_once(self) -> None:
-        self.status = ProcessStatus.STARTING
+        self._set(ProcessStatus.STARTING, self._transition)
         try:
-            process = await asyncio.create_subprocess_exec(
-                *self.command,
-                env=self.environment,
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-            )
+            process = await self.spawn(self.command, self.environment)
         except OSError as error:
             LOG.error(
                 "supla process cannot start command=%s error=%s",
@@ -258,44 +480,112 @@ class SuplaSupervisor:
         if self._stopping.is_set():
             # stop() came while the process was starting, saw no process to signal and
             # waits for this task: stop the new process here with the same grace time.
-            self.status = await self._terminate(process, self._grace_s)
+            self._set(await self._terminate(process, self._grace_s), None)
+        elif self._paused:
+            await self._terminate(process, self.grace_s)
         else:
-            self.status = ProcessStatus.RUNNING
+            self._set(ProcessStatus.RUNNING, None)
             LOG.info("supla process started pid=%d", process.pid)
         await self._forward_output(process)
         self.last_exit_code = await process.wait()
 
-    async def _forward_output(self, process: asyncio.subprocess.Process) -> None:
-        if process.stdout is None:  # always a pipe here; keeps the type checker exact
+    async def _forward_output(self, process: SupervisedProcess) -> None:
+        stdout = process.stdout
+        if stdout is None:  # always a pipe here; keeps the type checker exact
             return
-        while line := await process.stdout.readline():
+        while line := await stdout.readline():
             forward_line(line.decode("utf-8", errors="replace"), self.redaction, self.output)
 
-    async def _terminate(
-        self, process: asyncio.subprocess.Process, grace_s: float
-    ) -> ProcessStatus:
+    async def _terminate(self, process: SupervisedProcess, grace_s: float) -> ProcessStatus:
         """SIGTERM, wait ``grace_s``, then SIGKILL (BR7.2); the status after the stop."""
         if process.returncode is not None:
             return ProcessStatus.STOPPED
         process.send_signal(signal.SIGTERM)
+        if await finishes_within(process.wait(), self.clock, grace_s):
+            return ProcessStatus.STOPPED
+        LOG.warning("supla process did not stop in %gs, sending SIGKILL", grace_s)
+        process.kill()
+        await process.wait()
+        return ProcessStatus.FAILED
+
+    # --- pause and resume (RD-U6-11) -----------------------------------------------------
+
+    async def pause(self, hold: TransactionHold, max_s: float = PAUSE_MAX_S) -> None:
+        """Stop the process and return when none runs; no start while ``hold.held``."""
+        if self.status is ProcessStatus.BLOCKED:
+            raise SupervisorBlockedError(
+                f"the SUPLA process is blocked ({self.blocked_reason or 'unknown'})"
+            )
+        self._hold = hold
+        self._paused = True
+        self._set(ProcessStatus.PAUSED, None)
+        self.cancel_pause_timer()
+        self._pause_timer = asyncio.create_task(self._pause_timeout(max_s))
+        self._wake.set()
+        process = self.process
+        if process is not None and process.returncode is None:
+            await self._terminate(process, self.grace_s)
+        if self._task is not None and not self._task.done():
+            await self._idle.wait()
+
+    async def _pause_timeout(self, max_s: float) -> None:
+        await self.clock.sleep(max_s)
+        self._pause_timer = None
+        if self._hold is not None and self._hold.held:
+            LOG.warning("pause exceeded %gs, reset still holds the transaction", max_s)
+            return
+        if self._paused:
+            LOG.warning("pause exceeded %gs, resuming the supla process", max_s)
+            await self.resume()
+
+    def cancel_pause_timer(self) -> None:
+        timer, self._pause_timer = self._pause_timer, None
+        if timer is not None and timer is not asyncio.current_task() and not timer.done():
+            timer.cancel()
+
+    async def resume(self, *, cleared_by_reset: bool = False) -> None:
+        """Start the process again after ``pause()``; a second call does nothing.
+
+        ``blocked`` stays, except ``reset_in_progress`` after a reset
+        (``cleared_by_reset``): the reset removed the journal (RD-U6-11).
+        """
+        self.cancel_pause_timer()
+        if self.status is ProcessStatus.BLOCKED:
+            if not (cleared_by_reset and self.blocked_reason == "reset_in_progress"):
+                return
+            self.blocked_reason = None
+        elif not self._paused:
+            return
+        elif self._hold is not None and self._hold.held:
+            LOG.info("supla process not resumed: the reset still holds the transaction")
+            return
+        self._paused = False
+        self._hold = None
+        await self._before_start()
+        if self._stopping.is_set():
+            return
+        self._set(ProcessStatus.STARTING, "paused")
+        self._wake.set()
+
+    async def _before_start(self) -> None:
+        if self.before_start is None:
+            return
         try:
-            await asyncio.wait_for(process.wait(), grace_s)
-        except TimeoutError:
-            LOG.warning("supla process did not stop in %gs, sending SIGKILL", grace_s)
-            process.kill()
-            await process.wait()
-            return ProcessStatus.FAILED
-        return ProcessStatus.STOPPED
+            await self.before_start()
+        except Exception as error:  # the start must not depend on the redaction refresh
+            LOG.warning("supla before-start hook failed error=%s", type(error).__name__)
 
     async def stop(self, grace_s: float) -> None:
         """SIGTERM, wait ``grace_s``, then SIGKILL (BR7.2), also for a process still starting."""
         self._grace_s = grace_s
         self._stopping.set()
+        self._wake.set()
+        self.cancel_pause_timer()
         process = self.process
         if process is not None:
-            self.status = await self._terminate(process, grace_s)
+            self._set(await self._terminate(process, grace_s), None)
         else:
-            self.status = ProcessStatus.STOPPED
+            self._set(ProcessStatus.STOPPED, None)
         if self._task is not None:
             await self._task
 
@@ -319,10 +609,11 @@ class Gateway:
         self.bridge: BridgeServer | None = None
         self.admin: AdminServer | None = None
         self.supervisor: SuplaSupervisor | None = None
+        self.resetter: IdentityResetter | None = None
         self.fake_control: FakeControlServer | None = None
         self.health: HealthWriter | None = None
         self._health_task: asyncio.Task[None] | None = None
-        self._identity_known = False
+        self._identity_seen = False
         self._identity_task: asyncio.Task[None] | None = None
         self._handlers: list[logging.Handler] = []
         self._restore_hooks: Callable[[], None] | None = None
@@ -416,12 +707,17 @@ class Gateway:
         self._handlers.clear()
 
     async def _register_identity(self) -> None:
-        if self._identity_known or self.core is None:
+        """Read the identity file again and add its values to the redaction list (SD-U6-1).
+
+        Called at start, before every process start after ``resume()`` and
+        after ``registered``; the list only grows, so old values stay.
+        """
+        if self.core is None:
             return
         values = await asyncio.to_thread(identity_values, self.paths.data_dir)
         if values:
             self.core.register_redaction(values)
-            self._identity_known = True
+            self._identity_seen = True
 
     # --- start and stop ----------------------------------------------------------------
 
@@ -457,26 +753,39 @@ class Gateway:
         await self.bridge.start()
         bridge = self.bridge
         core.bridge_probe = lambda: bridge.connected
-        self.admin = AdminServer(self.paths.admin_socket, core, self.redaction)
-        await self.admin.start()
-        if config.transport_kind is TransportKind.FAKE and core.transports is not None:
-            self.fake_control = FakeControlServer(
-                self.paths.fake_control_socket, core.transports.fakes
-            )
-            await self.fake_control.start()
         overrides = {
             "SUPLA_SERVER": config.supla_server,
             "GATEWAY_LOG_LEVEL": config.log_level,
             "GATEWAY_BRIDGE_SOCKET": str(self.paths.bridge_socket),
             "GATEWAY_DATA_DIR": str(self.paths.data_dir),
         }
-        self.supervisor = SuplaSupervisor(
+        supervisor = SuplaSupervisor(
             self.paths.supla_command,
             child_environment(self.environ, overrides),
             self.redaction,
             self.output,
+            clock=self.clock,
+            blocked_reason_file=self.paths.data_dir / BLOCKED_REASON_FILE,
+            before_start=self._register_identity,
+            grace_s=config.shutdown_grace_s,
         )
-        self.supervisor.start()
+        self.supervisor = supervisor
+        self.resetter = IdentityResetter(
+            self.paths.data_dir / "supla", supervisor, config.name, clock=self.clock
+        )
+        if await self.resetter.recover() == "failed":
+            supervisor.block("io_error")
+        core.supla_process_probe = self._supla_process_info
+        self.admin = AdminServer(
+            self.paths.admin_socket, core, self.redaction, identity_reset=self.resetter.reset
+        )
+        await self.admin.start()
+        if config.transport_kind is TransportKind.FAKE and core.transports is not None:
+            self.fake_control = FakeControlServer(
+                self.paths.fake_control_socket, core.transports.fakes
+            )
+            await self.fake_control.start()
+        supervisor.start()
         self.health = HealthWriter(self.paths.health_file, self.clock, self._health_inputs)
         self._health_task = asyncio.create_task(self.health.run())
         LOG.info(
@@ -493,7 +802,10 @@ class Gateway:
 
     def _on_supla_status(self, status: dict[str, Any]) -> None:
         self._core().report_supla_status(status)
-        if not self._identity_known and self._identity_task is None:
+        refresh = status.get("registration") == "registered" or not self._identity_seen
+        if refresh and self._identity_task is None:
+            # first start creates the file; after a reset the process registers with a
+            # new identity (SD-U6-1)
             self._identity_task = asyncio.create_task(self._register_identity())
             self._identity_task.add_done_callback(self._identity_done)
 
@@ -502,10 +814,27 @@ class Gateway:
         if not task.cancelled() and task.exception() is not None:
             LOG.warning("identity file not read error=%s", type(task.exception()).__name__)
 
+    def _supla_process_info(self) -> dict[str, Any]:
+        """The SUPLA process part of C7 ``status()`` (OD-U6-3, OD-U6-5)."""
+        supervisor = self.supervisor
+        if supervisor is None:
+            return {}
+        info: dict[str, Any] = {
+            "supla_process": supervisor.supla_process,
+            "supla_state_age_s": round(supervisor.state_age_s(), 1),
+            "channel_set_restarts": supervisor.channel_set_restarts,
+        }
+        if supervisor.blocked:
+            info["blocked_reason"] = supervisor.blocked_reason or "unknown"
+        return info
+
     def _health_inputs(self) -> HealthInputs:
         bridge = self.bridge
+        supervisor = self.supervisor
         return HealthInputs(
-            supla_running=self.supervisor is not None and self.supervisor.running,
+            supla_process=supervisor.supla_process if supervisor is not None else "down",
+            supla_state_since=supervisor.state_since if supervisor is not None else None,
+            blocked_reason=supervisor.blocked_reason if supervisor is not None else None,
             bridge_connected=bridge is not None and bridge.connected,
             last_bridge_session=bridge.last_heartbeat if bridge is not None else None,
             devices=self.core.connection_states() if self.core is not None else {},
@@ -526,6 +855,8 @@ class Gateway:
         if self.core is not None:
             await self.core.close()
         await asyncio.sleep(0)  # let the bridge send the final command results
+        if self.resetter is not None:
+            await self.resetter.abort()  # rolls back a reset in progress, no resume (RD-U6-9)
         if self.supervisor is not None:
             await self.supervisor.stop(config.shutdown_grace_s)
         if self.fake_control is not None:

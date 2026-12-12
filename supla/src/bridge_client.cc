@@ -11,8 +11,11 @@
 #include <cerrno>
 #include <cstring>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <utility>
+#include <variant>
+#include <vector>
 
 #include "log.h"
 
@@ -22,10 +25,53 @@ namespace {
 using nlohmann::json;
 
 // Contract C3 version 2 is the only version (U5 BR1.3): hello offers [2] and every
-// message carries v 2. Unknown fields (extra_channels) are ignored until U6 uses them.
+// message carries v 2. Unknown fields are ignored.
 constexpr int kVersion = 2;
 constexpr const char* kModule = "bridge";
 constexpr std::size_t kReadChunk = std::size_t{16} * 1024;
+constexpr const char* kFeatures = "features";
+
+std::optional<ExtraValue> ExtraFromJson(const json& value) {
+  if (value.is_boolean()) {
+    return ExtraValue(value.get<bool>());
+  }
+  if (value.is_number()) {
+    return ExtraValue(value.get<double>());
+  }
+  if (value.is_string()) {
+    return ExtraValue(value.get<std::string>());
+  }
+  return std::nullopt;  // null: unknown, left out
+}
+
+json ExtraToJson(const ExtraValue& value) {
+  if (const auto* flag = std::get_if<bool>(&value)) {
+    return *flag;
+  }
+  if (const auto* number = std::get_if<double>(&value)) {
+    return *number;
+  }
+  return std::get<std::string>(value);
+}
+
+void ExtrasFromJson(const json& object, HvacState* state) {
+  for (const char* name : {"fan_speed", "swing"}) {
+    if (const auto found = object.find(name); found != object.end()) {
+      if (auto value = ExtraFromJson(*found)) {
+        state->extras[name] = std::move(*value);
+      }
+    }
+  }
+  const auto features = object.find(kFeatures);
+  if (features == object.end() || !features->is_object()) {
+    return;
+  }
+  for (const auto& [name, item] : features->items()) {
+    if (auto value = ExtraFromJson(item)) {
+      state->extras[std::string(kFeatures) + "." + name] = std::move(*value);
+    }
+  }
+}
 
 HvacState StateFromJson(const json& object) {
   HvacState state;
@@ -46,6 +92,7 @@ HvacState StateFromJson(const json& object) {
       current != object.end() && current->is_number()) {
     state.current_temperature = current->get<double>();
   }
+  ExtrasFromJson(object, &state);
   return state;
 }
 
@@ -61,10 +108,55 @@ json StateToJson(const HvacState& state) {
   if (state.target_temperature) {
     object["target_temperature"] = *state.target_temperature;
   }
+  const std::string prefix = std::string(kFeatures) + ".";
+  for (const auto& [name, value] : state.extras) {
+    if (name.rfind(prefix, 0) == 0) {
+      object[kFeatures][name.substr(prefix.size())] = ExtraToJson(value);
+    } else {
+      object[name] = ExtraToJson(value);
+    }
+  }
   return object;
 }
 
 constexpr int kMaxSubdeviceId = 255;
+
+std::vector<std::string> StringList(const json& object, const char* name) {
+  std::vector<std::string> values;
+  if (const auto found = object.find(name); found != object.end() && found->is_array()) {
+    for (const auto& item : *found) {
+      values.push_back(item.get<std::string>());
+    }
+  }
+  return values;
+}
+
+Capability CapabilityFromJson(const json& capability) {
+  Capability item;
+  item.access = capability.at("access").get<std::string>();
+  if (capability.contains("minimum")) {
+    item.minimum = capability["minimum"].get<double>();
+  }
+  if (capability.contains("maximum")) {
+    item.maximum = capability["maximum"].get<double>();
+  }
+  if (capability.contains("step")) {
+    item.step = capability["step"].get<double>();
+  }
+  item.values = StringList(capability, "values");
+  return item;
+}
+
+ExtraChannel ExtraChannelFromJson(const json& object) {
+  ExtraChannel extra;
+  extra.function = object.at("function").get<std::string>();
+  extra.kind = object.at("kind").get<std::string>();
+  extra.offset = object.at("offset").get<int>();
+  extra.active = object.at("active").get<bool>();
+  extra.access = object.at("access").get<std::string>();
+  extra.values = StringList(object, "values");
+  return extra;
+}
 
 DeviceEntry DeviceFromJson(const json& object) {
   DeviceEntry entry;
@@ -80,15 +172,13 @@ DeviceEntry DeviceFromJson(const json& object) {
   entry.connection_state = object.at("connection_state").get<std::string>();
   entry.state_revision = object.at("state_revision").get<std::int64_t>();
   for (const auto& [function, capability] : object.at("capabilities").items()) {
-    Capability item;
-    item.access = capability.at("access").get<std::string>();
-    if (capability.contains("minimum")) {
-      item.minimum = capability["minimum"].get<double>();
+    entry.capabilities[function] = CapabilityFromJson(capability);
+  }
+  if (const auto extras = object.find("extra_channels");
+      extras != object.end() && extras->is_array()) {
+    for (const auto& extra : *extras) {
+      entry.extra_channels.push_back(ExtraChannelFromJson(extra));
     }
-    if (capability.contains("maximum")) {
-      item.maximum = capability["maximum"].get<double>();
-    }
-    entry.capabilities[function] = item;
   }
   return entry;
 }
@@ -100,14 +190,23 @@ std::string Line(const json& message) { return message.dump() + "\n"; }
 bool operator==(const HvacState& left, const HvacState& right) {
   return left.power == right.power && left.mode == right.mode &&
          left.target_temperature == right.target_temperature &&
-         left.current_temperature == right.current_temperature;
+         left.current_temperature == right.current_temperature && left.extras == right.extras;
 }
 
 bool operator!=(const HvacState& left, const HvacState& right) { return !(left == right); }
 
 bool IsEmpty(const HvacState& state) {
-  return !state.power && !state.mode && !state.target_temperature && !state.current_temperature;
+  return !state.power && !state.mode && !state.target_temperature && !state.current_temperature &&
+         state.extras.empty();
 }
+
+bool operator==(const ExtraChannel& left, const ExtraChannel& right) {
+  return left.function == right.function && left.kind == right.kind &&
+         left.offset == right.offset && left.active == right.active &&
+         left.access == right.access && left.values == right.values;
+}
+
+bool operator!=(const ExtraChannel& left, const ExtraChannel& right) { return !(left == right); }
 
 std::optional<BridgeMessage> ParseMessage(const std::string& line, std::string* error) {
   const json message = json::parse(line, nullptr, false);
@@ -136,6 +235,17 @@ std::optional<BridgeMessage> ParseMessage(const std::string& line, std::string* 
           return std::nullopt;
         }
       }
+    } else if (type == "device_added") {
+      result.type = MessageType::kDeviceAdded;
+      result.devices.push_back(DeviceFromJson(message.at("device")));
+      if (result.devices.back().subdevice_id == 0) {
+        *error = "device_added without a valid subdevice_id (1-255)";
+        return std::nullopt;
+      }
+    } else if (type == "device_removed") {
+      result.type = MessageType::kDeviceRemoved;
+      result.device_id = message.at("device_id").get<std::string>();
+      result.reserved = message.value("reserved", false);
     } else if (type == "state_update") {
       result.type = MessageType::kStateUpdate;
       result.device_id = message.at("device_id").get<std::string>();

@@ -12,6 +12,7 @@
 #define SUPLA_SRC_LOG_H_
 
 #include <cstddef>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -47,6 +48,25 @@ std::string FormatLine(const std::string& timestamp, Level level, const std::str
                        const std::string& message);
 // Redacts and writes one line to stdout when the level is enabled.
 void Log(Level level, const std::string& module, const std::string& message);
+
+// One log line per key (reason|device|value) for the life of the process; at most
+// `limit` keys, then one "warning limit reached" and nothing more (SCD-U6-6).
+class WarnOnce {
+ public:
+  static constexpr std::size_t kDefaultLimit = 1024;
+
+  explicit WarnOnce(std::size_t limit = kDefaultLimit) : limit_(limit) {}
+  // True the first time a key is seen (and the limit is not reached).
+  bool First(const std::string& key);
+  void Log(Level level, const std::string& module, const std::string& key,
+           const std::string& message);
+  [[nodiscard]] std::size_t Size() const { return keys_.size(); }
+
+ private:
+  std::size_t limit_;
+  std::set<std::string> keys_;
+  bool full_ = false;
+};
 
 }  // namespace gateway
 

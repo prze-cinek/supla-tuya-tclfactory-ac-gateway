@@ -25,6 +25,7 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "bridge_client.h"
@@ -131,7 +132,8 @@ std::string Wire(const json& send, const json& timeouts) {
   return OversizeLine(send.at("oversize").get<std::size_t>());
 }
 
-// The client builds commands from power, mode and target_temperature only (BR5.6).
+// The client builds commands from power, mode, target_temperature and the extra
+// functions (fan_speed, swing, features; U6 BR2.5).
 HvacState ChangesFromJson(const json& changes) {
   HvacState state;
   if (changes.contains("power")) {
@@ -142,6 +144,25 @@ HvacState ChangesFromJson(const json& changes) {
   }
   if (changes.contains("target_temperature")) {
     state.target_temperature = changes.at("target_temperature").get<double>();
+  }
+  auto extra = [](const json& value) -> ExtraValue {
+    if (value.is_boolean()) {
+      return value.get<bool>();
+    }
+    if (value.is_number()) {
+      return value.get<double>();
+    }
+    return value.get<std::string>();
+  };
+  for (const char* name : {"fan_speed", "swing"}) {
+    if (changes.contains(name)) {
+      state.extras[name] = extra(changes.at(name));
+    }
+  }
+  if (changes.contains("features")) {
+    for (const auto& [name, value] : changes.at("features").items()) {
+      state.extras["features." + name] = extra(value);
+    }
   }
   return state;
 }
@@ -165,6 +186,16 @@ json BuiltByClient(const json& message) {
   return json::parse(line);
 }
 
+json ExtraJson(const ExtraValue& value) {
+  if (const auto* flag = std::get_if<bool>(&value)) {
+    return *flag;
+  }
+  if (const auto* number = std::get_if<double>(&value)) {
+    return *number;
+  }
+  return std::get<std::string>(value);
+}
+
 void PutState(json* view, const HvacState& state) {
   if (state.power) {
     (*view)["power"] = *state.power;
@@ -178,6 +209,14 @@ void PutState(json* view, const HvacState& state) {
   if (state.current_temperature) {
     (*view)["current_temperature"] = *state.current_temperature;
   }
+  const std::string prefix = "features.";
+  for (const auto& [function, value] : state.extras) {
+    if (function.rfind(prefix, 0) == 0) {
+      (*view)["features"][function.substr(prefix.size())] = ExtraJson(value);
+    } else {
+      (*view)[function] = ExtraJson(value);
+    }
+  }
 }
 
 void PutDevice(json* view, const DeviceEntry& device) {
@@ -188,6 +227,19 @@ void PutDevice(json* view, const DeviceEntry& device) {
   (*view)["range_size"] = device.range_size;
   (*view)["connection_state"] = device.connection_state;
   (*view)["state_revision"] = device.state_revision;
+  json extras = json::array();
+  for (const auto& extra : device.extra_channels) {
+    json item = {{"function", extra.function},
+                 {"kind", extra.kind},
+                 {"offset", extra.offset},
+                 {"active", extra.active},
+                 {"access", extra.access}};
+    if (!extra.values.empty()) {
+      item["values"] = extra.values;
+    }
+    extras.push_back(item);
+  }
+  (*view)["extra_channels"] = extras;
   PutState(view, device.state);
 }
 
@@ -202,10 +254,15 @@ json View(const BridgeMessage& message) {
       view["heartbeat_timeout_s"] = message.heartbeat_timeout_s;
       break;
     case MessageType::kSnapshot:
+    case MessageType::kDeviceAdded:
       view["devices"] = message.devices.size();
       if (!message.devices.empty()) {
         PutDevice(&view, message.devices.front());
       }
+      break;
+    case MessageType::kDeviceRemoved:
+      view["device_id"] = message.device_id;
+      view["reserved"] = message.reserved;
       break;
     case MessageType::kStateUpdate:
       view["device_id"] = message.device_id;
@@ -461,6 +518,40 @@ TEST(ContractCaseFiles, FrameErrorsAreCoveredOnTheSuplaSide) {
   EXPECT_TRUE(oversize);
   EXPECT_TRUE(broken);
   EXPECT_EQ(OversizeLine(70000).size(), 70000U);
+}
+
+// The devices a snapshot or device_added sends to this side (empty for other messages).
+json DevicesOf(const json& message) {
+  const auto type = message.value("type", "");
+  if (type == "snapshot") {
+    return message.at("devices");
+  }
+  json devices = json::array();
+  if (type == "device_added") {
+    devices.push_back(message.at("device"));
+  }
+  return devices;
+}
+
+// U6 BR6.1, NFR4.11: a snapshot or device_added with extra_channels sent to this
+// side states what the client must read from them; a new case without it fails.
+TEST(ContractCaseFiles, ExtraChannelsHaveSuplaSideExpectations) {
+  int checked = 0;
+  for (const auto& name : SuplaCaseNames()) {
+    for (const auto& step : LoadCase(name).steps) {
+      if (step.value("dir", "") != "to_supla" || !step.at("send").contains("message")) {
+        continue;
+      }
+      const json devices = DevicesOf(step.at("send").at("message"));
+      if (devices.empty() || devices.at(0).value("extra_channels", json::array()).empty()) {
+        continue;
+      }
+      ++checked;
+      const json parsed = step.value("expect", json::object()).value("parsed", json::object());
+      EXPECT_TRUE(parsed.contains("extra_channels")) << name;
+    }
+  }
+  EXPECT_GE(checked, 3);
 }
 
 }  // namespace

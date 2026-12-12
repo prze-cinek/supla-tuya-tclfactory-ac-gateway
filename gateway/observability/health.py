@@ -3,7 +3,9 @@
 The core refreshes ``/run/gateway/health.json`` every 5 s. ``gateway
 health`` (the Docker ``HEALTHCHECK``) reports ``unhealthy`` when:
 
-- the SUPLA process is not running;
+- the SUPLA process is ``down`` or ``blocked`` (at once), or ``restarting``
+  (exit code 3) or ``paused`` (identity reset) for more than 30 s
+  (U6 OD-U6-4, BR6.3; the age counts from the state change);
 - more than 60 s after the start, the bridge has had no session for more
   than 30 s (start period, as ``start_period`` of the healthcheck);
 - the file is older than 30 s.
@@ -31,16 +33,24 @@ HEALTH_INTERVAL_S = 5.0
 HEALTH_MAX_AGE_S = 30.0
 BRIDGE_MAX_GAP_S = 30.0
 START_PERIOD_S = 60.0
+SUPLA_TRANSITION_MAX_S = 30.0
+TRANSITION_STATES = frozenset({"restarting", "paused"})
 
 
 @dataclass(frozen=True)
 class HealthInputs:
-    """Current facts for one health document; times are monotonic seconds."""
+    """Current facts for one health document; times are monotonic seconds.
 
-    supla_running: bool
+    ``supla_process`` is ``running``, ``restarting``, ``paused``, ``down`` or
+    ``blocked`` (OD-U6-4); ``supla_state_since`` is when that state began.
+    """
+
+    supla_process: str
     bridge_connected: bool
     last_bridge_session: float | None
     devices: Mapping[str, str]
+    supla_state_since: float | None = None
+    blocked_reason: str | None = None
 
 
 def health_document(
@@ -53,8 +63,10 @@ def health_document(
     else:
         last = inputs.last_bridge_session
         gap = now - (last if last is not None else started_monotonic)
+    since = inputs.supla_state_since
     document: dict[str, Any] = {
-        "supla_process": "running" if inputs.supla_running else "down",
+        "supla_process": inputs.supla_process,
+        "supla_state_age_s": round(max(now - since, 0.0), 3) if since is not None else 0.0,
         "bridge_connection": "connected" if inputs.bridge_connected else "disconnected",
         "bridge_gap_s": round(max(gap, 0.0), 3),
         "started_at": isoformat(started_at),
@@ -62,9 +74,29 @@ def health_document(
         "devices": dict(inputs.devices),
         "checked_at": isoformat(clock.now()),
     }
+    if inputs.supla_process == "blocked":
+        document["blocked_reason"] = inputs.blocked_reason or "unknown"
     healthy, _ = evaluate_health(document, clock.now())
     document["healthy"] = healthy
     return document
+
+
+def _supla_reasons(document: Mapping[str, Any], file_age_s: float) -> list[str]:
+    """``restarting``/``paused`` are healthy up to 30 s; ``down``/``blocked`` never (BR6.3)."""
+    process = document.get("supla_process")
+    if process == "running":
+        return []
+    if process in TRANSITION_STATES:
+        try:
+            age = float(document.get("supla_state_age_s", 0.0))  # older files: 0
+        except (TypeError, ValueError):
+            age = 0.0
+        if age + max(file_age_s, 0.0) > SUPLA_TRANSITION_MAX_S:
+            return [f"supla process {process} for more than {SUPLA_TRANSITION_MAX_S:g}s"]
+        return []
+    if process == "blocked":
+        return [f"supla process is blocked ({document.get('blocked_reason') or 'unknown'})"]
+    return ["supla process is down"]
 
 
 def evaluate_health(document: Mapping[str, Any], now: datetime) -> tuple[bool, list[str]]:
@@ -75,10 +107,10 @@ def evaluate_health(document: Mapping[str, Any], now: datetime) -> tuple[bool, l
     except (KeyError, ValueError):
         return False, ["health file has no valid checked_at or started_at"]
     reasons: list[str] = []
-    if (now - checked).total_seconds() > HEALTH_MAX_AGE_S:
+    file_age = (now - checked).total_seconds()
+    if file_age > HEALTH_MAX_AGE_S:
         reasons.append(f"health file older than {HEALTH_MAX_AGE_S:g}s")
-    if document.get("supla_process") != "running":
-        reasons.append("supla process is down")
+    reasons.extend(_supla_reasons(document, file_age))
     in_start_period = (now - started).total_seconds() < START_PERIOD_S
     try:
         gap = float(document.get("bridge_gap_s", BRIDGE_MAX_GAP_S + 1))

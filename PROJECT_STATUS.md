@@ -24,6 +24,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Faza 5: rdzeń Pythona (jednostka U4 `u4-core-runtime`) | ukończona lokalnie; `make check` zielone | `u4-core-runtime: core runtime with registry, secret store, profiles, state sync, observability and admin socket` |
 | Fazy 2 i 4: transport Tuya LAN, badania i diagnostyka (jednostka U3 `u3-tuya-research-diagnostics`) | ukończone lokalnie; `make check` zielone; sesje P1 i P2 czekają na autora | `u3-tuya-research-diagnostics` |
 | Fazy 3 i 7: kontrakt mostu v2, kanały dodatkowe, dokumenty i ADR 0003–0007 (jednostka U5 `u5-bridge-contract`) | ukończone lokalnie; `make check` zielone; commit po podsumowaniu A–G | `u5-bridge-contract` (jeszcze nie zrobiony) |
+| Faza 6: pełny proces SUPLA (jednostka U6 `u6-supla-gateway`) | ukończona lokalnie; `make check` zielone; commit po podsumowaniu A–G; sesje P1 i P2 czekają na autora | `u6-supla-gateway` (jeszcze nie zrobiony) |
 
 ---
 
@@ -984,6 +985,173 @@ Jednostka U6 `u6-supla-gateway`: proces SUPLA tworzy kanały z
 dodatkowych, plik tożsamości i świadomą ponowną rejestrację. Równolegle
 sesje P1 i P2 autora. Warunek startu: zgoda autora po podsumowaniu A–G tej
 fazy.
+
+---
+
+## Faza 6: pełny proces SUPLA (jednostka U6 `u6-supla-gateway`)
+
+Plan: `aidlc/spaces/default/intents/261210-supla-tuya-gateway/construction/u6-supla-gateway/code-generation/code-generation-plan.md`
+(kroki 1–12). Metodyka test-after. Proces SUPLA w C++ na `supla-device`
+v26.12 (bez zmian w bibliotece, ADR 0002) i jego nadzór po stronie Pythona.
+
+### Ukończone elementy
+
+- **Pliki stanu i konfiguracja** (`supla/src/state_files.{h,cc}`,
+  `gateway_config.{h,cc}`): zapis atomowy z `fsync` katalogu, tryby
+  0700/0600; `GatewayConfig` jako `Supla::Config` w
+  `/data/supla/config.json` (`commit()` synchroniczne, stałe klucze TLS:
+  port 2016, `security_level` 0; tożsamość, e-mail i serwer nigdy z pliku;
+  uszkodzony plik przenoszony do `.corrupt-<czas>`).
+- **Start** (`startup_guard.{h,cc}`, `main.cc`): dziennik resetu, tożsamość,
+  rejestr kanałów i znacznik odrzucenia w stałej kolejności; kody wyjścia
+  0/1/3/4 i `blocked-reason`. Tożsamość powstaje tylko przy ustawionych
+  `SUPLA_EMAIL` i `SUPLA_SERVER` (jak w U1, decyzja A orkiestratora po
+  regresji e2e); log pokazuje wtedy `.../supla/identity: new identity
+  created`. Bez tych zmiennych plik tożsamości nie powstaje, a proces nie
+  łączy się z SUPLA Cloud.
+- **Rejestr kanałów** (`channel_registry.{h,cc}`): kanały-zastępcy offline,
+  `channel_conflict`, przypięcie powracającego urządzenia bez restartu,
+  uszkodzony rejestr → kod 4.
+- **Tryby, HVAC i harmonogram** (`mode_map`, `hvac_channel`,
+  `command_deduper`): funkcja `HVAC_THERMOSTAT_HEAT_COOL`, nastawy
+  `t ± d/2` w `HEAT_COOL`, tryb „apply” bez komend zwrotnych, harmonogram
+  tygodniowy biblioteki z deduplikacją komend (decyzja 2B), `dry`/`fan`
+  jako `OFF` (`shadow_off`, decyzja 1B).
+- **Kanały dodatkowe** (`channel_adapters`, `gateway_dimmer`): `switch`
+  (`VirtualRelay`), `level` (`GatewayDimmer`), `measurement`
+  (`VirtualHygroMeter`), `active: false` jako offline.
+- **Aplikacja i most** (`app`, `bridge_client`, `supla_platform`, `log`):
+  kanały ze `snapshot` i rejestru przed `begin()`, okno 5 s dla zmiany
+  zestawu kanałów → `commit()` → kod 3, odrzucenie → znacznik `rejected`,
+  redagowanie, `prepareForShutdown` przy `SIGTERM`.
+- **Python** (`gateway/runtime.py`, `gateway/supla_identity.py`,
+  `gateway/observability/{health,status}.py`): `SuplaSupervisor` ze stanami
+  `running`/`restarting`/`paused`/`blocked`/`down`, `IdentityResetter`
+  (blokada, dziennik, kolejność przeniesień, wycofanie, limit 20 s,
+  `recover()` przy starcie), healthcheck dla nowych stanów.
+- **C5, CLI i kontrakty**: `supla_identity_reset` z wynikami `reset`,
+  `confirm_mismatch`, `supla_not_rejected`, `device_busy`, `reset_timeout`,
+  `io_error`; `gateway supla-identity reset --confirm <nazwa>` en/pl;
+  ostrzeżenie o ograniczeniu 1B w `gateway status`; `swing` jako
+  `string | boolean | null` w `contracts/bridge-v2.schema.json`;
+  `contract-summary.md` (C3, C5, C7).
+- **Konfiguracja i narzędzia**: `TZ: ${TZ:-Europe/Warsaw}` w
+  `docker-compose.yml` i `.env.example`; osobny pomiar `supla-gateway` w
+  `tools/measure_resources.py`; `tools/check_image_files.py` odrzuca
+  `.gcda`/`.gcno` i pliki danych U6; job CI `slow` (`workflow_dispatch`).
+- **Dokumenty**: punkt 12 w `docs/next-steps/nas-deployment.md`
+  (aktualizacja U5 → U6 i powrót bez `make` z dokładną sekwencją `docker`,
+  co przepada, `TZ`, harmonogram i ograniczenie 1B, stan `blocked`,
+  ponowna rejestracja przez `gateway supla-identity reset`);
+  `docs/architecture.md` i `docs/architecture.pl.md` z nowymi sekcjami
+  `supla-process` i `supla-limits` (te same znaczniki w obu plikach).
+
+### Polecenia i testy
+
+| Polecenie | Co sprawdza |
+|---|---|
+| `make check` | kroki 1–9 blokują, krok 10 (zasoby) tylko raportuje |
+| `make cov-python` | 605 testów Pythona, próg pokrycia 80% |
+| `make cov-cpp` | 156 testów C++ (55 `u1_`, 18 `u5_`, 83 `u6_`), `gcovr --fail-under-line 80` |
+| `make e2e` | 18 testów end-to-end w kontenerze |
+| `make test-slow` | 5 testów `u6slow_` z zegarem rzeczywistym i prawdziwym dyskiem (poza `make check`) |
+
+Nowe testy:
+- C++ (`supla/tests/`): `state_files_test.cc`, `gateway_config_test.cc`,
+  `startup_guard_test.cc` (w tym brak tworzenia tożsamości bez
+  `SUPLA_EMAIL`/`SUPLA_SERVER` i linia `identity created`),
+  `channel_registry_test.cc`, `mode_map_test.cc`, `gateway_hvac_test.cc`,
+  `command_deduper_test.cc`, `channel_adapters_test.cc`,
+  `gateway_dimmer_test.cc`, `app_u6_test.cc`, `shutdown_test.cc`,
+  `u6_slow_test.cc`; rozszerzone `app_test.cc`, `bridge_client_test.cc`,
+  `contract_cases_test.cc`;
+- Python: `tests/test_supla_supervisor.py`, `tests/test_supla_identity.py`
+  (przerwanie po każdym z 7 kroków, wolny SIGKILL, wolny `fsync`, pętla
+  awarii), `tests/core/test_health_supla.py`,
+  `tests/core/test_admin_supla_identity.py`,
+  `tests/diagnostics/test_cli_supla_identity.py`, przypadki schematu
+  `swing`, reguły obrazu w `tests/test_tools.py`;
+- `tests/e2e/test_container.py`: `TZ=Europe/Warsaw` w środowisku procesu
+  SUPLA (także po `resume()`), tożsamość dopiero przy obu zmiennych, tryby
+  0700/0600 w `/data/supla`, odmowy `confirm_mismatch` i
+  `supla_not_rejected` bez zmian plików, reset po przygotowanym znaczniku
+  (kontener cały czas `healthy`, katalog `identity-backup-*`, nowa
+  tożsamość, brak wartości tożsamości w logu), uszkodzony
+  `channels-registered.json` → `blocked`, kontener `unhealthy`, jeden start
+  procesu, 0 restartów kontenera, plik bez zmian; brak binarek testowych,
+  danych pokrycia i atrap w obrazie.
+
+### Wyniki
+
+- `make check`: zielone, kroki 1–10 (2026-12-11).
+- Pokrycie Pythona: 93,27% (7579 instrukcji, 380 niepokrytych,
+  `pytest-cov`, gałęzie włączone). Pokrycie C++: 90% linii (`gcovr
+  --filter supla/src`, 2422 z 2670).
+- Testy end-to-end: 18 przechodzi (ok. 5 min).
+- `make test-slow`: 5 z 5 przechodzi (backoff 120 s, wyjście ≤ 5 s po
+  `SIGTERM`, kod 3 po `device_added`, `commit()` ≤ 20 ms na dysku WSL).
+- Zasoby (`make resources-quick`, 8 urządzeń, 60 s, raport): kontener RSS
+  najwyżej 57,2 MB (budżet 150 MB), CPU 1,95% (budżet 2%);
+  `supla-gateway` RSS 7,2 MB (budżet 40 MB), CPU 1,88% bez obciążenia
+  (budżet 0,5%) i 1,77% z obciążeniem (budżet 1%): **ponad budżet** procesu
+  C++ (krok tylko raportuje).
+- gitleaks, pip-audit i OSV-Scanner: brak znalezisk.
+
+### Ograniczenia
+
+- **Ograniczenie 1B:** `supla-device` v26.12 nie obsługuje trybów `dry` i
+  `fan`; potwierdzony `dry`/`fan` kanał HVAC pokazuje jako `OFF`, a
+  wyłączenie z aplikacji SUPLA wymaga dwóch kroków (wybór trybu, potem
+  `OFF`) albo pilota lub panelu urządzenia. Opis: `gateway status`,
+  `docs/next-steps/nas-deployment.md` punkt 12.3, `docs/architecture.md`.
+- **Zasada harmonogramu 2B:** w trybie harmonogramu program wygrywa z
+  pilotem i aplikacją producenta (komenda przywracająca najwyżej raz na 60 s
+  na urządzenie), poza potwierdzonym `dry`/`fan`, który wygrywa do punktu
+  programu z `OFF`. Żeby pilot wygrywał, kanał trzeba przełączyć w aplikacji
+  SUPLA na tryb ręczny.
+- Harmonogram liczy czas lokalny kontenera (`TZ`); kontener bez `TZ` liczy w
+  UTC.
+- Stan `blocked` wymaga ręcznej naprawy (`docker compose restart` po
+  przywróceniu pliku); kontener jest wtedy świadomie `unhealthy`.
+- Powrót z obrazu U6 do starszego obrazu wymaga przywrócenia całej kopii
+  danych (punkt 12.6 `nas-deployment.md`).
+- Zmiany zestawu kanałów (kod 3) i harmonogramu nie są sprawdzane w e2e
+  (brak SUPLA Cloud i drogi do `device_added` w działającym kontenerze);
+  sprawdzają je testy C++ (`u6_`, `u6slow_`).
+- CPU procesu `supla-gateway` w pomiarze WSL jest ponad budżetem (wyżej).
+
+### UNVERIFIED
+
+- Czy SUPLA Cloud przyjmie kanały dodatkowe przy pierwszym starcie obrazu
+  U6 z tą samą tożsamością, czy zgłosi konflikt kanałów.
+- Objawy powrotu do obrazu U5 po rejestracji kanałów dodatkowych przez U6.
+- Czy SUPLA Cloud nadpisze `config.json` (harmonogram) po powrocie z kopii.
+- Zachowanie kanału dodatkowego z `active: false` w aplikacji SUPLA.
+- Pomiar zasobów i czas `fsync` na NAS (DXP2800); liczby są z WSL.
+- Powiadomienia UGOS Pro o kontenerze `unhealthy` w stanie `blocked`.
+
+### REQUIRES_PHYSICAL_DEVICE
+
+- Tryby, nastawy `HEAT_COOL`, harmonogram tygodniowy i kanały dodatkowe na
+  prawdziwym klimatyzatorze i w aplikacji SUPLA.
+- Odrzucenie rejestracji i ponowna rejestracja przez
+  `gateway supla-identity reset` z prawdziwym kontem SUPLA Cloud.
+- Lista funkcji dodatkowych klimatyzatora Fresh i ich typy (od nich zależą
+  kanały dodatkowe).
+
+**Przypomnienie dla autora:** sesje P1 (klimatyzator Fresh, rodzina B) i P2
+(urządzenie rodziny A) na fizycznych urządzeniach dalej czekają; autor musi
+je jeszcze wykonać. Instrukcja krok po kroku jest wyżej, w sekcji
+„Instrukcja dla autora: sesje P1 i P2” wpisu Faz 2 i 4. Po sesjach
+poprawione profile z `propose-profile` dodadzą funkcje dodatkowe, a proces
+SUPLA utworzy dla nich kanały.
+
+### Następny etap
+
+Jednostka U7 `u7-local-panel`: lokalny panel webowy (LocalPanel), w tym dodawanie urządzeń w
+czasie pracy bramki (wtedy wraca scenariusz e2e zmiany zestawu kanałów) i
+opis ograniczenia 1B w panelu. Równolegle sesje P1 i P2 autora. Warunek
+startu: zgoda autora po podsumowaniu A–G tej fazy.
 
 ---
 

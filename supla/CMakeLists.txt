@@ -12,7 +12,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-option(GATEWAY_BUILD_TESTS "Build the GoogleTest unit tests (u1_tests, u5_tests)" ON)
+option(GATEWAY_BUILD_TESTS "Build the GoogleTest unit tests (u1_tests, u5_tests, u6_tests)" ON)
 option(GATEWAY_COVERAGE "Instrument the gateway sources for gcovr" OFF)
 
 get_filename_component(THIRD_PARTY "${CMAKE_CURRENT_LIST_DIR}/../third_party" ABSOLUTE)
@@ -57,9 +57,17 @@ set_property(TARGET supladevicelib PROPERTY LINK_INTERFACE_MULTIPLICITY 3)
 add_library(gateway_core STATIC
   src/app.cc
   src/bridge_client.cc
+  src/channel_adapters.cc
+  src/channel_registry.cc
+  src/command_deduper.cc
+  src/gateway_config.cc
+  src/gateway_dimmer.cc
   src/hvac_channel.cc
   src/identity_store.cc
   src/log.cc
+  src/mode_map.cc
+  src/startup_guard.cc
+  src/state_files.cc
   src/supla_platform.cc)
 target_include_directories(gateway_core PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 target_link_libraries(gateway_core PUBLIC supladevicelib suplalinuxlib nlohmann_json::nlohmann_json)
@@ -101,4 +109,37 @@ if(GATEWAY_BUILD_TESTS)
     GATEWAY_CONTRACT_CASES_DIR="${CONTRACT_CASES_DIR}")
   target_compile_options(u5_tests PRIVATE -Wall -Wextra -Werror)
   gtest_discover_tests(u5_tests TEST_PREFIX "u5_" DISCOVERY_MODE PRE_TEST)
+
+  # U6 (NFR4.10-NFR4.13): unit tests on the project's own seams only (no
+  # supla-device test doubles). `make test` and `make cov-cpp` run ^(u1|u5|u6)_.
+  add_executable(u6_tests
+    tests/u6_smoke_test.cc
+    tests/state_files_test.cc
+    tests/gateway_config_test.cc
+    tests/startup_guard_test.cc
+    tests/channel_registry_test.cc
+    tests/mode_map_test.cc
+    tests/gateway_hvac_test.cc
+    tests/command_deduper_test.cc
+    tests/channel_adapters_test.cc
+    tests/gateway_dimmer_test.cc
+    tests/app_u6_test.cc
+    tests/shutdown_test.cc)
+  target_link_libraries(u6_tests PRIVATE gateway_core GTest::gtest_main)
+  target_compile_options(u6_tests PRIVATE -Wall -Wextra -Werror)
+  gtest_discover_tests(u6_tests TEST_PREFIX "u6_" DISCOVERY_MODE PRE_TEST)
+
+  # Slow U6 tests with the real clock, disk and supla-gateway binary (`make test-slow`,
+  # not in `make check`).
+  add_executable(u6_slow_tests tests/u6_slow_smoke_test.cc tests/u6_slow_test.cc)
+  target_link_libraries(u6_slow_tests PRIVATE gateway_core GTest::gtest_main)
+  target_compile_options(u6_slow_tests PRIVATE -Wall -Wextra -Werror)
+  target_compile_definitions(u6_slow_tests PRIVATE GATEWAY_BINARY="$<TARGET_FILE:supla-gateway>")
+  add_dependencies(u6_slow_tests supla-gateway)
+  gtest_discover_tests(u6_slow_tests TEST_PREFIX "u6slow_" DISCOVERY_MODE PRE_TEST
+    PROPERTIES TIMEOUT 300)
+  # Without the binary ctest adds a placeholder "u6_slow_tests_NOT_BUILT", which the
+  # ^u6_ filter would match; building u6_tests therefore builds the slow binary too
+  # (it is only built, never run, by `make test` and `make cov-cpp`).
+  add_dependencies(u6_tests u6_slow_tests)
 endif()

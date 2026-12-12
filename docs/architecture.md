@@ -2,7 +2,7 @@
 
 This document describes how the gateway is built: processes, components,
 data on the volume and the flows of a command and of a state change. It
-describes the state after unit U5. The Polish version is
+describes the state after unit U6. The Polish version is
 `docs/architecture.pl.md` and has the same sections in the same order.
 Decisions and their alternatives are in `docs/adr/` (index:
 `docs/adr/index.md`).
@@ -47,9 +47,15 @@ Why two processes in one container: ADR 0003. Why C++ for SUPLA: ADR 0002.
   results), then the SUPLA process (`SIGTERM`, `SIGKILL` after the grace
   time), then the bridge.
 - The health check `gateway health` reads `/run/gateway/health.json`, which
-  the core writes every 5 s. It is unhealthy when the SUPLA process does not
-  run, or when more than 60 s after start there was no bridge session for
+  the core writes every 5 s. It is unhealthy when the SUPLA process is
+  `down` or `blocked`, when it is `restarting` or `paused` for more than
+  30 s, or when more than 60 s after start there was no bridge session for
   more than 30 s. A rejected SUPLA registration does not change it.
+- The exit code of the SUPLA process sets what the core does next: 0 after
+  `SIGTERM`, 1 restart with backoff (`down`), 3 restart at once because the
+  channel set changed (`restarting`), 4 no restart (`blocked`, the reason is
+  in `/data/supla/blocked-reason`). Section "SUPLA process (U6)" has the
+  details.
 
 <!-- section: components -->
 ## Components
@@ -63,7 +69,8 @@ Why two processes in one container: ADR 0003. Why C++ for SUPLA: ADR 0002.
 | StateSync | `gateway/state/` | confirmed state, commands and batches, one supervisor thread per device, hang watchdog, events |
 | CoreRuntime | `gateway/core.py` | core API (C7) used by the bridge, the admin socket and later the panel |
 | GatewayBridge | `gateway/bridge.py` | C3 v2 server: validation, handshake, snapshot, events, commands |
-| SuplaGateway | `supla/src/` | SUPLA process: `BridgeClient`, HVAC channels and thermometers, identity store, link to SUPLA Cloud |
+| SuplaGateway | `supla/src/` | SUPLA process: `BridgeClient`, `StartupGuard`, `GatewayConfig`, `ChannelRegistry`, HVAC channels (`GatewayHvac`, `ModeMap`, `CommandDeduper`), thermometers, extra channels (`switch`, `level`, `measurement`), identity store, link to SUPLA Cloud |
+| SuplaSupervisor, IdentityResetter | `gateway/runtime.py`, `gateway/supla_identity.py` | start, restart, `pause()`/`resume()` of the SUPLA process by exit code; `gateway supla-identity reset` with a journal and recovery |
 | Diagnostics | `gateway/diagnostics/` | CLI `gateway inspect`, `capture`, `propose-profile`, `validate-profile`, `status` |
 | Observability | `gateway/observability/` | logs with redaction, error log, health file, status board (SUPLA status) |
 | Admin socket | `gateway/admin/` | C5 server for the CLI |
@@ -101,14 +108,19 @@ The volume `/data` (mode 0700, owner 10001) holds:
 |---|---|---|
 | `channels.json` | format 3: per device id a channel range, `subdevice_id`, status (`active` or `reserved`) and `extra_channels` (`function -> {offset, kind}`) | DeviceRegistry |
 | `channels.json.v1.bak`, `channels.json.v2.bak` | copies of older formats made before a migration | DeviceRegistry |
-| `supla/identity` | GUID and AUTHKEY of the SUPLA device | SuplaGateway |
+| `supla/identity` | GUID and AUTHKEY of the SUPLA device, created once on the first start with `SUPLA_EMAIL` and `SUPLA_SERVER` | SuplaGateway |
+| `supla/config.json` | SUPLA configuration the library and SUPLA Cloud write, including the weekly schedule | SuplaGateway (`GatewayConfig`) |
+| `supla/channels-registered.json` | channels registered in SUPLA Cloud; a channel missing from the snapshot stays as an offline channel | SuplaGateway (`ChannelRegistry`) |
+| `supla/rejected`, `supla/blocked-reason` | rejection marker (no connection to SUPLA Cloud until a reset) and the reason of exit code 4 | SuplaGateway |
+| `supla/identity-backup-<time>/` | the old SUPLA files after `gateway supla-identity reset`; never removed automatically | IdentityResetter |
 | `secrets/store.enc`, `secrets/store.key` | encrypted secrets of devices added in the panel, and the key in `keyfile` mode | SecretStore |
 | `config/devices.panel.yaml` | devices added in the panel (secrets only as references) | DeviceRegistry |
 | `diagnostics/` | anonymised snapshots and captures | Diagnostics |
 | `logs/` | optional log file with rotation | Observability |
 
 Every file is written atomically (temporary file, `fsync`, `rename`) with
-mode 0600. `/config/gateway.yaml` is mounted read-only. Secrets of devices
+mode 0600; `/data/supla` has mode 0700. `/config/gateway.yaml` is mounted
+read-only. Secrets of devices
 never go into `gateway.yaml`, logs, the bridge or the image.
 
 <!-- section: channels -->
@@ -189,6 +201,80 @@ reads the state again. Only the confirmed state ends the command:
 status, and `state_update`. Without confirmation within `command_confirm_s`
 the result is `timeout`.
 
+<!-- section: supla-process -->
+## SUPLA process (U6)
+
+```mermaid
+flowchart TD
+    start["supla-gateway start (umask 077)"] --> guard["StartupGuard"]
+    guard -->|"reset journal, damaged identity or registry"| blocked["exit code 4 (blocked)"]
+    guard -->|"rejected marker"| offline["channels, no SUPLA Cloud"]
+    guard -->|ready| config["GatewayConfig.init()"]
+    config --> snapshot["channels from snapshot and registry"]
+    snapshot --> cloud["StartCloud: begin() with SUPLA_EMAIL and SUPLA_SERVER"]
+    cloud -->|"channel set changed, 5 s window"| restart["commit(), exit code 3"]
+```
+
+Text version: at start the SUPLA process sets `umask 077` and runs
+`StartupGuard`. A leftover reset journal, a damaged identity or a damaged
+channel registry write `blocked-reason` and end the process with exit code 4;
+the core then keeps it stopped (`blocked`) and the container becomes
+unhealthy without a restart loop. A rejection marker keeps the process away
+from SUPLA Cloud. Otherwise `GatewayConfig` reads `/data/supla/config.json`
+once, the channels are created from the bridge `snapshot` and the channel
+registry, and only then `StartCloud` calls `begin()`. A change of the
+channel set (new device, new extra channel) waits 5 s, saves the
+configuration with `commit()` and ends with exit code 3; the core restarts
+the process at once.
+
+- **Identity.** A new identity is created only when both `SUPLA_EMAIL` and
+  `SUPLA_SERVER` are set (as in U1); the log then shows
+  `.../supla/identity: new identity created`. Without them no identity file
+  is created and the process does not connect. An existing file is loaded
+  and its values go to the redactor at once.
+- **Fixed connection values.** `GatewayConfig` always uses port 2016 with
+  TLS (`security_level` 0) and the SUPLA protocol; GUID, AUTHKEY, e-mail and
+  server never come from `config.json`.
+- **Channels.** HVAC channel with the function `HVAC_THERMOSTAT_HEAT_COOL`
+  (`cool` -> `COOL`, `heat` -> `HEAT`, `auto` -> `HEAT_COOL`), thermometer,
+  and extra channels by kind: `switch` (`VirtualRelay`), `level`
+  (`GatewayDimmer`), `measurement` (`VirtualHygroMeter`). Every channel shows
+  only the confirmed state; a change in SUPLA that is not confirmed goes
+  back. A channel that SUPLA Cloud knows and the snapshot no longer has stays
+  as an offline channel.
+- **Rejection and reset.** When SUPLA Cloud rejects the gateway, the process
+  writes `/data/supla/rejected` and stops connecting, also after a restart.
+  `gateway supla-identity reset --confirm <gateway.name>` (C5) pauses the
+  SUPLA process, moves `config.json`, `channels-registered.json`, `rejected`
+  and `identity` into `identity-backup-<time>/` with a journal, and resumes
+  it with a new identity. Refusals: `confirm_mismatch`, `supla_not_rejected`,
+  `device_busy`, `reset_timeout`, `io_error`.
+- **Time zone.** The weekly schedule uses the local time of the container
+  (`TZ`, `Europe/Warsaw` in `docker-compose.yml`); the image has no `ENV TZ`.
+
+<!-- section: supla-limits -->
+## Schedule rule and mode limitation
+
+- **Schedule rule (decision 2B).** While the HVAC channel is in schedule
+  mode, the program wins over changes from the remote control and the vendor
+  phone app: the process sends a command that restores the program, at most
+  once per 60 s per device, and one program point gives at most one command.
+  To let the remote control win again, switch the channel to manual mode in
+  the SUPLA app. In manual mode the confirmed state wins.
+- **Limitation 1B.** `supla-device` v26.12 does not support the `dry` and
+  `fan` modes. When the air conditioner confirms one of them, the HVAC
+  channel shows `OFF` while the device runs. This `OFF` sends no command
+  (`shadow_off`). Turning the device off from the SUPLA app is then not one
+  step, because the channel already shows `OFF`. Workaround: choose a mode in
+  the app (for example `COOL`), then `OFF`, or turn the device off with the
+  remote control or its panel. `gateway status` shows this limitation.
+- In schedule mode a confirmed `dry`/`fan` from the remote control wins over
+  the program until the device returns to a mode SUPLA supports; a new
+  program point with `OFF` still turns the device off.
+- All mode mapping is in one place (`ModeMap`), so `DRY` and `FAN_ONLY` can be
+  turned on with one change once the library supports them. The behaviour on
+  a real air conditioner is `UNVERIFIED` (`REQUIRES_PHYSICAL_DEVICE`).
+
 <!-- section: isolation -->
 ## Fault isolation
 
@@ -199,7 +285,8 @@ the result is `timeout`.
 - A device with a configuration error, a missing profile or an unknown
   secret gets `config_error`; the other devices start.
 - A failure of the SUPLA process does not stop the core; the core restarts
-  it with backoff. A broken bridge connection ends with a new `snapshot`
+  it with backoff (exit code 1) or at once (exit code 3). Exit code 4 is not
+  restarted: the state on disk needs a person. A broken bridge connection ends with a new `snapshot`
   after the reconnection.
 - An unreadable `channels.json` or one of an unknown format is never
   overwritten; no device starts until the file is fixed or restored.

@@ -2,32 +2,32 @@
 #include "hvac_channel.h"
 
 #include <supla/channels/channel.h>
+#include <supla/clock/clock.h>
 
-#include <array>
+#include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <string>
+
+#include "mode_map.h"
 
 namespace gateway {
 namespace {
 
-struct ModeName {
-  int mode;
-  const char* name;
-};
-
-constexpr std::array<ModeName, 5> kModes = {{
-    {SUPLA_HVAC_MODE_COOL, "cool"},
-    {SUPLA_HVAC_MODE_HEAT, "heat"},
-    {SUPLA_HVAC_MODE_HEAT_COOL, "auto"},
-    {SUPLA_HVAC_MODE_DRY, "dry"},
-    {SUPLA_HVAC_MODE_FAN_ONLY, "fan"},
-}};
+constexpr double kCentidegrees = 100.0;
 
 bool IsOff(int mode) { return mode == SUPLA_HVAC_MODE_OFF || mode == SUPLA_HVAC_MODE_NOT_SET; }
 
 std::int16_t ToCentidegrees(double celsius) {
-  return static_cast<std::int16_t>(std::lround(celsius * 100.0));
+  return static_cast<std::int16_t>(std::lround(celsius * kCentidegrees));
+}
+
+double RoundToStep(double celsius, const SetpointRules& rules) {
+  if (!rules.step || *rules.step <= 0.0) {
+    return celsius;
+  }
+  return std::round(celsius / *rules.step) * *rules.step;
 }
 
 }  // namespace
@@ -38,38 +38,60 @@ bool operator==(const HvacSettings& left, const HvacSettings& right) {
 
 bool operator!=(const HvacSettings& left, const HvacSettings& right) { return !(left == right); }
 
+SetpointRules RulesFrom(const std::map<std::string, Capability>& capabilities) {
+  SetpointRules rules;
+  const auto found = capabilities.find("target_temperature");
+  if (found != capabilities.end()) {
+    rules.minimum = found->second.minimum;
+    rules.maximum = found->second.maximum;
+    rules.step = found->second.step;
+  }
+  return rules;
+}
+
+double NormalizeTarget(double celsius, const SetpointRules& rules) {
+  double value = RoundToStep(celsius, rules);
+  if (rules.minimum) {
+    value = std::max(value, *rules.minimum);
+  }
+  if (rules.maximum) {
+    value = std::min(value, *rules.maximum);
+  }
+  return value;
+}
+
 int ModeFromName(const std::string& name) {
-  for (const auto& entry : kModes) {
-    if (name == entry.name) {
-      return entry.mode;
-    }
-  }
-  return SUPLA_HVAC_MODE_COOL;
+  const ModeInfo* mode = ModeMap::ByName(name);
+  return mode == nullptr ? SUPLA_HVAC_MODE_COOL : mode->supla_mode;
 }
 
-std::optional<std::string> NameFromMode(int mode) {
-  for (const auto& entry : kModes) {
-    if (mode == entry.mode) {
-      return std::string(entry.name);
-    }
-  }
-  return std::nullopt;
-}
+std::optional<std::string> NameFromMode(int mode) { return ModeMap::NameOf(mode); }
 
-HvacSettings SettingsFromState(const HvacState& state, const HvacSettings& current) {
+HvacSettings SettingsFromState(const HvacState& state, const HvacSettings& current,
+                               const SetpointRules& rules) {
   HvacSettings result = current;
   int working = IsOff(current.mode) ? SUPLA_HVAC_MODE_COOL : current.mode;
+  bool shadow_off = false;
   if (state.mode) {
-    working = ModeFromName(*state.mode);
+    const ShownMode shown = ModeMap::Show(*state.mode);
+    if (shown.known && shown.shadow_off) {
+      shadow_off = true;
+    } else if (shown.known) {
+      working = shown.supla_mode;
+    }
   }
   const bool power = state.power.value_or(!IsOff(current.mode));
-  result.mode = power ? working : SUPLA_HVAC_MODE_OFF;
+  result.mode = power && !shadow_off ? working : SUPLA_HVAC_MODE_OFF;
   if (state.target_temperature) {
-    const auto value = ToCentidegrees(*state.target_temperature);
+    const double target = NormalizeTarget(*state.target_temperature, rules);
     if (working == SUPLA_HVAC_MODE_HEAT) {
-      result.heat = value;
+      result.heat = ToCentidegrees(target);
+    } else if (working == SUPLA_HVAC_MODE_HEAT_COOL) {
+      const double half = kHeatCoolOffset / kCentidegrees / 2.0;
+      result.heat = ToCentidegrees(RoundToStep(target - half, rules));
+      result.cool = ToCentidegrees(RoundToStep(target + half, rules));
     } else {
-      result.cool = value;
+      result.cool = ToCentidegrees(target);
     }
   }
   return result;
@@ -82,10 +104,15 @@ HvacState ViewFromSettings(const HvacSettings& settings, const HvacState& confir
   if (!view.mode) {
     view.mode = confirmed.mode;
   }
+  if (settings.mode == SUPLA_HVAC_MODE_HEAT_COOL && settings.heat != kNoSetpoint &&
+      settings.cool != kNoSetpoint) {
+    view.target_temperature = (settings.heat + settings.cool) / (2.0 * kCentidegrees);
+    return view;
+  }
   const bool heating = view.mode && *view.mode == "heat";
   const std::int16_t setpoint = heating ? settings.heat : settings.cool;
   if (setpoint != kNoSetpoint) {
-    view.target_temperature = setpoint / 100.0;
+    view.target_temperature = setpoint / kCentidegrees;
   }
   return view;
 }
@@ -106,7 +133,7 @@ HvacState ChangesBetween(const HvacState& before, const HvacState& after) {
 
 HvacState KeepWritable(const HvacState& changes,
                        const std::map<std::string, Capability>& capabilities) {
-  auto writable = [&capabilities](const char* function) {
+  auto writable = [&capabilities](const std::string& function) {
     const auto found = capabilities.find(function);
     return found != capabilities.end() && found->second.access == "writable";
   };
@@ -120,6 +147,11 @@ HvacState KeepWritable(const HvacState& changes,
   if (changes.target_temperature && writable("target_temperature")) {
     kept.target_temperature = changes.target_temperature;
   }
+  for (const auto& [function, value] : changes.extras) {
+    if (writable(function)) {
+      kept.extras[function] = value;
+    }
+  }
   return kept;
 }
 
@@ -131,6 +163,7 @@ GatewayHvac::GatewayHvac(int channel_number, std::uint8_t subdevice_id,
                          int main_thermometer_channel) {
   addPrimaryOutput(&heat_output_);
   addSecondaryOutput(&cool_output_);
+  setHeatCoolSupported(true);  // onInit picks HVAC_THERMOSTAT_HEAT_COOL (BR2.1)
   getChannel()->setChannelNumber(channel_number);
   getChannel()->setSubDeviceId(subdevice_id);
   getChannel()->setStateOffline();
@@ -148,6 +181,9 @@ GatewayHvac::GatewayHvac(int channel_number, std::uint8_t subdevice_id,
 }
 
 void GatewayHvac::Apply(const HvacSettings& settings) {
+  if (isWeeklyScheduleEnabled()) {
+    return;  // setTargetMode(mode, false) would switch the schedule off (BR3.3)
+  }
   applyNewRuntimeSettings(settings.mode, settings.heat, settings.cool);
 }
 
@@ -165,6 +201,18 @@ void GatewayHvac::SetOnline(bool online) {
   } else {
     getChannel()->setStateOffline();
   }
+}
+
+bool GatewayHvac::ScheduleEnabled() { return isWeeklyScheduleEnabled(); }
+
+std::optional<ProgramPoint> GatewayHvac::CurrentProgram() {
+  if (!isWeeklyScheduleEnabled() || !Supla::Clock::IsReady()) {
+    return std::nullopt;
+  }
+  ProgramPoint point;
+  point.id = getCurrentProgramId();
+  point.mode = getCurrentProgram().Mode;
+  return point;
 }
 
 GatewayThermometer::GatewayThermometer(int channel_number, std::uint8_t subdevice_id) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // One native SUPLA HVAC channel per air conditioner, with its main thermometer
-// (ADR 0001, plan Steps 21 and 26).
+// (ADR 0001, plan Steps 21 and 26; U6 BR2.1-BR2.4, BR2.7, BR2.8, BR3.1-BR3.8).
 //
 // The HVAC channel is the first number of the device's channel range and the
 // thermometer channel the second; both carry the SubDeviceId the core sends
@@ -10,11 +10,14 @@
 // shows current_temperature of the confirmed state, and "no value"
 // (TEMPERATURE_NOT_AVAILABLE) when it is unknown, never a substitute number.
 //
-// The skeleton maps power and the target temperature; the mode is shown but
-// only sent when the device's capabilities mark it writable. SUPLA only ever
-// shows the state the core confirmed: a change made in SUPLA becomes a bridge
-// command, and the channel goes back to the confirmed state when the command
-// does not end with "confirmed".
+// The channel has the function HVAC_THERMOSTAT_HEAT_COOL; ModeMap maps the
+// modes (dry and fan are shown as OFF, decision 1B). The air conditioner has one
+// set point t: COOL and HEAT show it as their set point, HEAT_COOL shows heat
+// t - d/2 and cool t + d/2 (d is the library's minimum heat-cool offset, 2 C).
+// SUPLA only ever shows the state the core confirmed, applied in "apply" mode
+// (no command back). In the weekly schedule mode the confirmed mode and set
+// points are not applied: applyNewRuntimeSettings would switch the schedule off
+// (BR3.3), so the channel shows the program.
 
 #ifndef SUPLA_SRC_HVAC_CHANNEL_H_
 #define SUPLA_SRC_HVAC_CHANNEL_H_
@@ -35,6 +38,8 @@ namespace gateway {
 constexpr std::int16_t kNoSetpoint = INT16_MIN;
 // Channel number meaning "no main thermometer" (range of one channel).
 constexpr int kNoThermometer = -1;
+// d of BR2.3: HvacBase's default minimum heat-cool offset (2 C) in 0.01 C.
+constexpr std::int16_t kHeatCoolOffset = 200;
 
 // What the SUPLA channel holds: HVAC mode and set points in 0.01 degrees C.
 struct HvacSettings {
@@ -46,13 +51,26 @@ struct HvacSettings {
 bool operator==(const HvacSettings& left, const HvacSettings& right);
 bool operator!=(const HvacSettings& left, const HvacSettings& right);
 
+// capabilities.target_temperature: rounding and range of set points.
+struct SetpointRules {
+  std::optional<double> minimum;
+  std::optional<double> maximum;
+  std::optional<double> step;
+};
+
+SetpointRules RulesFrom(const std::map<std::string, Capability>& capabilities);
+// Rounded to step and kept in minimum-maximum (BR2.3).
+double NormalizeTarget(double celsius, const SetpointRules& rules);
+
 // cool, heat, auto, dry, fan -> SUPLA HVAC mode; unknown modes are shown as cool.
 int ModeFromName(const std::string& name);
 // The model name of a SUPLA mode; nullopt for off and not-set.
 std::optional<std::string> NameFromMode(int mode);
 // Confirmed state -> channel settings; fields the state lacks keep their current value.
-HvacSettings SettingsFromState(const HvacState& state, const HvacSettings& current);
-// Channel settings -> model view (power, mode, target temperature).
+// dry and fan show OFF, an unknown mode keeps the current one (BR2.1, BR2.4).
+HvacSettings SettingsFromState(const HvacState& state, const HvacSettings& current,
+                               const SetpointRules& rules = {});
+// Channel settings -> model view (power, mode, target temperature; HEAT_COOL: the mean).
 HvacState ViewFromSettings(const HvacSettings& settings, const HvacState& confirmed);
 // The fields of `after` that differ from `before`.
 HvacState ChangesBetween(const HvacState& before, const HvacState& after);
@@ -64,6 +82,12 @@ HvacState KeepWritable(const HvacState& changes,
 // The thermometer channel of a range: its second number, or kNoThermometer.
 int ThermometerChannelFor(int first_channel, int range_size);
 
+// The current point of the weekly schedule (BR3.8).
+struct ProgramPoint {
+  int id = 0;
+  int mode = 0;  // SUPLA_HVAC_MODE_*
+};
+
 // What the application needs from a channel; lets the tests replace supla-device.
 class HvacPort {
  public:
@@ -73,9 +97,13 @@ class HvacPort {
   HvacPort& operator=(const HvacPort&) = delete;
   HvacPort(HvacPort&&) = delete;
   HvacPort& operator=(HvacPort&&) = delete;
+  // "apply" mode: shows the settings without a command; nothing in schedule mode.
   virtual void Apply(const HvacSettings& settings) = 0;
   virtual HvacSettings Read() = 0;
   virtual void SetOnline(bool online) = 0;
+  virtual bool ScheduleEnabled() = 0;
+  // nullopt unless the schedule is on and the clock is ready.
+  virtual std::optional<ProgramPoint> CurrentProgram() = 0;
 };
 
 // What the application needs from the main thermometer channel.
@@ -100,6 +128,8 @@ class GatewayHvac : public Supla::Control::HvacBase, public HvacPort {
   void Apply(const HvacSettings& settings) override;
   HvacSettings Read() override;
   void SetOnline(bool online) override;
+  bool ScheduleEnabled() override;
+  std::optional<ProgramPoint> CurrentProgram() override;
 
  private:
   Supla::Control::RemoteOutputInterface heat_output_{true};

@@ -122,9 +122,11 @@ TEST(BridgeParse, StateUpdateErrorAndOtherTypes) {
   message = ParseMessage(R"({"v":1,"type":"error","code":"unknown_device","message":"x"})", &error);
   ASSERT_TRUE(message.has_value());
   EXPECT_EQ(message->code, "unknown_device");
-  message = ParseMessage(R"({"v":1,"type":"device_added","device":{}})", &error);
+  message = ParseMessage(R"({"v":1,"type":"pong"})", &error);
   ASSERT_TRUE(message.has_value());
   EXPECT_EQ(message->type, MessageType::kOther);
+  // U6: device_added is read now; one without a complete device is refused.
+  EXPECT_FALSE(ParseMessage(R"({"v":1,"type":"device_added","device":{}})", &error).has_value());
 }
 
 TEST(BridgeParse, BrokenAndIncompleteMessages) {

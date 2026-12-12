@@ -1,7 +1,7 @@
 # Architektura bramki SUPLA dla klimatyzatorów
 
 Ten dokument opisuje budowę bramki: procesy, komponenty, dane na wolumenie
-oraz przepływ komendy i zmiany stanu. Opisuje stan po jednostce U5. Wersja
+oraz przepływ komendy i zmiany stanu. Opisuje stan po jednostce U6. Wersja
 angielska to `docs/architecture.md`; ma te same sekcje w tej samej
 kolejności. Decyzje i ich alternatywy są w `docs/adr/` (indeks:
 `docs/adr/index.md`).
@@ -48,9 +48,14 @@ ADR 0002.
   dostają wyniki), potem proces SUPLA (`SIGTERM`, `SIGKILL` po czasie
   łaski), potem most.
 - Healthcheck `gateway health` czyta `/run/gateway/health.json`, który rdzeń
-  zapisuje co 5 s. Zgłasza błąd, gdy proces SUPLA nie działa albo gdy ponad
-  60 s po starcie przez ponad 30 s nie było sesji mostu. Odrzucona
-  rejestracja w SUPLI go nie zmienia.
+  zapisuje co 5 s. Zgłasza błąd, gdy proces SUPLA jest w stanie `down` albo
+  `blocked`, gdy jest w stanie `restarting` albo `paused` dłużej niż 30 s,
+  albo gdy ponad 60 s po starcie przez ponad 30 s nie było sesji mostu.
+  Odrzucona rejestracja w SUPLI go nie zmienia.
+- Kod wyjścia procesu SUPLA decyduje, co robi rdzeń: 0 po `SIGTERM`, 1
+  restart z rosnącym odstępem (`down`), 3 restart od razu, bo zmienił się
+  zestaw kanałów (`restarting`), 4 bez restartu (`blocked`, powód w
+  `/data/supla/blocked-reason`). Szczegóły są w sekcji „Proces SUPLA (U6)”.
 
 <!-- section: components -->
 ## Komponenty
@@ -64,7 +69,8 @@ ADR 0002.
 | StateSync | `gateway/state/` | stan potwierdzony, komendy i paczki, jeden wątek nadzorcy na urządzenie, strażnik zawieszeń, zdarzenia |
 | CoreRuntime | `gateway/core.py` | API rdzenia (C7), z którego korzystają most, socket administracyjny i później panel |
 | GatewayBridge | `gateway/bridge.py` | serwer C3 v2: walidacja, handshake, `snapshot`, zdarzenia, komendy |
-| SuplaGateway | `supla/src/` | proces SUPLA: `BridgeClient`, kanały HVAC i termometry, magazyn tożsamości, połączenie z SUPLA Cloud |
+| SuplaGateway | `supla/src/` | proces SUPLA: `BridgeClient`, `StartupGuard`, `GatewayConfig`, `ChannelRegistry`, kanały HVAC (`GatewayHvac`, `ModeMap`, `CommandDeduper`), termometry, kanały dodatkowe (`switch`, `level`, `measurement`), magazyn tożsamości, połączenie z SUPLA Cloud |
+| SuplaSupervisor, IdentityResetter | `gateway/runtime.py`, `gateway/supla_identity.py` | start, restart, `pause()`/`resume()` procesu SUPLA według kodu wyjścia; `gateway supla-identity reset` z dziennikiem i odtwarzaniem |
 | Diagnostics | `gateway/diagnostics/` | CLI `gateway inspect`, `capture`, `propose-profile`, `validate-profile`, `status` |
 | Observability | `gateway/observability/` | logi z redagowaniem, dziennik błędów, plik zdrowia, tablica statusu (status SUPLI) |
 | Socket administracyjny | `gateway/admin/` | serwer C5 dla CLI |
@@ -102,14 +108,19 @@ Wolumen `/data` (tryb 0700, właściciel 10001) zawiera:
 |---|---|---|
 | `channels.json` | format 3: dla każdego identyfikatora urządzenia zakres kanałów, `subdevice_id`, status (`active` albo `reserved`) i `extra_channels` (`funkcja -> {offset, kind}`) | DeviceRegistry |
 | `channels.json.v1.bak`, `channels.json.v2.bak` | kopie starszych formatów zrobione przed migracją | DeviceRegistry |
-| `supla/identity` | GUID i AUTHKEY urządzenia SUPLA | SuplaGateway |
+| `supla/identity` | GUID i AUTHKEY urządzenia SUPLA, tworzone raz przy pierwszym starcie z `SUPLA_EMAIL` i `SUPLA_SERVER` | SuplaGateway |
+| `supla/config.json` | konfiguracja SUPLA zapisywana przez bibliotekę i SUPLA Cloud, w tym harmonogram tygodniowy | SuplaGateway (`GatewayConfig`) |
+| `supla/channels-registered.json` | kanały zarejestrowane w SUPLA Cloud; kanał, którego nie ma w `snapshot`, zostaje jako kanał offline | SuplaGateway (`ChannelRegistry`) |
+| `supla/rejected`, `supla/blocked-reason` | znacznik odrzucenia (brak połączenia z SUPLA Cloud do resetu) i powód kodu wyjścia 4 | SuplaGateway |
+| `supla/identity-backup-<czas>/` | stare pliki SUPLA po `gateway supla-identity reset`; nigdy nie są usuwane automatycznie | IdentityResetter |
 | `secrets/store.enc`, `secrets/store.key` | zaszyfrowane sekrety urządzeń dodanych w panelu i klucz w trybie `keyfile` | SecretStore |
 | `config/devices.panel.yaml` | urządzenia dodane w panelu (sekrety tylko jako odwołania) | DeviceRegistry |
 | `diagnostics/` | zanonimizowane snapshoty i wyniki `capture` | Diagnostics |
 | `logs/` | opcjonalny plik logu z rotacją | Observability |
 
 Każdy plik jest zapisywany atomowo (plik tymczasowy, `fsync`, `rename`) w
-trybie 0600. `/config/gateway.yaml` jest montowany tylko do odczytu. Sekrety
+trybie 0600; `/data/supla` ma tryb 0700. `/config/gateway.yaml` jest
+montowany tylko do odczytu. Sekrety
 urządzeń nigdy nie trafiają do `gateway.yaml`, logów, mostu ani obrazu.
 
 <!-- section: channels -->
@@ -188,6 +199,81 @@ Komendę kończy tylko stan potwierdzony: `command_result` ze statusem
 `confirmed`, `superseded`, `timeout` albo innym, i `state_update`. Bez
 potwierdzenia w czasie `command_confirm_s` wynik to `timeout`.
 
+<!-- section: supla-process -->
+## Proces SUPLA (U6)
+
+```mermaid
+flowchart TD
+    start["start supla-gateway (umask 077)"] --> guard["StartupGuard"]
+    guard -->|"dziennik resetu, uszkodzona tożsamość albo rejestr"| blocked["kod wyjścia 4 (blocked)"]
+    guard -->|"znacznik rejected"| offline["kanały, bez SUPLA Cloud"]
+    guard -->|gotowe| config["GatewayConfig.init()"]
+    config --> snapshot["kanały ze snapshot i z rejestru"]
+    snapshot --> cloud["StartCloud: begin() z SUPLA_EMAIL i SUPLA_SERVER"]
+    cloud -->|"zmiana zestawu kanałów, okno 5 s"| restart["commit(), kod wyjścia 3"]
+```
+
+Wersja tekstowa: przy starcie proces SUPLA ustawia `umask 077` i uruchamia
+`StartupGuard`. Pozostały dziennik resetu, uszkodzona tożsamość albo
+uszkodzony rejestr kanałów zapisują `blocked-reason` i kończą proces kodem
+wyjścia 4; rdzeń nie uruchamia go wtedy ponownie (`blocked`), a kontener
+staje się `unhealthy` bez pętli restartów. Znacznik odrzucenia trzyma proces
+z dala od SUPLA Cloud. W pozostałych przypadkach `GatewayConfig` raz czyta
+`/data/supla/config.json`, kanały powstają ze `snapshot` mostu i z rejestru
+kanałów, i dopiero wtedy `StartCloud` woła `begin()`. Zmiana zestawu kanałów
+(nowe urządzenie, nowy kanał dodatkowy) czeka 5 s, zapisuje konfigurację
+przez `commit()` i kończy się kodem wyjścia 3; rdzeń od razu uruchamia
+proces ponownie.
+
+- **Tożsamość.** Nowa tożsamość powstaje tylko wtedy, gdy ustawione są obie
+  zmienne `SUPLA_EMAIL` i `SUPLA_SERVER` (jak w U1); log pokazuje wtedy
+  `.../supla/identity: new identity created`. Bez nich plik tożsamości nie
+  powstaje, a proces się nie łączy. Istniejący plik jest wczytywany, a jego
+  wartości od razu trafiają do redagowania.
+- **Stałe wartości połączenia.** `GatewayConfig` zawsze używa portu 2016 z
+  TLS (`security_level` 0) i protokołu SUPLA; GUID, AUTHKEY, e-mail i serwer
+  nigdy nie pochodzą z `config.json`.
+- **Kanały.** Kanał HVAC z funkcją `HVAC_THERMOSTAT_HEAT_COOL` (`cool` ->
+  `COOL`, `heat` -> `HEAT`, `auto` -> `HEAT_COOL`), termometr i kanały
+  dodatkowe według rodzaju: `switch` (`VirtualRelay`), `level`
+  (`GatewayDimmer`), `measurement` (`VirtualHygroMeter`). Każdy kanał
+  pokazuje tylko stan potwierdzony; niepotwierdzona zmiana w SUPLI wraca.
+  Kanał, który zna SUPLA Cloud, a którego nie ma już w `snapshot`, zostaje
+  jako kanał offline.
+- **Odrzucenie i reset.** Gdy SUPLA Cloud odrzuci bramkę, proces zapisuje
+  `/data/supla/rejected` i przestaje się łączyć, także po restarcie.
+  `gateway supla-identity reset --confirm <gateway.name>` (C5) wstrzymuje
+  proces SUPLA, przenosi `config.json`, `channels-registered.json`,
+  `rejected` i `identity` do `identity-backup-<czas>/` z dziennikiem i
+  wznawia go z nową tożsamością. Odmowy: `confirm_mismatch`,
+  `supla_not_rejected`, `device_busy`, `reset_timeout`, `io_error`.
+- **Strefa czasowa.** Harmonogram tygodniowy używa czasu lokalnego kontenera
+  (`TZ`, `Europe/Warsaw` w `docker-compose.yml`); obraz nie ma `ENV TZ`.
+
+<!-- section: supla-limits -->
+## Zasada harmonogramu i ograniczenie trybów
+
+- **Zasada harmonogramu (decyzja 2B).** Gdy kanał HVAC jest w trybie
+  harmonogramu, program wygrywa ze zmianami z pilota i aplikacji producenta:
+  proces wysyła komendę przywracającą program, najwyżej raz na 60 s na
+  urządzenie, a jeden punkt programu daje najwyżej jedną komendę. Żeby pilot
+  znowu wygrywał, przełącz kanał w aplikacji SUPLA na tryb ręczny. W trybie
+  ręcznym wygrywa stan potwierdzony.
+- **Ograniczenie 1B.** `supla-device` v26.12 nie obsługuje trybów `dry` i
+  `fan`. Gdy klimatyzator potwierdzi jeden z nich, kanał HVAC pokazuje `OFF`,
+  choć urządzenie działa. Ten `OFF` nie wysyła komendy (`shadow_off`).
+  Wyłączenie urządzenia z aplikacji SUPLA nie jest wtedy możliwe jednym
+  krokiem, bo kanał już pokazuje `OFF`. Obejście: wybierz w aplikacji tryb
+  (np. `COOL`), potem `OFF`, albo wyłącz urządzenie pilotem lub jego
+  panelem. `gateway status` pokazuje to ograniczenie.
+- W trybie harmonogramu potwierdzony `dry`/`fan` z pilota wygrywa z
+  programem, aż urządzenie wróci do trybu obsługiwanego przez SUPLĘ; nowy
+  punkt programu z `OFF` nadal wyłącza urządzenie.
+- Całe mapowanie trybów jest w jednym miejscu (`ModeMap`), więc `DRY` i
+  `FAN_ONLY` da się włączyć jedną zmianą, gdy biblioteka zacznie je
+  obsługiwać. Działanie na prawdziwym klimatyzatorze jest `UNVERIFIED`
+  (`REQUIRES_PHYSICAL_DEVICE`).
+
 <!-- section: isolation -->
 ## Izolacja awarii
 
@@ -198,7 +284,8 @@ potwierdzenia w czasie `command_confirm_s` wynik to `timeout`.
 - Urządzenie z błędem konfiguracji, brakującym profilem albo nieznanym
   sekretem dostaje `config_error`; pozostałe urządzenia startują.
 - Awaria procesu SUPLA nie zatrzymuje rdzenia; rdzeń uruchamia go ponownie z
-  rosnącym odstępem. Zerwane połączenie mostu kończy się nowym `snapshot` po
+  rosnącym odstępem (kod wyjścia 1) albo od razu (kod wyjścia 3). Kod 4 nie
+  daje restartu: stan na dysku wymaga człowieka. Zerwane połączenie mostu kończy się nowym `snapshot` po
   ponownym połączeniu.
 - `channels.json`, którego nie da się odczytać albo który ma nieznany format,
   nigdy nie jest nadpisywany; żadne urządzenie nie startuje, dopóki plik nie

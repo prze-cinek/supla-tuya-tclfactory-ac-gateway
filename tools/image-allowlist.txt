@@ -7,11 +7,14 @@
 #   /prefix/ empty     the directory must exist and contain no files
 #   /prefix/ packaged  a file is allowed only when a Debian package of the
 #                      image owns it, or another line allows it
-# Always rejected: any .env file, any file from helpers/, *.key files.
+# Always rejected: any .env file, any file from helpers/, *.key files, coverage
+# files (*.gcda, *.gcno) and the SUPLA state files of U6 (identity-backup-*,
+# channels-registered.json, blocked-reason, reset-in-progress).
 
-# Gateway code, Python environment and the SUPLA process binary.
+# Gateway code, Python environment and the SUPLA process binary (only this one
+# file: a test binary such as u6_tests must never reach the image, U6).
 /app/
-/opt/gateway/bin/
+/opt/gateway/bin/supla-gateway
 # Brand name list for the profile id check (BR3.7); also covered by /app/.
 /app/tools/forbidden-identifiers.txt
 

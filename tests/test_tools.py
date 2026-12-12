@@ -7,6 +7,7 @@ import json
 import subprocess
 import tarfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -604,6 +605,52 @@ def test_nfr3_27_contract_cases_and_hypothesis_are_never_allowed_in_the_image(
     ]
 
 
+def test_u6_coverage_files_and_supla_state_files_are_never_allowed(tmp_path: Path) -> None:
+    tar = export_tar(
+        tmp_path / "u6.tar",
+        {
+            "app/build/supla/CMakeFiles/gateway_core.dir/app.cc.gcda": b"x",
+            "app/build/supla/CMakeFiles/gateway_core.dir/app.cc.gcno": b"x",
+            "app/supla/identity-backup-20261211T090000Z/identity": b"x",
+            "app/supla/channels-registered.json": b"{}",
+            "app/supla/blocked-reason": b"identity_corrupt\n",
+            "app/supla/reset-in-progress": b"{}",
+            "app/gateway/supla_identity.py": b"x",
+        },
+        ["app/", "data/"],
+    )
+    allowlist = check_image_files.parse_allowlist(ALLOWLIST)
+    with tar.open("rb") as stream:
+        entries, owned = check_image_files.read_export(stream)
+    problems = check_image_files.find_problems(entries, owned, allowlist)
+    assert [problem.split(": ", 1)[1] for problem in problems] == [
+        "a coverage file of a test build is never allowed in the image",
+        "a coverage file of a test build is never allowed in the image",
+        "a SUPLA state file (U6 data) is never allowed in the image",
+        "a SUPLA state file (U6 data) is never allowed in the image",
+        "a SUPLA state file (U6 data) is never allowed in the image",
+        "a SUPLA state file (U6 data) is never allowed in the image",
+    ]
+
+
+def test_u6_only_the_supla_binary_is_allowed_in_opt_gateway_bin(tmp_path: Path) -> None:
+    allowlist = check_image_files.parse_allowlist(
+        check_image_files.DEFAULT_ALLOWLIST.read_text(encoding="utf-8")
+    )
+    assert "/opt/gateway/bin/supla-gateway" in allowlist.exact
+    assert not any(prefix.startswith("/opt/gateway/bin") for prefix in allowlist.prefixes)
+    tar = export_tar(
+        tmp_path / "bin.tar",
+        {"opt/gateway/bin/supla-gateway": b"x", "opt/gateway/bin/u6_tests": b"x"},
+        ["data/", "run/gateway/", "config/", "tmp/"],
+    )
+    with tar.open("rb") as stream:
+        entries, owned = check_image_files.read_export(stream)
+    assert check_image_files.find_problems(entries, owned, allowlist) == [
+        "/opt/gateway/bin/u6_tests: not on the allowlist"
+    ]
+
+
 def test_dockerignore_keeps_test_only_inputs_out_of_the_build_context(repo_root: Path) -> None:
     lines = (repo_root / ".dockerignore").read_text(encoding="utf-8").splitlines()
     assert "contracts/bridge-cases/" in lines
@@ -704,6 +751,109 @@ def test_resources_main_reports_failure_with_exit_code_2(
     assert code == 2
     assert "measurement failed" in capsys.readouterr().err
     assert not (tmp_path / "r.json").exists()
+
+
+# --- make resources in U6 (PD-U6-9, NFR2.30-NFR2.34, NFR9.25): two processes, two windows ---
+
+
+def _samples(rss_mb: float, ticks_per_sample: int, count: int = 13) -> list[dict[str, float]]:
+    return [
+        {"monotonic": 5.0 * index, "rss_kb": rss_mb * 1024, "cpu_ticks": ticks_per_sample * index}
+        for index in range(count)
+    ]
+
+
+def _raw(supla_ticks: int = 0, supla_rss: float = 30.0) -> dict[str, Any]:
+    state = {"mtime_ns": 1, "inode": 7}
+    return {
+        "pids": {"gateway": 10, "supla_gateway": 20},
+        "pid_changed": False,
+        "clock_ticks": 100,
+        "samples": {
+            "gateway": _samples(60.0, 1),
+            "supla_gateway": _samples(supla_rss, supla_ticks),
+        },
+        "files_start": {"config.json": state, "channels-registered.json": "absent"},
+        "files_end": {"config.json": state, "channels-registered.json": "absent"},
+        "started_at": 0.0,
+        "ended_at": 60.0,
+    }
+
+
+def test_resources_container_has_supla_settings_and_time_zone() -> None:
+    environment = measure_resources.container_environment()
+    assert environment["SUPLA_SERVER"] == "127.0.0.1"
+    assert environment["TZ"] == "Europe/Warsaw"
+    assert environment["SUPLA_EMAIL"].endswith("@example.invalid")
+    assert environment["GATEWAY_TRANSPORT"] == "fake"
+    assert "supla-gateway" in measure_resources.SAMPLER
+    assert "inject_external_change" in measure_resources.SAMPLER
+
+
+def test_resources_window_has_both_processes_sum_files_and_log_lines() -> None:
+    logs = "\n".join(
+        [
+            "2026-12-11T09:00:00.000Z supla INFO app channel created",
+            "2026-12-11T09:00:01.000Z supla WARNING app retry",
+            "2026-12-11T09:00:02.000Z core INFO gateway.runtime started",
+            "raw text on stderr",
+            "",
+        ]
+    )
+    window = measure_resources.window_result("idle", _raw(), logs, 60.0)
+    assert window["processes"]["supla_gateway"]["rss_mb_max"] == 30.0
+    assert window["processes"]["gateway"]["cpu_percent_avg"] == pytest.approx(0.2)
+    assert window["total"]["rss_mb_max"] == 90.0
+    assert window["files"] == {
+        "config.json": {
+            "start": {"mtime_ns": 1, "inode": 7},
+            "end": {"mtime_ns": 1, "inode": 7},
+            "written": False,
+        },
+        "channels-registered.json": "absent",
+    }
+    assert window["supla_log_lines"] == {"INFO": 1, "WARNING": 1}
+    assert window["unattributed_log_lines"] == 1
+    assert window["within_budget"] is True
+    line = measure_resources.window_lines({"windows": {"idle": window}})[0]
+    assert line.startswith("idle: supla-gateway RSS max 30.0 MB (budget 40), CPU 0.0% (budget 0.5)")
+
+
+def test_resources_supla_budgets_differ_between_idle_and_load() -> None:
+    busy = _raw(supla_ticks=4)  # 0.8 % of one core
+    assert measure_resources.window_result("idle", busy, "", 60.0)["within_budget"] is False
+    assert measure_resources.window_result("load", busy, "", 60.0)["within_budget"] is True
+    big = _raw(supla_rss=45.0)
+    assert measure_resources.window_result("load", big, "", 60.0)["within_budget"] is False
+    growing = _raw()
+    for index, sample in enumerate(growing["samples"]["supla_gateway"]):
+        sample["rss_kb"] = (30.0 + 0.5 * index) * 1024  # +6 MB over the window
+    idle = measure_resources.window_result("idle", growing, "", 60.0)
+    assert idle["processes"]["supla_gateway"]["rss_mb_growth"] > 2.0
+    assert idle["within_budget"] is False
+
+
+def test_resources_window_with_a_pid_change_is_repeated_once() -> None:
+    calls: list[bool] = []
+    changed = {**_raw(), "pid_changed": True}
+
+    def flaky(load: bool) -> dict[str, Any]:
+        calls.append(load)
+        return changed if len(calls) == 1 else _raw()
+
+    assert measure_resources.sample_window(flaky, True)["pid_changed"] is False
+    assert calls == [True, True]
+    with pytest.raises(RuntimeError, match="twice"):
+        measure_resources.sample_window(lambda _load: changed, False)
+    with pytest.raises(RuntimeError, match="not found"):
+        measure_resources.sample_window(lambda _load: {"error": "process not found"}, False)
+
+
+def test_resources_written_file_is_reported() -> None:
+    raw = _raw()
+    raw["files_end"] = {"config.json": {"mtime_ns": 2, "inode": 8}}
+    files = measure_resources.window_result("idle", raw, "", 60.0)["files"]
+    assert files["config.json"]["written"] is True
 
 
 # --- identifiers in research documents (NFR3.21, plan Step 10) ---------------------------

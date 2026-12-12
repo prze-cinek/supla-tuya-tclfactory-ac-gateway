@@ -9,7 +9,10 @@
   (decision Q2); ``compare-snapshots``, ``propose-profile`` and
   ``validate-profile`` work on files without it.
 - ``gateway status`` (U5 BR4.1): the bridge link, the SUPLA Cloud status
-  with the instruction for a rejected registration, and the devices.
+  with the instruction for a rejected registration, and the devices; U6 adds
+  the state of the SUPLA process and the note on limitation 1B.
+- ``gateway supla-identity reset --confirm <gateway.name>`` (U6 BR5.4): a
+  new SUPLA identity after SUPLA Cloud rejected the gateway.
 
 Messages are English by default and Polish with ``--lang pl`` or
 ``GATEWAY_CLI_LANG=pl`` (BR2.1). Exit codes: 0 success, 1 device or
@@ -90,6 +93,14 @@ def _add_device_commands(commands_: argparse._SubParsersAction[argparse.Argument
     _device(commands_.add_parser("reset-device", parents=parent, help="fresh supervisor"))
     status = commands_.add_parser("status", parents=parent, help="gateway, SUPLA and devices")
     status.add_argument("--json", action="store_true")
+    identity = commands_.add_parser(
+        "supla-identity", parents=parent, help="SUPLA identity of the gateway"
+    )
+    identity_commands = identity.add_subparsers(dest="identity_command")
+    reset = identity_commands.add_parser(
+        "reset", parents=parent, help="new SUPLA identity after SUPLA Cloud rejected the gateway"
+    )
+    reset.add_argument("--confirm", required=True, help="gateway.name from gateway.yaml")
     capture = commands_.add_parser("capture", parents=parent, help="evidence wizard")
     _device(capture)
     capture.add_argument("--steps", default=None, help="comma separated subset of steps")
@@ -166,6 +177,10 @@ def dispatch(arguments: argparse.Namespace, ctx: CliContext) -> int:
         return commands.reset_device(ctx, arguments.device)
     if command == "status":
         return commands.show_status(ctx, as_json=arguments.json)
+    if command == "supla-identity":
+        if getattr(arguments, "identity_command", None) != "reset":
+            raise UsageError("unknown_command")
+        return commands.supla_identity_reset(ctx, arguments.confirm)
     if command == "capture":
         options = CaptureOptions(
             arguments.device, parse_steps(arguments.steps), arguments.window, arguments.baseline

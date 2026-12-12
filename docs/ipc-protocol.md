@@ -113,8 +113,9 @@ API (C7) and the CLI status (C5).
 
 - `HvacState`: `power` (boolean), `mode` (string, open list: `cool`, `heat`,
   `dry`, `fan`, `auto`), `target_temperature` (number, always °C),
-  `current_temperature` (number or null), `fan_speed` and `swing` (string or
-  null, values from the profile), `features` (object of boolean, string or
+  `current_temperature` (number or null), `fan_speed` (string or null) and
+  `swing` (string, boolean for a yes/no profile function (U6), or null; values
+  from the profile), `features` (object of boolean, string or
   number values, one key per extra function). Every field is optional in a
   command. A receiver that does not know a `mode` value shows the mode as
   unknown and does not reject the message.

@@ -22,12 +22,15 @@ class SuplaDevicePlatform : public SuplaPlatform {
                                        int main_thermometer_channel) override;
   std::unique_ptr<ThermometerPort> CreateThermometer(int channel_number,
                                                      std::uint8_t subdevice_id) override;
+  std::unique_ptr<ExtraChannelPort> CreateExtra(const ExtraChannel& spec, int channel_number,
+                                                std::uint8_t subdevice_id) override;
   bool Begin(const Identity& identity, const std::string& server,
              const std::string& email) override;
   void Iterate() override;
   int Status() override;
   void SendSubdeviceDetails(std::uint8_t subdevice_id, const std::string& name,
                             const std::string& serial) override;
+  bool PrepareForShutdown() override;
 
  private:
   Supla::LinuxClock clock_;

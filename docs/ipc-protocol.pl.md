@@ -112,8 +112,9 @@ CLI (C5).
 
 - `HvacState`: `power` (boolean), `mode` (tekst, otwarta lista: `cool`,
   `heat`, `dry`, `fan`, `auto`), `target_temperature` (liczba, zawsze °C),
-  `current_temperature` (liczba albo null), `fan_speed` i `swing` (tekst albo
-  null, wartości z profilu), `features` (obiekt z wartościami boolean, tekst
+  `current_temperature` (liczba albo null), `fan_speed` (tekst albo null) i
+  `swing` (tekst, boolean dla funkcji profilu typu tak/nie (U6) albo null;
+  wartości z profilu), `features` (obiekt z wartościami boolean, tekst
   albo liczba, jeden klucz na funkcję dodatkową). W komendzie każde pole jest
   opcjonalne. Odbiorca, który nie zna wartości `mode`, pokazuje tryb jako
   nieznany i nie odrzuca wiadomości.

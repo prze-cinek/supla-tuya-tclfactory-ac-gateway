@@ -124,7 +124,7 @@ async def test_restart_delay_doubles_up_to_the_maximum(caplog: pytest.LogCapture
         if "next_restart_s=" in record.getMessage()
     ]
     assert delays[:4] == ["0.05", "0.1", "0.2", "0.2"]
-    assert supervisor.last_exit_code == 3
+    assert supervisor.last_exit_code == 1
     assert supervisor.status is ProcessStatus.STOPPED
 
 

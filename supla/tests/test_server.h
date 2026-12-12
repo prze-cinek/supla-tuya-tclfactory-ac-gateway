@@ -112,10 +112,11 @@ class TestServer {
   std::vector<std::string> lines_;
 };
 
-inline std::string Welcome(double confirm_s = 0.5) {
+inline std::string Welcome(double confirm_s = 0.5, double heartbeat_timeout_s = 1) {
   return R"({"v":2,"type":"welcome","session_id":"s1","version":2,"timeouts":{"command_confirm_s":)" +
-         std::to_string(confirm_s) +
-         R"(,"heartbeat_interval_s":0.05,"heartbeat_timeout_s":1}})"
+         std::to_string(confirm_s) + R"(,"heartbeat_interval_s":0.05,"heartbeat_timeout_s":)" +
+         std::to_string(heartbeat_timeout_s) +
+         "}}"
          "\n";
 }
 

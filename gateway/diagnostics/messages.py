@@ -108,6 +108,66 @@ MESSAGES: dict[str, dict[str, str]] = {
         "hint_device_removed": (
             "the device was removed in SUPLA Cloud; follow the instructions in docs/next-steps/"
         ),
+        "status_process": "SUPLA process: {state}",
+        "status_channel_set_restarts": "restarts after a channel set change: {count}",
+        "status_blocked": "the SUPLA process is blocked ({code}): {text}",
+        "blocked_identity_corrupt": (
+            "the file /data/supla/identity is damaged; restore it from a backup "
+            "(docs/next-steps/nas-deployment.md), then docker compose restart"
+        ),
+        "blocked_channel_registry_corrupt": (
+            "the file /data/supla/channels-registered.json is damaged; restore it from a backup "
+            "(docs/next-steps/nas-deployment.md), then docker compose restart"
+        ),
+        "blocked_reset_in_progress": (
+            "an identity reset was interrupted; docker compose restart completes or rolls it back"
+        ),
+        "blocked_io_error": (
+            "an interrupted identity reset could not be completed; move the files named in the "
+            "gateway log back by hand (docs/next-steps/nas-deployment.md), then docker compose "
+            "restart"
+        ),
+        "blocked_unknown": (
+            "see the gateway log (docker compose logs) and docs/next-steps/nas-deployment.md, "
+            "then docker compose restart"
+        ),
+        "status_reset_hint": (
+            "after enabling registration in SUPLA Cloud, register the gateway again with: "
+            "gateway supla-identity reset --confirm <gateway.name from gateway.yaml>"
+        ),
+        "status_channel_conflict": (
+            "a channel number is taken by a channel of another type; reset the identity "
+            "(gateway supla-identity reset) or bring back the previous device"
+        ),
+        "status_limit_1b": (
+            "limitation: the modes dry and fan show as OFF in the SUPLA app; to use them choose "
+            "the mode, then OFF, or use the remote or the panel; in the weekly schedule a point "
+            "with OFF switches the device off"
+        ),
+        "identity_reset_done": "SUPLA identity reset; the old files are in /data/supla/{backup}",
+        "identity_reset_next": (
+            "the gateway now registers as a new device: make sure device registration is "
+            "enabled in SUPLA Cloud, then add the device to your account there"
+        ),
+        "identity_reset_invalid": "--confirm needs the gateway name (gateway.name in gateway.yaml)",
+        "identity_reset_confirm_mismatch": (
+            "the confirmation does not match gateway.name in gateway.yaml; nothing was changed"
+        ),
+        "identity_reset_supla_not_rejected": (
+            "SUPLA Cloud has not rejected this gateway; the reset is only for a rejected "
+            "registration; nothing was changed"
+        ),
+        "identity_reset_device_busy": (
+            "The SUPLA process is restarting or another reset runs. Try again in a minute."
+        ),
+        "identity_reset_reset_timeout": (
+            "the reset did not finish in 20 s and was rolled back; the old identity stays; "
+            "try again"
+        ),
+        "identity_reset_io_error": (
+            "a file error stopped the reset; the old identity stays; see the gateway log and "
+            "docs/next-steps/nas-deployment.md"
+        ),
     },
     "pl": {
         "remote_error": "błąd bramki {code}: {message}",
@@ -199,6 +259,66 @@ MESSAGES: dict[str, dict[str, str]] = {
         ),
         "hint_device_removed": (
             "urządzenie usunięto w SUPLA Cloud; postępuj według instrukcji w docs/next-steps/"
+        ),
+        "status_process": "proces SUPLA: {state}",
+        "status_channel_set_restarts": "restarty po zmianie zestawu kanałów: {count}",
+        "status_blocked": "proces SUPLA jest zablokowany ({code}): {text}",
+        "blocked_identity_corrupt": (
+            "plik /data/supla/identity jest uszkodzony; przywróć go z kopii "
+            "(docs/next-steps/nas-deployment.md), potem docker compose restart"
+        ),
+        "blocked_channel_registry_corrupt": (
+            "plik /data/supla/channels-registered.json jest uszkodzony; przywróć go z kopii "
+            "(docs/next-steps/nas-deployment.md), potem docker compose restart"
+        ),
+        "blocked_reset_in_progress": (
+            "reset tożsamości został przerwany; docker compose restart dokończy go albo wycofa"
+        ),
+        "blocked_io_error": (
+            "nie udało się dokończyć przerwanego resetu tożsamości; przenieś ręcznie pliki "
+            "wymienione w logu bramki (docs/next-steps/nas-deployment.md), potem docker compose "
+            "restart"
+        ),
+        "blocked_unknown": (
+            "sprawdź log bramki (docker compose logs) i docs/next-steps/nas-deployment.md, "
+            "potem docker compose restart"
+        ),
+        "status_reset_hint": (
+            "po włączeniu rejestracji w SUPLA Cloud zarejestruj bramkę od nowa poleceniem: "
+            "gateway supla-identity reset --confirm <gateway.name z gateway.yaml>"
+        ),
+        "status_channel_conflict": (
+            "numer kanału zajmuje kanał innego typu; zresetuj tożsamość "
+            "(gateway supla-identity reset) albo przywróć poprzednie urządzenie"
+        ),
+        "status_limit_1b": (
+            "ograniczenie: tryby dry i fan są widoczne w aplikacji SUPLA jako OFF; aby ich użyć, "
+            "wybierz tryb, potem OFF, albo użyj pilota lub panelu; w harmonogramie tygodniowym "
+            "punkt z OFF wyłącza urządzenie"
+        ),
+        "identity_reset_done": (
+            "tożsamość SUPLA zresetowana; stare pliki są w /data/supla/{backup}"
+        ),
+        "identity_reset_next": (
+            "bramka zarejestruje się teraz jako nowe urządzenie: upewnij się, że rejestracja "
+            "urządzeń jest włączona w SUPLA Cloud, a potem dodaj urządzenie do swojego konta"
+        ),
+        "identity_reset_invalid": "--confirm wymaga nazwy bramki (gateway.name w gateway.yaml)",
+        "identity_reset_confirm_mismatch": (
+            "potwierdzenie nie zgadza się z gateway.name w gateway.yaml; nic nie zostało zmienione"
+        ),
+        "identity_reset_supla_not_rejected": (
+            "SUPLA Cloud nie odrzucił tej bramki; reset służy tylko do odrzuconej rejestracji; "
+            "nic nie zostało zmienione"
+        ),
+        "identity_reset_device_busy": "Proces SUPLA się restartuje. Spróbuj ponownie za minutę.",
+        "identity_reset_reset_timeout": (
+            "reset nie skończył się w 20 s i został wycofany; zostaje stara tożsamość; "
+            "spróbuj ponownie"
+        ),
+        "identity_reset_io_error": (
+            "błąd pliku przerwał reset; zostaje stara tożsamość; sprawdź log bramki i "
+            "docs/next-steps/nas-deployment.md"
         ),
     },
 }

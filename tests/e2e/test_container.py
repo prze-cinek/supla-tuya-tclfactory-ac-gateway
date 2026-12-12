@@ -28,6 +28,16 @@ step 9): ``welcome`` with ``version: 2`` and ``snapshot`` entries with
 ``channels.json.v2.bak``, same ranges and SubDeviceIds, extra channels from a
 profile on the volume, nothing changes on the next start); the image holds
 no contract cases and no ``hypothesis`` package (NFR3.27).
+
+U6 extension (``u6-supla-gateway/infrastructure-design/cicd-pipeline.md``,
+step 9): ``TZ`` in the environment of the SUPLA process (also after
+``resume()``); a new identity only with ``SUPLA_EMAIL`` and ``SUPLA_SERVER``;
+modes 0700/0600 under ``/data/supla``; ``gateway supla-identity reset`` with
+the refusals ``confirm_mismatch`` and ``supla_not_rejected`` (nothing changes)
+and a reset after a prepared rejection marker (healthy throughout, backup
+directory, new identity); a damaged channel registry gives ``blocked``, an
+unhealthy container and no restart loop; no test binaries or coverage data in
+the image.
 """
 
 from __future__ import annotations
@@ -55,6 +65,7 @@ SECRETS_DIR = REPO_ROOT / "build" / "e2e-secrets"
 BRIDGE_CLIENT = Path(__file__).with_name("bridge_test_client.py")
 ADMIN_CLIENT = Path(__file__).with_name("admin_test_client.py")
 HEALTHY_LIMIT_S = 90.0  # start period 60 s and 3 checks every 5 s (NFR8.10)
+TIME_ZONE = "Europe/Warsaw"  # TZ as docker-compose.yml sets it on the NAS (U6)
 YAML_DEVICES = ("test-sim", "test-sim-file", "test-sim-docker")
 PANEL_DEVICE = "test-sim-panel"
 DATA_DIRS = ("/data/config", "/data/secrets", "/data/logs", "/data/profiles", "/data/diagnostics")
@@ -226,6 +237,7 @@ class Gateway:
             "E2E_FILE_LOCAL_KEY_FILE": "/e2e-secrets/e2e_file_local_key",
             "SUPLA_EMAIL": self.secrets.email if email else "",
             "SUPLA_SERVER": self.secrets.server if server else "",
+            "TZ": TIME_ZONE,  # the image has no ENV TZ; compose sets it on the NAS (U6)
         }
         started = time.monotonic()
         docker(
@@ -377,6 +389,7 @@ def test_2_supla_process_environment_holds_only_allowed_variables(gateway: Gatew
     environment = json.loads(gateway.exec_python(PROC_ENV_SCRIPT))
     names = {item.split("=", 1)[0] for item in environment}
     assert names <= ALLOWED_CHILD_ENV
+    assert f"TZ={TIME_ZONE}" in environment  # the weekly schedule needs the zone (U6)
     joined = "\n".join(environment)
     for value in gateway.secrets.device_values():
         assert value not in joined
@@ -775,13 +788,172 @@ def test_14_format_2_channel_file_is_migrated_once(gateway: Gateway, results: Re
 
 
 def test_15_image_holds_no_contract_cases_and_no_test_packages() -> None:
-    """NFR3.27, SD-U5-9: ``bridge-cases`` and ``hypothesis`` never reach the image."""
+    """NFR3.27, SD-U5-9: ``bridge-cases`` and ``hypothesis`` never reach the image.
+
+    U6: no test binaries, coverage data or test doubles of the SUPLA process either.
+    """
     found = docker(
         "run", "--rm", "--user", "0", "--entrypoint", "/bin/sh", IMAGE, "-c",
         "find / \\( -path /proc -o -path /sys -o -path /dev \\) -prune -o"
         " \\( -name '*bridge-cases*' -o -name 'hypothesis' -o -name 'hypothesis-*'"
-        " -o -name '_hypothesis_*' -o -name 'bridge-v1.schema.json' \\) -print",
+        " -o -name '_hypothesis_*' -o -name 'bridge-v1.schema.json'"
+        " -o -name 'u1_tests' -o -name 'u5_tests' -o -name 'u6_tests' -o -name 'u6_slow_tests'"
+        " -o -name '*.gcda' -o -name '*.gcno' -o -name 'fake_supla_process*'"
+        " -o -name 'channels-registered.json' -o -name 'reset-in-progress' \\) -print",
     )  # fmt: skip
     assert found.strip() == ""
     schemas = docker("run", "--rm", "--entrypoint", "/bin/sh", IMAGE, "-c", "ls /app/contracts")
     assert "bridge-v2.schema.json" in schemas.split()
+
+
+# --- U6 (cicd-pipeline.md, "Krok 9"): /data/supla, identity reset, blocked -------------
+
+GATEWAY_NAME = "E2E gateway"  # gateway.name in CONFIG
+SUPLA_DIR = "/data/supla"
+REJECTED_MARKER = '{"format":1,"reason":"device_removed","since":"2026-12-11T12:00:00Z"}\n'
+DAMAGED_REGISTRY = '{"format":1,"channels":[{"number":'
+
+
+def supla_hashes() -> dict[str, str]:
+    """Hashes of every file under /data/supla, read with a helper container."""
+    listing = helper(f"cd {SUPLA_DIR} && find . -type f | sort | xargs -r sha256sum")
+    pairs = (line.split(maxsplit=1) for line in listing.splitlines())
+    return {path: digest for digest, path in pairs}
+
+
+def supla_process_environment(gateway: Gateway) -> list[str]:
+    output = gateway.exec_python(PROC_ENV_SCRIPT).strip()
+    assert output, "no supla-gateway process found"
+    environment: list[str] = json.loads(output)
+    return environment
+
+
+def health_document(gateway: Gateway) -> tuple[int, dict[str, Any]]:
+    result = gateway_cli(gateway, "health")
+    return result.returncode, first_json(result.stdout)
+
+
+def put_supla_file(name: str, content: str) -> None:
+    helper(
+        f'mkdir -p {SUPLA_DIR} && printf "%s" "$CONTENT" > {SUPLA_DIR}/{name}'
+        f" && chown 10001:10001 {SUPLA_DIR} {SUPLA_DIR}/{name}"
+        f" && chmod 0700 {SUPLA_DIR} && chmod 0600 {SUPLA_DIR}/{name}",
+        env={"CONTENT": content},
+    )
+
+
+def test_16_supla_files_modes_and_reset_refusals(gateway: Gateway, results: Results) -> None:
+    """NFR3.30, NFR3.31, NFR3.37, NFR3.38: 0700/0600 under /data/supla; refusals change nothing."""
+    gateway.remove()
+    started = gateway.start(email=True, server=True)
+    gateway.wait_healthy(started)
+    gateway.wait_log("identity loaded")
+    modes = gateway.modes(SUPLA_DIR, f"{SUPLA_DIR}/identity")
+    assert modes == {SUPLA_DIR: "700 10001", f"{SUPLA_DIR}/identity": "600 10001"}
+    loose = docker("exec", gateway.name, "find", SUPLA_DIR, "-perm", "/077")
+    assert loose.strip() == ""
+    owners = docker("exec", gateway.name, "find", SUPLA_DIR, "!", "-user", "10001")
+    assert owners.strip() == ""
+    before = supla_hashes()
+    mismatch = gateway_cli(gateway, "supla-identity", "reset", "--confirm", "Another gateway")
+    assert mismatch.returncode == 1, mismatch.stdout + mismatch.stderr
+    assert "does not match gateway.name" in mismatch.stderr
+    not_rejected = gateway_cli(gateway, "supla-identity", "reset", "--confirm", GATEWAY_NAME)
+    assert not_rejected.returncode == 1, not_rejected.stdout + not_rejected.stderr
+    assert "has not rejected this gateway" in not_rejected.stderr
+    polish = gateway_cli(
+        gateway, "supla-identity", "reset", "--confirm", GATEWAY_NAME, "--lang", "pl"
+    )
+    assert polish.returncode == 1
+    assert "nie odrzucił tej bramki" in polish.stderr
+    assert supla_hashes() == before  # nothing moved, nothing written
+    results.extra_output.extend(p.stdout + p.stderr for p in (mismatch, not_rejected, polish))
+    _, code = gateway.stop()
+    assert code == 0
+
+
+def test_17_identity_reset_after_rejection(gateway: Gateway, results: Results) -> None:
+    """NFR2.29, NFR8.30-NFR8.33, NFR3.35, NFR3.39, NFR3.40: reset with the marker present."""
+    gateway.remove()
+    old_identity = identity_values()
+    put_supla_file("rejected", REJECTED_MARKER)
+    started = gateway.start(email=True, server=True)
+    gateway.wait_healthy(started)
+    gateway.wait_log("SUPLA Cloud rejected the gateway earlier")
+    reset = subprocess.Popen(
+        ["docker", "exec", gateway.name, "gateway", "supla-identity", "reset",
+         "--confirm", GATEWAY_NAME],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )  # fmt: skip
+    began = time.monotonic()
+    states = []
+    while reset.poll() is None and time.monotonic() - began < 60:
+        states.append(docker("inspect", "--format", "{{.State.Health.Status}}", gateway.name))
+        time.sleep(0.5)
+    stdout, stderr = reset.communicate(timeout=60)
+    elapsed = time.monotonic() - began
+    for _ in range(10):  # the 5 s after the reset as well
+        states.append(docker("inspect", "--format", "{{.State.Health.Status}}", gateway.name))
+        time.sleep(0.5)
+    assert reset.returncode == 0, stdout + stderr
+    assert elapsed < 30  # the process pause itself is limited to 20 s (reset_timeout)
+    assert {state.strip() for state in states} == {"healthy"}
+    assert "SUPLA identity reset; the old files are in /data/supla/identity-backup-" in stdout
+    gateway.wait_log("new identity created")
+    listing = docker("exec", gateway.name, "sh", "-c", f"ls -A {SUPLA_DIR}").split()
+    backups = [name for name in listing if name.startswith("identity-backup-")]
+    assert len(backups) == 1, listing
+    assert "rejected" not in listing
+    assert "reset-in-progress" not in listing
+    assert "identity" in listing
+    backup = f"{SUPLA_DIR}/{backups[0]}"
+    moved = docker("exec", gateway.name, "sh", "-c", f"ls -A {backup}").split()
+    assert "identity" in moved and "rejected" in moved
+    assert set(moved) <= {"config.json", "channels-registered.json", "rejected", "identity"}
+    modes = gateway.modes(backup, *(f"{backup}/{name}" for name in moved))
+    assert modes.pop(backup) == "700 10001"
+    assert set(modes.values()) == {"600 10001"}
+    loose = docker("exec", gateway.name, "find", SUPLA_DIR, "-perm", "/077")
+    assert loose.strip() == ""
+    new_identity = identity_values()
+    assert set(new_identity).isdisjoint(old_identity)
+    environment = supla_process_environment(gateway)  # the process started by resume()
+    assert {item.split("=", 1)[0] for item in environment} <= ALLOWED_CHILD_ENV
+    assert f"TZ={TIME_ZONE}" in environment
+    log = gateway.logs()
+    for value in [*old_identity, *new_identity, gateway.secrets.email]:
+        assert value not in log
+        assert value not in stdout + stderr
+    results.logs.append(log)
+    _, code = gateway.stop()
+    assert code == 0
+
+
+def test_18_damaged_registry_blocks_without_restart_loop(gateway: Gateway) -> None:
+    """NFR8.26, NFR8.34, NFR9.20: exit code 4, blocked, unhealthy, the file stays as it is."""
+    gateway.remove()
+    put_supla_file("channels-registered.json", DAMAGED_REGISTRY)
+    started = gateway.start(email=True, server=True)
+    gateway.wait_log("supla process blocked reason=channel_registry_corrupt", limit=30)
+    status = ""
+    while time.monotonic() - started < 180:
+        status = docker("inspect", "--format", "{{.State.Health.Status}}", gateway.name).strip()
+        if status == "unhealthy":
+            break
+        time.sleep(1)
+    assert status == "unhealthy", gateway.logs()
+    code, document = health_document(gateway)
+    assert code == 1
+    assert document["supla_process"] == "blocked"
+    assert document["blocked_reason"] == "channel_registry_corrupt"
+    assert any("supla process is blocked" in reason for reason in document["reasons"])
+    log = gateway.logs()
+    assert log.count("supla-gateway starting") == 1  # exit code 4 is not restarted
+    assert log.count("supla process started pid=") == 1
+    assert "channels-registered.json" in log  # the C++ error names the file
+    state = docker("inspect", "--format", "{{.State.Running}} {{.RestartCount}}", gateway.name)
+    assert state.split() == ["true", "0"]
+    assert helper(f"cat {SUPLA_DIR}/channels-registered.json") == DAMAGED_REGISTRY
+    _, exit_code = gateway.stop()
+    assert exit_code == 0
+    helper(f"rm -f {SUPLA_DIR}/channels-registered.json {SUPLA_DIR}/blocked-reason")

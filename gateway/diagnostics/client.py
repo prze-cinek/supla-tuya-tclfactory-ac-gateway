@@ -24,6 +24,8 @@ from gateway.diagnostics.errors import DeviceError, GatewayUnavailable, RemoteEr
 
 PROTOCOL_VERSION = 1
 DEFAULT_TIMEOUT_S = 15.0
+IDENTITY_RESET_WAIT_S = 60.0 + 20.0 + DEFAULT_TIMEOUT_S
+"""Rest-point wait of the supervisor, the reset limit and a margin (RD-U6-9)."""
 MAX_LINE_BYTES = 64 * 1024
 
 SocketFactory = Callable[[], socket.socket]
@@ -116,7 +118,10 @@ class MonitorStream:
 
 
 class ReadOnlyAdminClient:
-    """C5 requests that never change a device: list, read, monitor, discover, reset, status."""
+    """C5 requests that never change a device: list, read, monitor, discover, reset, status.
+
+    ``supla_identity_reset`` (U6) changes only the SUPLA files of the gateway.
+    """
 
     def __init__(
         self,
@@ -175,6 +180,13 @@ class ReadOnlyAdminClient:
     def status(self) -> dict[str, Any]:
         """C7 ``status()`` of the gateway (U5 BR4.1): SUPLA, bridge link and devices."""
         return self._request("status")
+
+    def supla_identity_reset(self, confirm: str) -> dict[str, Any]:
+        """U6 BR5.4: move the SUPLA identity to a backup; waits up to 60 s + 20 s of the reset.
+
+        Not a device write: it never reaches a Tuya device.
+        """
+        return self._request("supla_identity_reset", wait_s=IDENTITY_RESET_WAIT_S, confirm=confirm)
 
     def monitor(self, device_id: str) -> MonitorStream:
         """Open a raw ``monitor`` stream (BR8.4); close it to end the stream."""

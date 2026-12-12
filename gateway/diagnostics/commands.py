@@ -18,7 +18,7 @@ from typing import Any
 
 from gateway.diagnostics.anonymize import sanitize
 from gateway.diagnostics.context import CliContext
-from gateway.diagnostics.errors import EXIT_OK
+from gateway.diagnostics.errors import EXIT_OK, DeviceError, RemoteError
 from gateway.diagnostics.snapshots import (
     SNAPSHOT_KIND,
     Snapshot,
@@ -135,10 +135,52 @@ HINT_MESSAGES = {
     "device_removed": "hint_device_removed",
 }
 """``registration_hint`` code -> message key (BR4.2); an unknown code is shown as is."""
+BLOCKED_MESSAGES = {
+    code: f"blocked_{code}"
+    for code in (
+        "identity_corrupt",
+        "channel_registry_corrupt",
+        "reset_in_progress",
+        "io_error",
+        "unknown",
+    )
+}
+"""``blocked_reason`` -> message key (OD-U6-5); another code gets the general text."""
+RESET_ERRORS = frozenset(
+    {
+        "invalid",
+        "confirm_mismatch",
+        "supla_not_rejected",
+        "device_busy",
+        "reset_timeout",
+        "io_error",
+    }
+)
+"""C5 error codes of ``supla_identity_reset`` with their own en/pl message (BR5.4)."""
+
+
+def _show_supla_process(ctx: CliContext, supla: dict[str, Any]) -> None:
+    """The U6 part of ``gateway status``: process state, blocked reason, restarts (OD-U6-5)."""
+    process = supla.get("supla_process")
+    if not isinstance(process, str):
+        return
+    ctx.say("status_process", state=process)
+    if process == "blocked":
+        code = str(supla.get("blocked_reason") or "unknown")
+        text = ctx.t(BLOCKED_MESSAGES.get(code, "blocked_unknown"))
+        ctx.say("status_blocked", code=code, text=text)
+    restarts = supla.get("channel_set_restarts")
+    if isinstance(restarts, int) and restarts > 0:
+        ctx.say("status_channel_set_restarts", count=restarts)
 
 
 def show_status(ctx: CliContext, *, as_json: bool = False) -> int:
-    """``gateway status``: bridge link, SUPLA Cloud, the instruction and the devices (BR4.1)."""
+    """``gateway status``: bridge link, SUPLA Cloud, the instruction and the devices (BR4.1).
+
+    U6 adds the state of the SUPLA process, the instructions for a rejection,
+    a channel conflict and a blocked process, and the fixed note on limitation
+    1B (OD-U6-5).
+    """
     status = sanitize(ctx.client().status(), ctx.redaction)
     if as_json:
         ctx.print_json(status)
@@ -146,19 +188,37 @@ def show_status(ctx: CliContext, *, as_json: bool = False) -> int:
     supla = status.get("supla") if isinstance(status.get("supla"), dict) else {}
     connected = status.get("bridge_connected") is True
     ctx.say("status_bridge", state="connected" if connected else "disconnected")
+    _show_supla_process(ctx, supla)
     ctx.say("status_cloud", state=supla.get("cloud_connection", "-"))
     ctx.say("status_registration", state=supla.get("registration", "-"))
     if supla.get("last_error"):
         ctx.say("status_last_error", error=supla["last_error"])
+        if str(supla["last_error"]).startswith("channel_conflict"):
+            ctx.say("status_channel_conflict")
     hint = supla.get("registration_hint")
     if isinstance(hint, str) and hint:
         key = HINT_MESSAGES.get(hint)
         ctx.say("status_hint", code=hint, text=ctx.t(key) if key else hint)
+        ctx.say("status_reset_hint")
+    ctx.say("status_limit_1b")
     devices = [d for d in status.get("devices", []) if isinstance(d, dict)]
     if devices:
         _table(ctx, devices, STATUS_DEVICE_COLUMNS)
     else:
         ctx.say("devices_none")
+    return EXIT_OK
+
+
+def supla_identity_reset(ctx: CliContext, confirm: str) -> int:
+    """``gateway supla-identity reset --confirm <gateway.name>`` (BR5.4, AC2.6.3)."""
+    try:
+        result = ctx.client().supla_identity_reset(confirm)
+    except RemoteError as error:
+        if error.code in RESET_ERRORS:
+            raise DeviceError(f"identity_reset_{error.code}") from None
+        raise
+    ctx.say("identity_reset_done", backup=str(result.get("backup_dir", "-")))
+    ctx.say("identity_reset_next")
     return EXIT_OK
 
 

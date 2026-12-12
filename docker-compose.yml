@@ -15,6 +15,9 @@ services:
       SUPLA_SERVER: ${SUPLA_SERVER:-}
       GATEWAY_TRANSPORT: ${GATEWAY_TRANSPORT:-tinytuya}
       GATEWAY_LOG_LEVEL: ${GATEWAY_LOG_LEVEL:-INFO}
+      # Time zone of the SUPLA weekly schedule (U6); without it the container
+      # counts in UTC. Log timestamps stay in UTC.
+      TZ: ${TZ:-Europe/Warsaw}
       # GATEWAY_POLL_INTERVAL_S and GATEWAY_SECRET_STORE_PASSWORD come from
       # .env when set there (see .env.example). Without a password the secret
       # store uses key mode keyfile (/data/secrets/store.key) and logs a warning.

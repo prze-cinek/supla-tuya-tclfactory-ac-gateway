@@ -183,3 +183,11 @@ def _changed(message: dict[str, Any], path: list[Any], value: Any) -> dict[str, 
 def test_changed_examples_are_rejected(index: int, path: list[Any], value: Any) -> None:
     message = _changed(EXAMPLES[index], path, value)
     assert validate(message_validator(message["type"]), message) != []
+
+
+@pytest.mark.parametrize(("value", "valid"), [("on", True), (True, True), (None, True), (3, False)])
+def test_u6_swing_is_a_string_a_boolean_or_null(value: Any, valid: bool) -> None:
+    """U6 (BR2.5, R-11): a yes/no swing function is a switch channel with a JSON boolean."""
+    for index, path in ((6, ["state", "swing"]), (7, ["changes", "swing"])):
+        message = _changed(EXAMPLES[index], path, value)
+        assert (validate(message_validator(message["type"]), message) == []) is valid
