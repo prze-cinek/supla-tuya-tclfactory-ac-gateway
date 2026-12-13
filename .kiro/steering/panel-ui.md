@@ -1,0 +1,57 @@
+---
+inclusion: fileMatch
+fileMatchPattern: "gateway/panel/**"
+---
+
+# Panel (server and UI)
+
+User guide: `docs/user/panel.md`; technical: `docs/panel.md`; API:
+`contracts/panel-openapi.yaml` (C4, version "1", additive changes only).
+
+## UI rules (`gateway/panel/static/`, no build step)
+
+- Plain JavaScript modules with JSDoc types; `tsc --checkJs --strict` must
+  pass (`make panel-js`).
+- CSP is `default-src 'self'; frame-ancestors 'none'; base-uri 'none';
+  form-action 'self'`: no inline `<script>`, no `style=` attribute, no
+  `on*=` attributes, no `eval`, no `new Function`, no string timers.
+- Put data into the DOM only with `textContent` and `setAttribute` (the `h()`
+  helper in `js/components/dom.js`). Never `innerHTML`, `outerHTML`,
+  `insertAdjacentHTML`, `document.write`, or `setAttribute` of `style` or
+  `on*`. `tools/check_panel_js.py` enforces this.
+- i18n: every key in both `i18n/pl.json` and `i18n/en.json`, no empty text
+  (`tests/panel_js/i18n.test.mjs`). Feature labels are `feature.<name>`.
+- Accessibility: WCAG 2.1 A/AA, labelled controls, visible focus, no
+  information by colour only, `aria-live` only for meaningful changes. axe-core
+  in `tests/panel_browser/test_accessibility.py` must find zero
+  `critical`/`serious` issues.
+- Keys typed in the add-device wizard stay masked and in the closure only;
+  never store them in `localStorage` or logs.
+
+## Server rules (`gateway/panel/*.py`)
+
+- The panel controls devices only through the core API (C7) with
+  confirmation. Never use `raw_write`; never write a function that is not
+  confirmed writable (`422 unconfirmed_function`).
+- Rate limits (`gateway/panel/ratelimit.py`): at most 10 commands per device
+  in 10 s and one power change per device every 3 s (`429` with
+  `Retry-After`). Do not loosen them.
+- Changes (`POST`, `DELETE`) need `X-Requested-With: gateway-panel` and a
+  matching `Origin` (`GATEWAY_PANEL_PUBLIC_ORIGIN` for a reverse proxy).
+- Password from `GATEWAY_PANEL_PASSWORD` or `_FILE`; without it mode `open`
+  refuses add/remove/diagnostics/capture (`password_required`).
+- Everything returned or logged goes through redaction; never log a
+  password, token, `local_key` or `device_id`.
+- A panel failure never stops the core or the SUPLA process and never
+  changes the health check; it goes into `problems` of `gateway status`.
+
+## Tests
+
+```bash
+make panel-js
+make panel-browser
+uv run --locked pytest tests/panel tests/test_runtime_panel.py -m "not browser" -q
+make cov-python
+```
+
+`make cov-python` also enforces ≥ 80% coverage of `gateway/panel/*` alone.

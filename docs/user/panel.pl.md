@@ -1,0 +1,135 @@
+# Panel lokalny (instrukcja użytkownika)
+
+Panel lokalny to strona internetowa bramki dla Twojej sieci domowej. Działa w
+tym samym kontenerze i startuje razem z nim. To instrukcja użytkownika; opis
+techniczny to `docs/panel.pl.md`. Wersja angielska to `docs/user/panel.md` i
+ma te same sekcje.
+
+<!-- section: password -->
+## 1. Najpierw ustaw hasło (zalecane)
+
+Bez hasła panel działa w trybie „open”: każdy, kto dosięgnie portu, może
+sterować klimatyzatorami. Dodawanie i usuwanie urządzeń, diagnostyka i
+capture są wtedy odrzucane, a każdy ekran pokazuje pasek z ostrzeżeniem.
+
+Lepszy sposób to plik z hasłem (sekret Dockera), bo hasło w `.env` widzi
+każdy, kto może uruchomić `docker inspect` na hoście:
+
+1. Utwórz plik poza katalogiem `data` bramki, np.
+   `../gateway-secrets/panel_password`, z jedną linią: hasłem (8 znaków albo
+   więcej; im dłuższe, tym lepiej).
+2. Nadaj go użytkownikowi 10001:
+
+   ```bash
+   sudo chown 10001:10001 ../gateway-secrets/panel_password
+   sudo chmod 0400 ../gateway-secrets/panel_password
+   ```
+
+3. W swoim `docker-compose.yml` odkomentuj linie `panel_password` (w
+   `secrets:` usługi i na końcu pliku) oraz linię
+   `GATEWAY_PANEL_PASSWORD_FILE: /run/secrets/panel_password`.
+4. `docker compose up -d`.
+
+Prostszy sposób: `GATEWAY_PANEL_PASSWORD=<hasło>` w `.env`, potem
+`docker compose up -d`. Hasło krótsze niż 8 znaków działa, ale panel i
+`gateway status` ostrzegają o nim (`password_short`).
+
+Sesja trwa 2 godziny. Nowe hasło wylogowuje wszystkich.
+
+<!-- section: open -->
+## 2. Otwarcie panelu
+
+W przeglądarce w tej samej sieci otwórz:
+
+```text
+http://<host>:9040
+```
+
+np. `http://192.0.2.20:9040`. Gdy host ma kilka sieci (LAN, VPN, Docker),
+ustaw w `.env` `GATEWAY_PANEL_BIND=<adres LAN hosta>`. Żeby wyłączyć panel,
+ustaw `GATEWAY_PANEL_ENABLED=false`; reszta bramki działa dalej. Windows z
+WSL: zob. punkt 8 w `docs/user/install.pl.md`.
+
+<!-- section: screens -->
+## 3. Ekrany
+
+| Ekran | Co tam robisz |
+|---|---|
+| S1 Logowanie | wpisujesz hasło panelu |
+| S2 Kafle | jeden kafel na klimatyzator: stan, temperatura w pomieszczeniu, przycisk zasilania i −/+ dla temperatury zadanej |
+| S3 Urządzenie | pełne sterowanie: zasilanie, tryb, temperatura zadana, wentylator, swing i inne funkcje, na które pozwala profil; wartości niepotwierdzone są oznaczone |
+| S4 Status | bezpieczeństwo panelu, połączenie z SUPLA Cloud, urządzenia z uwagami, ostatnie błędy |
+| S5 Diagnostyka | surowe punkty danych jednego urządzenia na żywo, tylko odczyt |
+| S6 Kreator capture | kreator capture, ten sam co `gateway capture` (zob. `docs/user/device-discovery-and-capture.pl.md`) |
+| S7 Klimatyzatory | lista urządzeń, dodanie urządzenia (adres, profil, protokół, `device_id`, `local_key`), usunięcie urządzenia dodanego w panelu |
+
+Paski na górze informują o braku hasła, utracie połączenia z bramką albo o
+ostrzeżeniu. Panel ma strony pomocy (hasło, klucze, YAML, rejestracja w
+SUPLI), które działają bez internetu, przełącznik polski/angielski, °C/°F
+oraz motyw jasny i ciemny.
+
+Warto wiedzieć:
+
+- Przyciski temperatury wysyłają komendę 600 ms po ostatnim stuknięciu, więc
+  kilka stuknięć daje jedną komendę.
+- Każde urządzenie przyjmuje najwyżej 10 komend w 10 sekund i jedną zmianę
+  zasilania co 3 sekundy; potem panel wraca do potwierdzonej wartości.
+- Klucze wpisane w S7 są zapisywane w zaszyfrowanym magazynie w
+  `data/secrets/`. Dla lepszej ochrony ustaw w `.env`
+  `GATEWAY_SECRET_STORE_PASSWORD` (albo `_FILE`); bez tego plik klucza leży
+  obok magazynu.
+- Panel nigdy nie zapisuje funkcji, na którą nie pozwala profil.
+
+<!-- section: https -->
+## 4. HTTPS (opcjonalnie)
+
+1. Włóż certyfikat `panel.crt` i niezaszyfrowany klucz `panel.key` do
+   `config/tls/` w katalogu bramki, potem
+   `sudo chown 10001:10001 config/tls/panel.key && sudo chmod 0400 config/tls/panel.key`.
+2. Odkomentuj `- ./config/tls:/config/tls:ro` w `docker-compose.yml`.
+3. W `.env`: `GATEWAY_PANEL_TLS_CERT_FILE=/config/tls/panel.crt` i
+   `GATEWAY_PANEL_TLS_KEY_FILE=/config/tls/panel.key`, potem
+   `docker compose up -d`.
+
+Panel odpowiada wtedy tylko pod `https://<host>:9040`. Gdy plików nie da się
+użyć (brak, zła para, klucz z hasłem), panel wraca do zwykłego HTTP i mówi o
+tym: pasek w panelu, `tls_fallback_http` w `gateway status` i w logu.
+
+<!-- section: proxy -->
+## 5. Za reverse proxy
+
+Jeśli nginx albo Caddy daje panelowi nazwę (np. `https://panel.lan`), dopisz
+ten adres do `.env`:
+
+```bash
+GATEWAY_PANEL_PUBLIC_ORIGIN=https://panel.lan
+```
+
+Bez tego każda zmiana przez proxy jest odrzucana (403). Proxy musi
+przekazywać nagłówki `Host`, `Origin` i `X-Requested-With` i nie może
+buforować `/events`. Przykład dla nginx jest w `docs/panel.pl.md`.
+
+<!-- section: tablet -->
+## 6. Tablet na ścianie
+
+- Używaj stałego adresu hosta (rezerwacja DHCP) i zapisz go w zakładkach
+  albo dodaj do ekranu głównego.
+- Ustaw hasło; tablet zostaje zalogowany przez 2 godziny na sesję, potem
+  pyta ponownie.
+- Po 35 sekundach bez danych panel pokazuje „Brak połączenia z bramką” i sam
+  łączy się ponownie.
+- Wyłącz automatyczne tłumaczenie stron w tablecie; język zmieniaj w
+  panelu.
+
+<!-- section: risks -->
+## 7. Pozostałe ryzyka prostymi słowami
+
+- Bez hasła każdy w Twojej sieci (i złośliwa strona, która oszuka Twoją
+  przeglądarkę) może sterować klimatyzatorami. Ustaw hasło.
+- Bez HTTPS hasło przechodzi przez sieć niezaszyfrowane.
+- Nie ma blokady po wielu błędnych hasłach, jest tylko 1 sekunda
+  opóźnienia. Używaj długiego hasła.
+- Ciasteczko sesji należy do adresu hosta, więc inne aplikacje webowe na tym
+  samym hoście mogą je zobaczyć. Osobna nazwa przez reverse proxy tego
+  unika.
+- Hasło w `.env` widać w `docker inspect`. Wybieraj plik z hasłem.

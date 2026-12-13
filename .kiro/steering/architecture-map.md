@@ -1,0 +1,65 @@
+---
+inclusion: always
+---
+
+# Architecture map
+
+Full map: `docs/dev/index.md`; details: `docs/architecture.md`,
+`docs/ipc-protocol.md`, `docs/panel.md`, `docs/adr/index.md`.
+
+## Processes (one container, UID 10001, `network_mode: host`)
+
+- `tini` (PID 1) → `gateway run`: Python core (`gateway/runtime.py`). It
+  talks to the air conditioners over Tuya LAN and supervises the SUPLA
+  process by exit code (0 stop, 1 restart with backoff, 3 restart now after a
+  channel set change, 4 blocked).
+- `supla-gateway`: C++ on `supla-device` v26.12 (`supla/src/`), the only
+  part that talks to SUPLA Cloud.
+- Local panel: aiohttp inside the core process, port 9040 (`gateway/panel/`).
+- CLI `gateway ...` via `docker exec`, through the admin socket.
+
+## Contracts
+
+| Id | What | Source of truth |
+|---|---|---|
+| C1 | transport | `gateway/transport/base.py` |
+| C2 | device profile | `contracts/device-profile.schema.json` |
+| C3 | bridge core ↔ SUPLA process, v2 only, JSON Lines on `/run/gateway/bridge.sock` | `contracts/bridge-v2.schema.json`, `contracts/bridge-cases/` |
+| C4 | panel API | `contracts/panel-openapi.yaml` |
+| C5 | admin socket `/run/gateway/admin.sock` | `gateway/admin/server.py` |
+| C6 | `gateway.yaml` | `contracts/gateway-config.schema.json` |
+| C7 | core API | `gateway/core.py` |
+
+Changes stay backward compatible (additive only).
+
+## Where to change what
+
+| Change | Place |
+|---|---|
+| CLI command | `gateway/cli.py`, `gateway/diagnostics/` |
+| device connection, discovery | `gateway/transport/` |
+| state, commands, batches | `gateway/state/` |
+| config, channel ranges, extra channels | `gateway/registry/` |
+| secrets | `gateway/secrets/` |
+| profile meaning of DPs | `profiles/*.yaml`, `gateway/profiles/` |
+| capture wizard | `gateway/diagnostics/capture_engine.py` (shared with the panel) |
+| SUPLA channels, HVAC, modes | `supla/src/hvac_channel.cc`, `supla/src/mode_map.cc` |
+| extra channel kinds, captions | `supla/src/channel_adapters.cc` (`kAdapters`, `ChannelCaption`) |
+| panel server | `gateway/panel/*.py` |
+| panel UI (no build step) | `gateway/panel/static/` |
+| image contents | `Dockerfile`, `tools/image-allowlist.txt` |
+
+## Channels per device (fixed range, 16 by default)
+
+Offset 0 HVAC, 1 thermometer, 2 `fan_speed`, 3 `swing`, 4+ `features.*`
+(lowest unused offset, alphabetical for new ones). Offsets and kinds never
+change; a vanished function stays as an inactive channel (ADR 0007).
+Profile type → kind: `boolean` switch, `enum`/`composite` level,
+`integer` measurement, `string` none.
+
+## State on `/data` (mode 0700, files 0600, atomic writes)
+
+`channels.json`, `supla/` (identity, config, registered channels, rejected,
+blocked-reason, identity backups), `secrets/` (encrypted store),
+`config/devices.panel.yaml`, `panel/jwt.key`, `diagnostics/`, `logs/`.
+`/config/gateway.yaml` is mounted read-only.

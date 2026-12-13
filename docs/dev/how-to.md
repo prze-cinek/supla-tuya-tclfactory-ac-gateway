@@ -1,0 +1,197 @@
+# How-to recipes
+
+Step-by-step recipes for the usual changes. Every command runs from the
+repository root `<repo>`. Before a commit, run
+`make check` (see `docs/dev/development.md`). The Polish version is
+`docs/dev/how-to.pl.md` and has the same sections.
+
+<!-- section: profile -->
+## Add or change a device profile
+
+1. **Collect evidence.** Run capture sessions on the real device
+   (`gateway capture` or panel screen S6, see
+   `docs/user/device-discovery-and-capture.md`), then `make diagnostics-export`.
+   The anonymised files land in `build/diagnostics/` (ignored by git).
+2. **Propose.**
+
+   ```bash
+   uv run --locked gateway propose-profile --capture build/diagnostics/capture-*.json --profile-id AC-like-Mine
+   ```
+
+   `--schema <file>` adds a Tuya Cloud schema of the device. Keep that file
+   outside git (raw cloud data never goes into versioned files).
+3. **Edit** `profiles/<id>.yaml` against `contracts/device-profile.schema.json`
+   (types `boolean`, `integer`, `enum`, `string`, `composite`). Put the
+   evidence of every function in the header comment, as in
+   `profiles/AC-like-Fresh.yaml`. No brand names in the id or keys, no device
+   ids, keys, IP or MAC addresses.
+4. **Evidence levels.** `confidence` level 3 `device_confirmed_change`
+   (change confirmed on the device), level 2 `device_schema` (in the device
+   schema and in a read), level 1 `device_read` (read only, meaning
+   `UNVERIFIED` until a capture shows it). Anything else (`hypothesis`,
+   `unverified`, ...) is never writable.
+5. **`writable: true` only with level 1–3 evidence** and a capture or test
+   that showed the function change. The profile library refuses writes for
+   other levels.
+6. **Check and test.**
+
+   ```bash
+   uv run --locked gateway validate-profile profiles/AC-like-Mine.yaml
+   make research-check
+   uv run --locked pytest tests/test_profiles.py tests/core/test_profiles.py tests/core/test_composite_profiles.py tests/core/test_extra_channels.py -m "not browser" -q
+   make repo
+   ```
+
+7. **Update** `docs/research/dps-evidence-table.md`: one row per DP with type,
+   range, read value, meaning and evidence level, plus a `FACT` or
+   `UNVERIFIED` note for the session (date, source: remote or Smart Life).
+   Run `make research-check` again.
+8. **Ship.** Profiles are copied into the image: `make image`, then update
+   the container (`docs/user/operations.md`). A new visible function gets a
+   new SUPLA channel at the next start (next recipe).
+
+<!-- section: channel -->
+## Add a new function or channel
+
+1. **Profile.** Add `features.<name>` (snake_case, no brand) to the profile.
+   Its `type` decides the channel kind (`gateway/registry/channels.py`,
+   `KIND_BY_TYPE`): `boolean` → `switch` (relay), `enum` and `composite` →
+   `level` (dimmer slider; the value `off` means the slider turned off),
+   `integer` → `measurement`, `string` → no channel.
+2. **Offsets are permanent.** In each device range: 0 HVAC, 1 thermometer,
+   2 `fan_speed`, 3 `swing`, `features.*` from 4 (lowest offset never used,
+   new functions in alphabetical order). A number never changes its kind and
+   is never removed; a function that disappears stays as an inactive channel
+   (ADR 0007). Renaming a function therefore creates a new channel. With the
+   default range of 16 there is room for 12 features.
+3. **C++ adapter.** `supla/src/channel_adapters.cc` has the kind table
+   `kAdapters` (kind, optional function filter, SUPLA channel type and
+   function, factory). `switch` and `level` work for any function;
+   `measurement` exists only for `features.humidity_current`. A new
+   measurement (or a new kind) needs a row there and an adapter class that
+   implements `ExtraChannelPort` (`Bind`, `Apply`, `Read`, `SetOnline`,
+   `SetCaption`) in `supla/src/channel_adapters.h`. A new kind also needs
+   `ExtraChannelKind` and `KIND_BY_TYPE` in Python and the `kind` enum in
+   `contracts/bridge-v2.schema.json` (a contract change, see below).
+4. **Caption.** `ChannelCaption` in `supla/src/channel_adapters.cc` gives the
+   default name `<device name> - <label>`. Add a Polish label to `kLabels`;
+   otherwise the label is the function name without `features.` and with
+   spaces for `_`.
+5. **Panel.** The device screen shows every `features.*` function by itself.
+   Add `feature.<name>` (and value labels, if any) to both
+   `gateway/panel/static/i18n/pl.json` and `en.json`.
+6. **Tests.** Python: `tests/core/test_extra_channels.py`,
+   `tests/core/test_channels_format3.py`; C++: `supla/tests/channel_adapters_test.cc`
+   (run `u6_tests`); then `make cov-python cov-cpp` and `make e2e`.
+
+<!-- section: panel-ui -->
+## Change the panel UI
+
+1. **No build step.** Edit `gateway/panel/static/` directly: `index.html`,
+   `css/app.css`, `js/` (screens in `js/screens/`, components in
+   `js/components/`, services in `js/services/`). Plain JavaScript with JSDoc
+   types; `tsc --checkJs --strict` checks them.
+2. **CSP.** The panel sends `default-src 'self'`: no inline `<script>`, no
+   `style=` attributes, no `on*=` handlers, no `eval` or `new Function`.
+3. **DOM.** Put data on the page only with `textContent` and `setAttribute`
+   (the `h()` helper in `js/components/dom.js`); never `innerHTML`,
+   `outerHTML`, `insertAdjacentHTML` or `document.write`.
+   `tools/check_panel_js.py` (in `make lint`) enforces both rules.
+4. **i18n.** Every new text key goes into both `i18n/pl.json` and
+   `i18n/en.json`; `tests/panel_js/i18n.test.mjs` fails on a missing or empty
+   key.
+5. **Accessibility.** Labels for every control, visible focus, no
+   information by colour only; `tests/panel_browser/test_accessibility.py`
+   runs axe-core (zero `critical`/`serious`).
+6. **Commands.** The panel controls devices only through the core API like
+   SUPLA does, with confirmation; it never uses `raw_write`. Keep the rate
+   limits in `gateway/panel/ratelimit.py`.
+7. **Test.**
+
+   ```bash
+   make panel-js
+   make panel-browser
+   uv run --locked pytest tests/panel tests/test_runtime_panel.py -m "not browser" -q
+   ```
+
+   For a manual look, build the image and run it in a separate folder with
+   `config/gateway.example.yaml` (simulated device `test-sim`, profile
+   `test-sim-ac`) and `GATEWAY_TRANSPORT=fake`.
+
+<!-- section: contracts -->
+## Change a contract
+
+Keep every change backward compatible: add optional fields or new message
+types, never rename, remove or change the meaning of an existing one.
+
+| Contract | Files to change | Tests |
+|---|---|---|
+| C3 bridge v2 | `contracts/bridge-v2.schema.json`, a case in `contracts/bridge-cases/*.jsonl`, `docs/ipc-protocol.md` and `.pl.md` (section `msg-<type>` for a new type), `gateway/bridge.py`, `supla/src/bridge_client.*` | `tests/contract/`, `tests/core/test_bridge_v2.py`, `supla/tests/contract_cases_test.cc`, `make repo` |
+| C4 panel API | `contracts/panel-openapi.yaml` (version `"1"`), `gateway/panel/routes.py`, `gateway/panel/api.py`, `docs/panel.md` and `.pl.md` | `tests/panel/test_api.py`, `make panel-browser` |
+| C5 admin socket | `gateway/admin/server.py` (requests in the module docstring, `v` 1), `gateway/diagnostics/client.py`, `gateway/cli.py` | `tests/core/test_admin_socket.py`, `tests/diagnostics/` |
+| C7 core API | `gateway/core.py` (additive, like the panel extensions E1–E9) | `tests/core/test_core_api.py`, `tests/core/test_core_panel_extensions.py` |
+
+Both sides of C3 run the same contract cases, so a case added for Python is
+also checked in C++. `tools/check_doc_sections.py` requires a contract case
+and a doc section for every C3 message type. Version 2 is the only bridge
+version; a breaking change would need ADR 0004 to be revisited.
+
+<!-- section: dependency -->
+## Add a dependency
+
+1. **Python.** `uv add <package>` (runtime) or `uv add --dev <package>`
+   (tests and tools). Commit `pyproject.toml` and `uv.lock`.
+2. **Notices.** Add a row to `THIRD_PARTY_NOTICES.md` with the exact locked
+   version, the SPDX license and the source; `tools/check_notices.py` (in
+   `make deps`) fails without it. For a new license, add its text to
+   `LICENSES/` and check `docs/research/licensing.md` (the SUPLA binary is
+   GPL when distributed).
+3. **Image.** Runtime packages live under `/app/`, which the allow-list
+   already covers. A file anywhere else needs a line in
+   `tools/image-allowlist.txt`; `tools/check_image_files.py` (in
+   `make image`) rejects any file not listed and always rejects keys, `.env`,
+   test data and dev tools. `apt` packages in the `Dockerfile` must be pinned
+   to a version (`tools/check_dockerfile_pins.py`).
+4. **Panel tools** (dev only): `tools/panel-ci/package.json` and
+   `package-lock.json` via `npm` in `NODE_IMAGE`; a notices row per package.
+   Vendored static files are listed with SHA-256 in `VENDORED.json`.
+5. **Check:** `make deps audit image`.
+
+<!-- section: submodule -->
+## Bump the supla-device submodule
+
+1. Read the upstream changes (HVAC modes, channel API, Linux port).
+2. Move the submodule:
+
+   ```bash
+   git -C third_party/supla-device fetch --tags
+   git -C third_party/supla-device checkout <new tag>
+   ```
+
+3. Update `third_party/supla-device.version` (`tag=` and `sha=`) and the
+   `supla-device` row of `THIRD_PARTY_NOTICES.md`.
+4. `git add third_party/supla-device third_party/supla-device.version THIRD_PARTY_NOTICES.md`.
+5. Check: `make check-online`, `make deps`, `make test`, then `make check`
+   and `make test-slow`. If the library gains dry and fan modes, change only
+   `supla/src/mode_map.cc` (limitation 1B in `docs/architecture.md`).
+
+<!-- section: release -->
+## Release an image
+
+1. `make check` is green on a clean tree.
+2. Build with a version tag (semver):
+
+   ```bash
+   make image GATEWAY_IMAGE_TAG=v0.1.0
+   git tag v0.1.0
+   ```
+
+   The image gets `gateway:v0.1.0` and `gateway:<sha>`.
+3. For the NAS: `make image-export` writes `dist/gateway-<sha>.tar.gz`; keep
+   older archives for rollback.
+4. Record the version in `PROJECT_STATUS.md`.
+
+Publishing to GitHub Container Registry (GHCR) comes later, once everything
+works locally: tags semver and commit SHA, started by the author by pushing
+a git tag. Until then images are only built locally. The image is amd64;
+arm64 comes later.

@@ -1345,6 +1345,12 @@ startu: zgoda autora po podsumowaniu A–G tej fazy.
 
 ---
 
+## Dokumentacja (poza AI-DLC)
+
+Nowe dokumenty (EN i PL): `<repo>/README.md`, `<repo>/docs/user/` (index, install, tuya-keys, device-discovery-and-capture, supla, panel, operations, troubleshooting), `<repo>/docs/dev/` (index, development, how-to, rules) i pliki steering Kiro `<repo>/.kiro/steering/{project-rules,architecture-map,testing-and-checks,device-profiles,panel-ui}.md`.
+
+---
+
 ## Szablon podsumowania A–G
 
 Po każdej fazie autor dostaje podsumowanie w tym układzie (pierwsze zadanie

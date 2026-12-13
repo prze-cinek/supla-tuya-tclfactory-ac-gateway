@@ -1,0 +1,207 @@
+# Przepisy na typowe zmiany
+
+Przepisy krok po kroku na typowe zmiany. Każde polecenie uruchamiasz z
+katalogu głównego repozytorium `<repo>`. Przed
+commitem uruchom `make check` (zob. `docs/dev/development.pl.md`). Wersja
+angielska to `docs/dev/how-to.md` i ma te same sekcje.
+
+<!-- section: profile -->
+## Dodanie albo zmiana profilu urządzenia
+
+1. **Zbierz dowody.** Przeprowadź sesje capture na prawdziwym urządzeniu
+   (`gateway capture` albo ekran S6 panelu, zob.
+   `docs/user/device-discovery-and-capture.pl.md`), potem
+   `make diagnostics-export`. Zanonimizowane pliki trafiają do
+   `build/diagnostics/` (pomijany przez git).
+2. **Propozycja.**
+
+   ```bash
+   uv run --locked gateway propose-profile --capture build/diagnostics/capture-*.json --profile-id AC-like-Mine
+   ```
+
+   `--schema <plik>` dodaje schemat urządzenia z Tuya Cloud. Trzymaj ten plik
+   poza git (surowe dane z chmury nigdy nie trafiają do wersjonowanych
+   plików).
+3. **Popraw** `profiles/<id>.yaml` według
+   `contracts/device-profile.schema.json` (typy `boolean`, `integer`, `enum`,
+   `string`, `composite`). Dowody każdej funkcji opisz w komentarzu na
+   początku pliku, jak w `profiles/AC-like-Fresh.yaml`. Bez nazw marek w
+   identyfikatorze i kluczach, bez identyfikatorów urządzeń, kluczy, adresów
+   IP i MAC.
+4. **Poziomy dowodu.** `confidence` poziom 3 `device_confirmed_change`
+   (zmiana potwierdzona na urządzeniu), poziom 2 `device_schema` (w schemacie
+   urządzenia i w odczycie), poziom 1 `device_read` (tylko odczyt, znaczenie
+   `UNVERIFIED`, dopóki capture go nie pokaże). Wszystko inne (`hypothesis`,
+   `unverified`, ...) nigdy nie jest zapisywalne.
+5. **`writable: true` tylko z dowodem poziomu 1–3** oraz capture albo
+   testem, które pokazały zmianę funkcji. Biblioteka profili odrzuca zapis
+   dla innych poziomów.
+6. **Sprawdzenie i testy.**
+
+   ```bash
+   uv run --locked gateway validate-profile profiles/AC-like-Mine.yaml
+   make research-check
+   uv run --locked pytest tests/test_profiles.py tests/core/test_profiles.py tests/core/test_composite_profiles.py tests/core/test_extra_channels.py -m "not browser" -q
+   make repo
+   ```
+
+7. **Zaktualizuj** `docs/research/dps-evidence-table.md`: jeden wiersz na DP
+   z typem, zakresem, wartością z odczytu, znaczeniem i poziomem dowodu oraz
+   notatka `FACT` albo `UNVERIFIED` o sesji (data, źródło: pilot albo Smart
+   Life). Uruchom ponownie `make research-check`.
+8. **Wdrożenie.** Profile są kopiowane do obrazu: `make image`, potem
+   aktualizacja kontenera (`docs/user/operations.pl.md`). Nowa widoczna
+   funkcja dostaje nowy kanał SUPLA przy następnym starcie (kolejny przepis).
+
+<!-- section: channel -->
+## Dodanie nowej funkcji albo kanału
+
+1. **Profil.** Dodaj do profilu `features.<nazwa>` (snake_case, bez marki).
+   Jej `type` wyznacza rodzaj kanału (`gateway/registry/channels.py`,
+   `KIND_BY_TYPE`): `boolean` → `switch` (przekaźnik), `enum` i `composite` →
+   `level` (suwak ściemniacza; wartość `off` to suwak wyłączony), `integer` →
+   `measurement`, `string` → bez kanału.
+2. **Przesunięcia są stałe.** W zakresie urządzenia: 0 HVAC, 1 termometr,
+   2 `fan_speed`, 3 `swing`, `features.*` od 4 (najniższe nigdy nieużyte
+   przesunięcie, nowe funkcje alfabetycznie). Numer nigdy nie zmienia rodzaju
+   i nigdy nie jest usuwany; funkcja, która znika, zostaje jako kanał
+   nieaktywny (ADR 0007). Zmiana nazwy funkcji tworzy więc nowy kanał. Przy
+   domyślnym zakresie 16 mieści się 12 funkcji `features.*`.
+3. **Adapter C++.** `supla/src/channel_adapters.cc` ma tabelę rodzajów
+   `kAdapters` (rodzaj, opcjonalny filtr funkcji, typ i funkcja kanału
+   SUPLA, fabryka). `switch` i `level` działają dla każdej funkcji;
+   `measurement` istnieje tylko dla `features.humidity_current`. Nowy pomiar
+   (albo nowy rodzaj) wymaga tam wiersza i klasy adaptera, która implementuje
+   `ExtraChannelPort` (`Bind`, `Apply`, `Read`, `SetOnline`, `SetCaption`) w
+   `supla/src/channel_adapters.h`. Nowy rodzaj wymaga też
+   `ExtraChannelKind` i `KIND_BY_TYPE` w Pythonie oraz wartości w enum
+   `kind` w `contracts/bridge-v2.schema.json` (zmiana kontraktu, zob. niżej).
+4. **Nazwa kanału.** `ChannelCaption` w `supla/src/channel_adapters.cc` daje
+   domyślną nazwę `<nazwa urządzenia> - <etykieta>`. Dodaj polską etykietę do
+   `kLabels`; bez niej etykietą jest nazwa funkcji bez `features.` i ze
+   spacjami zamiast `_`.
+5. **Panel.** Ekran urządzenia sam pokazuje każdą funkcję `features.*`.
+   Dodaj `feature.<nazwa>` (i etykiety wartości, jeśli są) do obu plików
+   `gateway/panel/static/i18n/pl.json` i `en.json`.
+6. **Testy.** Python: `tests/core/test_extra_channels.py`,
+   `tests/core/test_channels_format3.py`; C++:
+   `supla/tests/channel_adapters_test.cc` (cel `u6_tests`); potem
+   `make cov-python cov-cpp` i `make e2e`.
+
+<!-- section: panel-ui -->
+## Zmiana interfejsu panelu
+
+1. **Bez kroku budowania.** Edytuj bezpośrednio `gateway/panel/static/`:
+   `index.html`, `css/app.css`, `js/` (ekrany w `js/screens/`, komponenty w
+   `js/components/`, usługi w `js/services/`). Czysty JavaScript z typami
+   JSDoc; sprawdza je `tsc --checkJs --strict`.
+2. **CSP.** Panel wysyła `default-src 'self'`: bez `<script>` inline, bez
+   atrybutów `style=`, bez obsługi `on*=`, bez `eval` i `new Function`.
+3. **DOM.** Dane trafiają na stronę tylko przez `textContent` i
+   `setAttribute` (pomocnik `h()` w `js/components/dom.js`); nigdy
+   `innerHTML`, `outerHTML`, `insertAdjacentHTML` ani `document.write`.
+   `tools/check_panel_js.py` (w `make lint`) pilnuje obu zasad.
+4. **i18n.** Każdy nowy klucz tekstu trafia do obu plików `i18n/pl.json` i
+   `i18n/en.json`; `tests/panel_js/i18n.test.mjs` zawodzi przy brakującym
+   albo pustym kluczu.
+5. **Dostępność.** Etykiety dla każdej kontrolki, widoczny fokus, żadnej
+   informacji przekazywanej tylko kolorem;
+   `tests/panel_browser/test_accessibility.py` uruchamia axe-core (zero
+   `critical`/`serious`).
+6. **Komendy.** Panel steruje urządzeniami tylko przez API rdzenia, tak jak
+   SUPLA, z potwierdzeniem; nigdy nie używa `raw_write`. Zachowaj limity w
+   `gateway/panel/ratelimit.py`.
+7. **Testy.**
+
+   ```bash
+   make panel-js
+   make panel-browser
+   uv run --locked pytest tests/panel tests/test_runtime_panel.py -m "not browser" -q
+   ```
+
+   Żeby obejrzeć panel ręcznie, zbuduj obraz i uruchom go w osobnym
+   katalogu z `config/gateway.example.yaml` (symulowane urządzenie
+   `test-sim`, profil `test-sim-ac`) i `GATEWAY_TRANSPORT=fake`.
+
+<!-- section: contracts -->
+## Zmiana kontraktu
+
+Każda zmiana ma zachować zgodność wstecz: dodawaj opcjonalne pola albo nowe
+typy wiadomości, nigdy nie zmieniaj nazwy, nie usuwaj i nie zmieniaj
+znaczenia istniejących.
+
+| Kontrakt | Pliki do zmiany | Testy |
+|---|---|---|
+| C3 most v2 | `contracts/bridge-v2.schema.json`, przypadek w `contracts/bridge-cases/*.jsonl`, `docs/ipc-protocol.md` i `.pl.md` (sekcja `msg-<typ>` dla nowego typu), `gateway/bridge.py`, `supla/src/bridge_client.*` | `tests/contract/`, `tests/core/test_bridge_v2.py`, `supla/tests/contract_cases_test.cc`, `make repo` |
+| C4 API panelu | `contracts/panel-openapi.yaml` (wersja `"1"`), `gateway/panel/routes.py`, `gateway/panel/api.py`, `docs/panel.md` i `.pl.md` | `tests/panel/test_api.py`, `make panel-browser` |
+| C5 gniazdo administracyjne | `gateway/admin/server.py` (żądania w opisie modułu, `v` 1), `gateway/diagnostics/client.py`, `gateway/cli.py` | `tests/core/test_admin_socket.py`, `tests/diagnostics/` |
+| C7 API rdzenia | `gateway/core.py` (addytywnie, jak rozszerzenia panelu E1–E9) | `tests/core/test_core_api.py`, `tests/core/test_core_panel_extensions.py` |
+
+Obie strony C3 uruchamiają te same przypadki kontraktowe, więc przypadek
+dodany dla Pythona jest sprawdzany też w C++. `tools/check_doc_sections.py`
+wymaga przypadku kontraktowego i sekcji dokumentu dla każdego typu wiadomości
+C3. Wersja 2 jest jedyną wersją mostu; zmiana niezgodna wstecz wymagałaby
+ponownego rozpatrzenia ADR 0004.
+
+<!-- section: dependency -->
+## Dodanie zależności
+
+1. **Python.** `uv add <pakiet>` (działanie) albo `uv add --dev <pakiet>`
+   (testy i narzędzia). Commituj `pyproject.toml` i `uv.lock`.
+2. **Licencje.** Dodaj wiersz do `THIRD_PARTY_NOTICES.md` z dokładną wersją
+   z locka, licencją SPDX i źródłem; `tools/check_notices.py` (w
+   `make deps`) bez niego zawodzi. Dla nowej licencji dodaj jej tekst do
+   `LICENSES/` i sprawdź `docs/research/licensing.md` (binarka SUPLA przy
+   rozpowszechnianiu podlega GPL).
+3. **Obraz.** Pakiety działania są w `/app/`, które lista dozwolonych plików
+   już obejmuje. Plik w innym miejscu wymaga linii w
+   `tools/image-allowlist.txt`; `tools/check_image_files.py` (w `make image`)
+   odrzuca każdy plik spoza listy i zawsze odrzuca klucze, `.env`, dane
+   testowe i narzędzia deweloperskie. Pakiety `apt` w `Dockerfile` muszą mieć
+   przypiętą wersję (`tools/check_dockerfile_pins.py`).
+4. **Narzędzia panelu** (tylko do testów): `tools/panel-ci/package.json` i
+   `package-lock.json` przez `npm` w `NODE_IMAGE`; wiersz licencji dla
+   każdego pakietu. Pliki statyczne od dostawców są w `VENDORED.json` z
+   SHA-256.
+5. **Sprawdzenie:** `make deps audit image`.
+
+<!-- section: submodule -->
+## Podbicie submodułu supla-device
+
+1. Przeczytaj zmiany w repozytorium źródłowym (tryby HVAC, API kanałów, port
+   Linuksa).
+2. Przestaw submoduł:
+
+   ```bash
+   git -C third_party/supla-device fetch --tags
+   git -C third_party/supla-device checkout <nowy tag>
+   ```
+
+3. Zaktualizuj `third_party/supla-device.version` (`tag=` i `sha=`) i
+   wiersz `supla-device` w `THIRD_PARTY_NOTICES.md`.
+4. `git add third_party/supla-device third_party/supla-device.version THIRD_PARTY_NOTICES.md`.
+5. Sprawdzenie: `make check-online`, `make deps`, `make test`, potem
+   `make check` i `make test-slow`. Jeśli biblioteka dostanie tryby
+   osuszania i wentylatora, zmień tylko `supla/src/mode_map.cc` (ograniczenie 1B w
+   `docs/architecture.pl.md`).
+
+<!-- section: release -->
+## Wydanie obrazu
+
+1. `make check` jest zielone na czystym drzewie roboczym.
+2. Budowa z tagiem wersji (semver):
+
+   ```bash
+   make image GATEWAY_IMAGE_TAG=v0.1.0
+   git tag v0.1.0
+   ```
+
+   Obraz dostaje `gateway:v0.1.0` i `gateway:<sha>`.
+3. Dla NAS: `make image-export` zapisuje `dist/gateway-<sha>.tar.gz`;
+   zachowaj starsze archiwa na wypadek powrotu.
+4. Zapisz wersję w `PROJECT_STATUS.md`.
+
+Publikacja w GitHub Container Registry (GHCR) przyjdzie później, gdy
+wszystko zadziała lokalnie: tagi semver i SHA commita, uruchamiane przez
+autora utworzeniem tagu git. Do tego czasu obrazy są budowane tylko lokalnie.
+Obraz jest dla amd64; arm64 później.
