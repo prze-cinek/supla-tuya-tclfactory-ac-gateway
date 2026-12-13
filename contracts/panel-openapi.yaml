@@ -1,0 +1,287 @@
+# C4 LocalPanel API, version 1 (owner: U7). Source of truth for the routes of
+# gateway/panel/routes.py: tests/panel/test_api.py compares the paths and
+# methods below with API_ROUTES (equal sets). The U7 extensions of v1 are
+# listed in functional-spec.md section 5 ("Rozszerzenia C4 w U7").
+# Closed lists (Error.code, CaptureSession.status, the step action) grow
+# inside v1 because the only maintained client is the panel served from the
+# same image; scripts treat an unknown code as a general error and an
+# unknown session status as "in progress".
+openapi: 3.1.0
+info:
+  title: LocalPanel API
+  version: "1"
+servers:
+  - url: "http://{host}:9040/api/v1"
+    variables: {host: {default: localhost}}
+  - url: "https://{host}:9040/api/v1"
+    variables: {host: {default: localhost}}
+components:
+  securitySchemes:
+    cookie: {type: apiKey, in: cookie, name: gw_session, description: "JWT in an HttpOnly, SameSite=Strict cookie"}
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    id: {name: id, in: path, required: true, schema: {type: string, pattern: "^[a-z0-9-]+$"}}
+    capture_id: {name: capture_id, in: path, required: true, schema: {type: string, format: uuid}}
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          enum: [password_required, password_invalid, unauthorized, too_many_attempts, busy,
+                 forbidden_origin, payload_too_large, too_many_streams, rate_limited, not_found,
+                 conflict_active_id, validation_error, device_offline, unconfirmed_function,
+                 out_of_range, secret_store_locked, panel_file_unusable, reservation_active,
+                 confirm_mismatch, reset_refused, capture_active, invalid_step_action,
+                 internal_error]
+        message: {type: string, description: "fixed English text by code; the panel shows its own texts"}
+        field: {type: string, description: "C4 field of NewDevice (BR6.7) or of the request body"}
+    PendingCommand:
+      type: object
+      properties:
+        command_id: {type: string}
+        source: {enum: [supla, panel]}
+        changes: {type: object}
+    Device:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        profile_id: {type: ["string", "null"]}
+        address: {type: ["string", "null"]}
+        origin: {enum: [yaml, panel]}
+        connection_state: {type: string}
+        config_error: {type: ["object", "null"], properties: {field: {type: string}, value: {type: string}, expected: {type: string}}}
+        capabilities: {type: object}
+        state: {type: object}
+        state_revision: {type: integer}
+        diagnostic_only: {type: boolean}
+        protocol_version: {type: ["string", "null"]}
+        pending: {oneOf: [{$ref: "#/components/schemas/PendingCommand"}, {type: "null"}]}
+        pending_commands: {type: array, items: {$ref: "#/components/schemas/PendingCommand"}}
+        last_change_source: {enum: [supla, panel, external, unknown]}
+        last_change_at: {type: ["string", "null"], format: date-time}
+    Status:
+      type: object
+      properties:
+        version: {type: string}
+        password_set: {type: boolean}
+        panel_mode: {enum: [open, protected, misconfigured]}
+        panel_warnings: {type: array, items: {type: string}, description: "password_short, tls_fallback_http"}
+        problems: {type: array, items: {type: string}}
+        command_confirm_s: {type: number}
+        supla: {type: object}
+        secret_store: {type: string}
+        devices: {type: array, items: {type: object}}
+        recent_errors: {type: array, items: {type: object}}
+    NewDevice:
+      type: object
+      required: [id, name, address, profile_id, device_id, local_key]
+      properties:
+        id: {type: string, pattern: "^[a-z0-9-]+$"}
+        name: {type: string}
+        address: {type: string, format: ipv4}
+        profile_id: {type: string}
+        protocol_version: {enum: [auto, "3.1", "3.3", "3.4", "3.5"], default: auto}
+        device_id: {type: string, writeOnly: true}
+        local_key: {type: string, writeOnly: true}
+    TestConnectionResult:
+      type: object
+      properties:
+        result: {enum: [ok, auth_error, timeout, unknown_protocol]}
+        protocol_version: {type: ["string", "null"]}
+        dps_count: {type: integer}
+    Reservation:
+      type: object
+      properties:
+        device_id: {type: string}
+        channel_range: {type: object, properties: {first: {type: integer}, size: {type: integer}}}
+        active: {type: boolean}
+    Token:
+      type: object
+      properties: {token: {type: string}, expires_at: {type: string, format: date-time}}
+    CaptureSession:
+      type: object
+      properties:
+        capture_id: {type: string, format: uuid}
+        device_id: {type: string}
+        status: {enum: [baseline, waiting_for_user, collecting, paused_offline, completed, aborted]}
+        step: {type: integer}
+        total_steps: {type: integer}
+        current:
+          type: ["object", "null"]
+          properties:
+            function: {type: string}
+            source: {enum: [remote, smart_life]}
+            value_index: {type: integer}
+            kind: {enum: [change, value, temperature]}
+            before_at: {type: ["string", "null"]}
+        complete: {type: boolean}
+        size_limit_reached: {type: boolean}
+        background_dps: {type: array, items: {type: string}}
+        results: {type: array, items: {type: object}}
+        file: {type: ["string", "null"]}
+    StepAction:
+      type: object
+      required: [action]
+      properties:
+        action: {enum: [done, skip, finish_function, abort, resume]}
+        value: {type: [string, number], description: "value name, or target_temperature in degrees C"}
+  responses:
+    Error: {description: error, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+security: [{cookie: []}, {bearer: []}]
+paths:
+  /auth/login:
+    post:
+      security: []
+      summary: "Log in with the panel password; sets gw_session (404 without a password)"
+      requestBody: {content: {application/json: {schema: {type: object, required: [password], properties: {password: {type: string, writeOnly: true}}}}}}
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Token"}}}}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "429": {description: "busy, with Retry-After: 1"}
+  /auth/refresh:
+    post:
+      summary: "A new token with the same sid (every 60 min)"
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Token"}}}}
+        "401": {$ref: "#/components/responses/Error"}
+  /auth/logout:
+    post:
+      summary: "Revoke the session and close its streams"
+      responses: {"204": {description: ok}, "401": {$ref: "#/components/responses/Error"}}
+  /status:
+    get:
+      summary: Gateway status
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Status"}}}}}
+  /devices:
+    get:
+      summary: Devices
+      responses: {"200": {description: ok, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Device"}}}}}}
+    post:
+      summary: "Add a device (password only)"
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/NewDevice"}}}}
+      responses:
+        "201": {description: "Device without keys", content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {description: "conflict_active_id, secret_store_locked, panel_file_unusable"}
+        "422": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+  /devices/test-connection:
+    post:
+      summary: "Read-only connection test (password only)"
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/NewDevice"}}}}
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/TestConnectionResult"}}}}
+        "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /devices/{id}:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get:
+      summary: One device
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}, "404": {$ref: "#/components/responses/Error"}}
+    delete:
+      summary: "Remove a panel device; its range stays reserved (password only)"
+      responses:
+        "204": {description: ok}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {description: "secret_store_locked, panel_file_unusable"}
+        "422": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+  /devices/{id}/commands:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      summary: "A command: changes of HvacState; the result comes through /events"
+      requestBody: {content: {application/json: {schema: {type: object, required: [changes], properties: {command_id: {type: string, pattern: "^[A-Za-z0-9_-]{1,64}$"}, changes: {type: object}}}}}}
+      responses:
+        "202": {description: "command_id and duplicate"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {description: "unconfirmed_function, out_of_range, validation_error"}
+        "429": {description: "rate_limited, with Retry-After"}
+  /devices/{id}/reset:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      summary: "A fresh supervisor for the device (password only)"
+      responses:
+        "200": {description: ok}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /channel-reservations:
+    get:
+      summary: "Reserved channel ranges (password only)"
+      responses: {"200": {description: ok, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Reservation"}}}}}}
+  /channel-reservations/{id}:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    delete:
+      summary: "Release a range (password only); X-Confirm-Id must equal id"
+      responses:
+        "204": {description: ok}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /profiles:
+    get:
+      summary: "Usable profiles for the add form (password only)"
+      responses: {"200": {description: "list of {profile_id, diagnostic_only}"}}
+  /diagnostics/{id}/dps:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get:
+      summary: "Raw DPS with the profile's meaning (password only)"
+      responses: {"200": {description: "dps: dp, value, function, confidence, changed_at"}, "404": {$ref: "#/components/responses/Error"}, "409": {$ref: "#/components/responses/Error"}}
+  /diagnostics/{id}/capture:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      summary: "Start the capture wizard (password only)"
+      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {language: {enum: [en, pl]}}}}}}
+      responses:
+        "201": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/CaptureSession"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {description: "capture_active, device_offline"}
+  /diagnostics/capture/{capture_id}:
+    parameters: [{$ref: "#/components/parameters/capture_id"}]
+    get:
+      summary: State of the wizard
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/CaptureSession"}}}}, "404": {$ref: "#/components/responses/Error"}}
+  /diagnostics/capture/{capture_id}/step:
+    parameters: [{$ref: "#/components/parameters/capture_id"}]
+    post:
+      summary: "Step action: done, skip, finish_function, abort, resume"
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/StepAction"}}}}
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/CaptureSession"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {description: "invalid_step_action, device_offline"}
+        "422": {$ref: "#/components/responses/Error"}
+  /diagnostics/capture/{capture_id}/result:
+    parameters: [{$ref: "#/components/parameters/capture_id"}]
+    get:
+      summary: "The result file without secrets (attachment)"
+      responses: {"200": {description: "application/json"}, "404": {$ref: "#/components/responses/Error"}}
+  /events:
+    servers: [{url: "http://{host}:9040"}]
+    get:
+      summary: "Server-Sent Events; authenticated by the gw_session cookie"
+      security: [{cookie: []}]
+      parameters:
+        - {name: raw_device, in: query, required: false, schema: {type: string}, description: "adds raw_dps of this device (password only)"}
+      responses: {"200": {description: "text/event-stream"}, "401": {$ref: "#/components/responses/Error"}, "403": {$ref: "#/components/responses/Error"}, "503": {$ref: "#/components/responses/Error"}}
+x-events:
+  state_update: {device_id: string, state: HvacState, connection_state: ConnectionState, state_revision: integer, source: "supla|panel|external|unknown", last_change_at: "string|null"}
+  command_result: {command_id: string, device_id: string, status: CommandStatus, state: HvacState, superseded_by: "string (optional)", reason: "string (optional)"}
+  connection: {device_id: string, connection_state: ConnectionState, retry_at: "string|null"}
+  device_list: {devices: "array of Device, after an add or a removal"}
+  raw_dps: {device_id: string, changed: object, at: string}
+  capture: "CaptureSession, progress of the wizard"
+  ping: "{} after 15 s without a frame, sent together with the comment ': ping' (EventSource does not show comments to the page)"
+x-rules:
+  - "Without a panel password S5-S7 (/devices POST, /devices/test-connection, DELETE /devices/{id}, /devices/{id}/reset, /channel-reservations*, /profiles, /diagnostics/*, /events?raw_device=) answer 403 password_required and /auth/* 404."
+  - "With an unusable GATEWAY_PANEL_PASSWORD_FILE every API request and /events answers 503 password_invalid."
+  - "POST and DELETE need X-Requested-With: gateway-panel and an Origin equal to the panel's own origin or a GATEWAY_PANEL_PUBLIC_ORIGIN entry (403 forbidden_origin)."
+  - "Bodies: application/json only (415 validation_error), at most 64 KiB (413 payload_too_large)."
+  - "No answer carries local_key, the Tuya device_id, GUID, AUTHKEY, the panel password or the JWT key."
+  - "Temperatures are always in degrees C."

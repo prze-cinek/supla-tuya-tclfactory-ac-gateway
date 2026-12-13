@@ -30,12 +30,23 @@ Every 5 s the health state is written atomically to
 ``/run/gateway/health.json`` (0600). SIGTERM stops commands (pending ones
 end with ``timeout``), forwards SIGTERM to the child, waits
 ``shutdown_grace_s``, then sends SIGKILL and removes the sockets.
+
+U7 (logical-components.md section 5): ``GATEWAY_PANEL_PASSWORD`` is taken
+out of ``os.environ`` and the copy of the environment before anything else,
+and the process is made undumpable right after the logs are set up. The
+local panel starts last, inside ``try`` and ``asyncio.timeout`` (10 s): a
+failure (``EADDRNOTAVAIL``, a busy port, the deadline) is logged and reported
+through ``report_problem("panel", ...)``, and the core, the bridge and the
+SUPLA process keep running (NFR1.1). On SIGTERM the panel stops first, in at
+most 2 s (NFR8.2). ``GATEWAY_PANEL_ENABLED=false`` keeps the panel off and
+aiohttp is not even imported. The health check has no panel field.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import json
 import logging
 import os
@@ -46,7 +57,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Protocol, TextIO
+from typing import TYPE_CHECKING, Any, Protocol, TextIO
 
 from gateway.admin import SOCKET_NAME, AdminServer
 from gateway.bridge import BridgeServer
@@ -63,12 +74,19 @@ from gateway.observability.logs import (
     install_library_log_redaction,
 )
 from gateway.observability.redaction import RedactionList
+from gateway.panel.secrets import PasswordInput, make_process_undumpable, take_panel_password
+from gateway.panel.settings import PanelSettings
 from gateway.registry.config import LOG_LEVELS, ConfigError, GatewayConfig, TransportKind
 from gateway.secrets.env import RUN_SECRETS_DIR
 from gateway.supla_identity import IdentityResetter, TransactionHold
 from gateway.transport.fake import FakeControlServer
 
+if TYPE_CHECKING:
+    from gateway.panel.service import PanelService
+
 LOG = logging.getLogger("gateway.runtime")
+PANEL_SOURCE = "panel"
+PANEL_STOP_S = 2.0
 
 EXIT_OK = 0
 EXIT_CONFIG = 78  # EX_CONFIG from sysexits.h
@@ -99,6 +117,22 @@ CHILD_ENVIRONMENT = (
 
 def wall_now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
+def start_failure_kind(error: BaseException) -> str:
+    """The ``kind`` of a panel start failure: the ``errno`` name, else the class name.
+
+    asyncio's ``create_server`` skips every address that gives
+    ``EADDRNOTAVAIL`` (bpo-30945) and then raises an ``OSError`` without an
+    ``errno`` ("could not bind on any address"); that one is named
+    ``EADDRNOTAVAIL`` too, because it is the only way to get it.
+    """
+    number = getattr(error, "errno", None)
+    if isinstance(error, OSError) and isinstance(number, int):
+        return errno.errorcode.get(number, str(number))
+    if isinstance(error, OSError) and str(error).startswith("could not bind on any address"):
+        return errno.errorcode[errno.EADDRNOTAVAIL]
+    return type(error).__name__
 
 
 @dataclass(frozen=True)
@@ -598,6 +632,8 @@ class Gateway:
         paths: RuntimePaths,
         environ: Mapping[str, str],
         output: TextIO | None = None,
+        *,
+        undumpable: Callable[[logging.Logger], bool] | None = None,
     ) -> None:
         self.paths = paths
         self.environ = dict(environ)
@@ -612,6 +648,9 @@ class Gateway:
         self.resetter: IdentityResetter | None = None
         self.fake_control: FakeControlServer | None = None
         self.health: HealthWriter | None = None
+        self.panel: PanelService | None = None
+        self.panel_password = PasswordInput()
+        self._undumpable = undumpable
         self._health_task: asyncio.Task[None] | None = None
         self._identity_seen = False
         self._identity_task: asyncio.Task[None] | None = None
@@ -625,8 +664,12 @@ class Gateway:
 
     async def run(self) -> int:
         """Run until SIGTERM/SIGINT or ``request_stop``; return the exit code."""
+        self.panel_password = take_panel_password(
+            os.environ, self.environ, redaction=self.redaction
+        )
         self.redaction.add(self.environ.get("SUPLA_EMAIL"))
         self._configure_logging()
+        (self._undumpable or make_process_undumpable)(logging.getLogger("gateway.panel"))
         try:
             check_data_dir(self.paths.data_dir)
             self.core = await CoreRuntime.open(
@@ -794,6 +837,50 @@ class Gateway:
             len(core.connection_states()),
             config.transport_kind.value,
         )
+        await self._start_panel(PanelSettings.from_config(config, self.environ))
+
+    async def _start_panel(self, settings: PanelSettings) -> None:
+        """L1: the panel starts last; any failure leaves the rest running (NFR1.1)."""
+        core = self._core()
+        if not settings.enabled:
+            self.panel_password.clear()
+            LOG.info("panel disabled")
+            return
+        from gateway.panel.service import PanelService  # aiohttp only when the panel runs
+
+        panel = PanelService(
+            core,
+            settings,
+            self.panel_password,
+            redaction=self.redaction,
+            clock=self.clock,
+            data_dir=self.paths.data_dir,
+        )
+        try:
+            async with asyncio.timeout(settings.start_timeout_s):
+                await panel.start()
+        except TimeoutError:
+            LOG.error("panel start_failed kind=timeout after=%.0fs", settings.start_timeout_s)
+            core.report_problem(PANEL_SOURCE, "start_failed kind=timeout")
+            return
+        except Exception as error:
+            kind = start_failure_kind(error)
+            LOG.error("panel start_failed class=%s kind=%s", type(error).__name__, kind)
+            core.report_problem(PANEL_SOURCE, f"start_failed kind={kind}")
+            return
+        finally:
+            self.panel_password.clear()
+        self.panel = panel
+
+    async def _stop_panel(self, grace_s: float) -> None:
+        """L5: the panel stops first, in at most 2 s; a failure never stops the shutdown."""
+        panel, self.panel = self.panel, None
+        if panel is None:
+            return
+        try:
+            await panel.stop(timeout_s=min(PANEL_STOP_S, grace_s))
+        except Exception as error:
+            LOG.warning("panel stop failed class=%s", type(error).__name__)
 
     def _core(self) -> CoreRuntime:
         if self.core is None:
@@ -848,6 +935,7 @@ class Gateway:
     async def _shutdown(self, config: GatewayConfig) -> None:
         LOG.info("gateway stopping")
         self._remove_signal_handlers()
+        await self._stop_panel(config.shutdown_grace_s)
         if self._health_task is not None:
             self._health_task.cancel()
         if self.admin is not None:

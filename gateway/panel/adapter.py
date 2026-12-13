@@ -1,0 +1,315 @@
+"""C7 to C4 mapping: ``PanelCore``, DTOs, errors by class, BR6.7 fields, redacted JSON (S13).
+
+- ``PanelCore`` is the narrow C7 protocol the panel uses (functional-spec.md
+  section 5 plus E5, E7 and E9). It has no ``raw_write`` and no ``discover``
+  (S14, BR4.1); ``CoreRuntime`` fits it structurally.
+- ``error_for`` maps C7 exceptions by class, subclasses first, never by the
+  text of a message; anything unknown is 500 ``internal_error``.
+- ``field_for`` maps a core validation path to the C4 field (BR6.7), exact
+  paths only; the variable parts are a whole ``id`` or ``profile_id``.
+- ``json_response`` and ``error_response`` run every document through the
+  redaction list; error messages are fixed English texts by ``code``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any, Protocol
+
+from aiohttp import web
+
+from gateway.core import (
+    ConfirmIdMismatchError,
+    ConflictActiveIdError,
+    CoreValidationError,
+    DeviceConfigView,
+    NewDevice,
+    PanelFileUnusableError,
+    ProfileSummary,
+    Reservation,
+    ReservationInUseError,
+    SecretStoreLockedError,
+    TestConnectionResult,
+)
+from gateway.observability.errors import ErrorEvent
+from gateway.observability.redaction import RedactionList
+from gateway.observability.status import DeviceStatus, GatewayStatus
+from gateway.profiles.library import ProfileLibrary
+from gateway.state.model import (
+    DeviceOfflineError,
+    DeviceView,
+    OutOfRangeError,
+    RawDpsSnapshot,
+    ResetRefusedError,
+    ResetResult,
+    UnconfirmedFunctionError,
+    UnknownDeviceError,
+)
+from gateway.state.statesync import PrecheckResult, Subscription
+
+LOG = logging.getLogger("gateway.panel")
+
+MESSAGES: Mapping[str, str] = {
+    "password_required": "Set a panel password to use this function.",
+    "password_invalid": "The panel password file cannot be used; see the gateway log.",
+    "unauthorized": "Log in to the panel.",
+    "busy": "Too many logins at once; try again in a moment.",
+    "forbidden_origin": "The request did not come from the panel.",
+    "payload_too_large": "The request body is too large.",
+    "too_many_streams": "Too many open event streams.",
+    "rate_limited": "Too many changes in a short time; try again in a moment.",
+    "not_found": "Not found.",
+    "conflict_active_id": "A device with this id already exists.",
+    "validation_error": "The gateway rejected the data.",
+    "device_offline": "The device is offline.",
+    "unconfirmed_function": "This function is not confirmed for this model yet.",
+    "out_of_range": "The value is out of range.",
+    "secret_store_locked": "The secret store is locked.",
+    "panel_file_unusable": "devices.panel.yaml has errors.",
+    "reservation_active": "The channel range belongs to a configured device.",
+    "confirm_mismatch": "The confirmation does not match the device id.",
+    "reset_refused": "The device cannot be restarted now.",
+    "capture_active": "A capture session is already running for this device.",
+    "invalid_step_action": "This action does not fit the capture session now.",
+    "internal_error": "Internal error; see the gateway log.",
+}
+
+
+class PanelCore(Protocol):
+    """The C7 methods the panel uses; no ``raw_write`` and no ``discover`` (S14)."""
+
+    library: ProfileLibrary | None
+
+    def subscribe(self, raw: bool = False) -> Subscription: ...
+
+    def snapshot(self) -> list[DeviceView]: ...
+
+    def connection_states(self) -> dict[str, str]: ...
+
+    def precheck_command(
+        self, device_id: str, changes: Mapping[str, Any], command_id: str | None = None
+    ) -> PrecheckResult: ...
+
+    async def submit_command(
+        self,
+        device_id: str,
+        changes: Mapping[str, Any],
+        source: str = "supla",
+        command_id: str | None = None,
+    ) -> str: ...
+
+    def list_devices(self) -> list[DeviceConfigView]: ...
+
+    def list_profiles(self) -> list[ProfileSummary]: ...
+
+    async def add_device(self, new: NewDevice) -> DeviceConfigView: ...
+
+    async def remove_device(self, device_id: str) -> None: ...
+
+    async def list_reservations(self) -> list[Reservation]: ...
+
+    async def release_reservation(self, device_id: str, confirm_id: str) -> None: ...
+
+    async def test_connection(self, new: NewDevice) -> TestConnectionResult: ...
+
+    def status(self) -> GatewayStatus: ...
+
+    def recent_errors(self, limit: int = 100) -> list[ErrorEvent]: ...
+
+    def report_problem(self, source: str, problem: str | None) -> None: ...
+
+    async def read_dps(self, device_id: str) -> RawDpsSnapshot: ...
+
+    async def reset_device(self, device_id: str) -> ResetResult: ...
+
+
+# --- errors ------------------------------------------------------------------------
+
+
+class ApiError(Exception):
+    """An error answer of C4; ``field`` names a C4 field, never a value."""
+
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        field: str | None = None,
+        retry_after: int | None = None,
+    ) -> None:
+        super().__init__(code)
+        self.status = status
+        self.code = code
+        self.field = field
+        self.retry_after = retry_after
+
+
+ERRORS_BY_CLASS: Sequence[tuple[type[BaseException], int, str]] = (
+    (UnknownDeviceError, 404, "not_found"),
+    (DeviceOfflineError, 409, "device_offline"),
+    (UnconfirmedFunctionError, 422, "unconfirmed_function"),
+    (OutOfRangeError, 422, "out_of_range"),
+    (SecretStoreLockedError, 409, "secret_store_locked"),
+    (CoreValidationError, 422, "validation_error"),
+    (ConflictActiveIdError, 409, "conflict_active_id"),
+    (ReservationInUseError, 409, "reservation_active"),
+    (ConfirmIdMismatchError, 422, "confirm_mismatch"),
+    (ResetRefusedError, 409, "reset_refused"),
+    (PanelFileUnusableError, 409, "panel_file_unusable"),
+)
+"""Subclasses before their parents (``SecretStoreLockedError`` before ``CoreValidationError``)."""
+
+
+_EXACT_FIELDS: Mapping[str, str] = {
+    "id": "id",
+    "connection.secret_ref": "id",
+    "name": "name",
+    "connection.address": "address",
+    "profile": "profile_id",
+    "connection.protocol_version": "protocol_version",
+    "device_id": "device_id",
+    "local_key": "local_key",
+}
+_PROFILE_FILE_RE = re.compile(r".*/[A-Za-z0-9._-]+\.yaml")
+_PROFILE_LABEL_RE = re.compile(r"profile [A-Za-z0-9._-]+")
+_CHANNEL_RANGE_RE = re.compile(r"devices\.[a-z0-9-]+")
+
+
+def field_for(path: str) -> str | None:
+    """BR6.7: the C4 field for a core validation path; ``None`` outside the table."""
+    if path in _EXACT_FIELDS:
+        return _EXACT_FIELDS[path]
+    if _PROFILE_FILE_RE.fullmatch(path) or _PROFILE_LABEL_RE.fullmatch(path):
+        return "profile_id"
+    if _CHANNEL_RANGE_RE.fullmatch(path):
+        return "channel_range"
+    return None
+
+
+def error_for(error: BaseException) -> ApiError:
+    """The C4 error of a C7 exception, by class only."""
+    for kind, status, code in ERRORS_BY_CLASS:
+        if isinstance(error, kind):
+            field = None
+            if isinstance(error, CoreValidationError) and code == "validation_error":
+                field = field_for(error.issues[0].field) if error.issues else None
+            return ApiError(status, code, field)
+    return ApiError(500, "internal_error")
+
+
+# --- responses -------------------------------------------------------------------
+
+
+def dumps(data: Any, redaction: RedactionList) -> str:
+    return json.dumps(redaction.redact_obj(data), ensure_ascii=False, separators=(",", ":"))
+
+
+def json_response(
+    data: Any,
+    redaction: RedactionList,
+    status: int = 200,
+    headers: Mapping[str, str] | None = None,
+) -> web.Response:
+    """The only JSON answer of the panel: redacted before encoding (S13)."""
+    return web.Response(
+        text=dumps(data, redaction),
+        status=status,
+        content_type="application/json",
+        headers=headers,
+    )
+
+
+def error_response(error: ApiError, redaction: RedactionList) -> web.Response:
+    body: dict[str, Any] = {"code": error.code, "message": MESSAGES[error.code]}
+    if error.field is not None:
+        body["field"] = error.field
+    headers = {"Retry-After": str(error.retry_after)} if error.retry_after is not None else None
+    return json_response(body, redaction, error.status, headers)
+
+
+# --- DTOs ------------------------------------------------------------------------
+
+
+def config_error(status: DeviceStatus | None) -> dict[str, str] | None:
+    """``Device.config_error`` from the rendered issue ``field: expected X (note)``."""
+    if status is None or not status.validation_error:
+        return None
+    first = status.validation_error.split("; ")[0]
+    field, _, rest = first.partition(": expected ")
+    expected, _, note = rest.partition(" (")
+    return {"field": field, "value": note.rstrip(")"), "expected": expected}
+
+
+def device_dto(
+    config: DeviceConfigView | None,
+    view: DeviceView | None,
+    status: DeviceStatus | None,
+) -> dict[str, Any]:
+    """C4 ``Device`` from the configuration, the live view and the status entry."""
+    if config is not None:
+        device_id, name, origin = config.device_id, config.name, config.origin
+        connection = config.connection_state
+    elif view is not None:
+        device_id, name, origin = view.device_id, view.name, "yaml"
+        connection = view.connection_state.value
+    elif status is not None:
+        device_id, name, origin = status.device_id, status.name, status.origin
+        connection = status.connection_state
+    else:
+        raise ValueError("a device needs a configuration, a view or a status")
+    if view is not None:
+        connection = view.connection_state.value
+    pending = [command.to_dict() for command in view.pending] if view else []
+    return {
+        "id": device_id,
+        "name": name,
+        "profile_id": config.profile_id if config else None,
+        "address": config.address if config else None,
+        "origin": origin,
+        "connection_state": connection,
+        "config_error": config_error(status),
+        "capabilities": {k: dict(v) for k, v in view.capabilities.items()} if view else {},
+        "state": view.bridge_entry()["state"] if view else {},
+        "state_revision": view.state_revision if view else 0,
+        "diagnostic_only": view.diagnostic_only if view else False,
+        "protocol_version": config.protocol_version if config else None,
+        "pending": pending[-1] if pending else None,
+        "pending_commands": pending,
+        "last_change_source": view.last_change_source.value if view else "unknown",
+        "last_change_at": view.last_change_at if view else None,
+    }
+
+
+def devices_dto(core: PanelCore) -> list[dict[str, Any]]:
+    """Every device: configured ones, then the rejected entries of the status."""
+    views = {view.device_id: view for view in core.snapshot()}
+    statuses = {item.device_id: item for item in core.status().devices}
+    devices = []
+    seen: set[str] = set()
+    for config in core.list_devices():
+        seen.add(config.device_id)
+        devices.append(
+            device_dto(config, views.get(config.device_id), statuses.get(config.device_id))
+        )
+    for device_id, status in statuses.items():
+        if device_id not in seen:
+            devices.append(device_dto(None, None, status))
+    return devices
+
+
+def connection_result_dto(new: NewDevice, result: TestConnectionResult) -> dict[str, Any]:
+    """BR6.2: C7 ``ok``/``error_kind`` to C4 ``TestConnectionResult.result``."""
+    if result.ok:
+        if new.protocol_version == "auto" and not result.protocol_version:
+            return {"result": "unknown_protocol", "protocol_version": None, "dps_count": 0}
+        version = result.protocol_version or new.protocol_version
+        return {"result": "ok", "protocol_version": version, "dps_count": result.dps_count}
+    if result.error_kind == "auth":
+        kind = "auth_error"
+    else:
+        if result.error_kind not in ("timeout", "network"):
+            LOG.warning("test connection unknown error_kind=%s", result.error_kind)
+        kind = "timeout"
+    return {"result": kind, "protocol_version": None, "dps_count": 0}

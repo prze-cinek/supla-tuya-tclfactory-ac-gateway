@@ -27,10 +27,28 @@ Budgets: container 150 MB RSS and 2 % of one core; ``supla-gateway`` 40 MB,
 0.5 % idle and 1 % under load. The step only reports: exit code 0 also over
 budget, 2 when the measurement failed.
 
+U7 (``monitoring-design.md`` § 5, M7): with ``--panel-ab`` (the default) two
+containers of the same image run side by side: A with
+``GATEWAY_PANEL_ENABLED=false`` and B with the panel on (mode ``open``, the
+Docker bridge network, no published port) and 2 SSE clients. Each client is
+its own ``docker exec -d <container> python -c`` that reads ``/events`` from
+``127.0.0.1:9040`` and drops the data; only ``gateway run`` and
+``supla-gateway`` are measured, so the clients are not counted. Before the
+windows the measurement checks that both client processes run and that each
+got its first frame, otherwise the pair fails. The document is the one of B
+(the container with the panel) plus the key ``panel_ab``: per window the
+``gateway`` CPU of A and B, ``delta_pp`` and its budget (0.2 pp idle, 0.3 pp
+load), ``rss_mb_delta`` of ``gateway`` (budget 25 MB for 2 streams,
+NFR2.14), ``sse_clients``, the totals of B and the ERROR lines of
+``gateway.panel`` in B. A ``delta_pp`` within 0.05 of its budget repeats the
+pair once, and the report gives the average. ``--no-panel-ab`` measures one
+container as before U7.
+
 Usage::
 
     python tools/measure_resources.py --quick    # 60 s warm-up, 60 s per window (make check)
     python tools/measure_resources.py            # 60 s warm-up, 300 s per window
+    python tools/measure_resources.py --quick --no-panel-ab   # one container, no A/B pair
 """
 
 from __future__ import annotations
@@ -42,10 +60,11 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT = REPO_ROOT / "build" / "resources.json"
@@ -67,6 +86,51 @@ WINDOWS = (("idle", False), ("load", True))
 WATCHED_FILES = ("config.json", "channels-registered.json")
 EXIT_MEASUREMENT_FAILED = 2
 MINUTE_S = 60.0
+PANEL_PORT = 9040
+PANEL_SSE_CLIENTS = 2
+PANEL_CPU_BUDGET_PP = {"idle": 0.2, "load": 0.3}
+"""NFR2.18: the CPU the panel may add to ``gateway run`` per window, in percentage points."""
+PANEL_RSS_BUDGET_MB = 25.0
+"""NFR2.14: the RSS the panel may add with 2 SSE streams."""
+PANEL_REPEAT_MARGIN_PP = 0.05
+SSE_READY_TIMEOUT_S = 30.0
+SSE_CLIENT_MARK = "sse-measure-client"
+
+SSE_CLIENT = """
+import http.client, sys
+index = sys.argv[2]
+connection = http.client.HTTPConnection('127.0.0.1', __PORT__, timeout=None)
+connection.request('GET', '/events', headers={'Accept': 'text/event-stream'})
+response = connection.getresponse()
+if response.status != 200:
+    sys.exit(1)
+ready = False
+while True:
+    chunk = response.read1(65536)
+    if not chunk:
+        break
+    if not ready:
+        open(f'/tmp/{sys.argv[1]}-{index}.ready', 'w').close()
+        ready = True
+""".replace("__PORT__", str(PANEL_PORT))
+"""One SSE client: ``python -c SSE_CLIENT sse-measure-client <n>``; it drops every frame."""
+
+SSE_CHECK = """
+import json, os
+clients = 0
+for pid in os.listdir('/proc'):
+    if pid.isdigit():
+        try:
+            names = open(f'/proc/{pid}/cmdline', 'rb').read().split(b'\\0')
+        except OSError:
+            continue
+        if b'__MARK__' in names:
+            clients += 1
+ready = sum(1 for name in os.listdir('/tmp')
+            if name.startswith('__MARK__-') and name.endswith('.ready'))
+print(json.dumps({'clients': clients, 'ready': ready}))
+""".replace("__MARK__", SSE_CLIENT_MARK)
+"""Counts the SSE client processes and the clients that got their first frame."""
 
 SAMPLER = """
 import json, os, socket, sys, threading, time
@@ -208,15 +272,23 @@ def device_environment(count: int = DEVICE_COUNT) -> dict[str, str]:
     return environment
 
 
-def container_environment(count: int = DEVICE_COUNT) -> dict[str, str]:
-    """The whole environment of the measured container; the e-mail is a random test value."""
-    return {
+def container_environment(
+    count: int = DEVICE_COUNT, panel_enabled: bool | None = None
+) -> dict[str, str]:
+    """The whole environment of the measured container; the e-mail is a random test value.
+
+    ``panel_enabled`` sets ``GATEWAY_PANEL_ENABLED`` (``None``: the image default, on).
+    """
+    environment = {
         "GATEWAY_TRANSPORT": "fake",
         "SUPLA_EMAIL": f"resources-{secrets.token_hex(6)}@example.invalid",
         "SUPLA_SERVER": "127.0.0.1",
         "TZ": TIME_ZONE,
         **device_environment(count),
     }
+    if panel_enabled is not None:
+        environment["GATEWAY_PANEL_ENABLED"] = "true" if panel_enabled else "false"
+    return environment
 
 
 @dataclass(frozen=True)
@@ -288,6 +360,20 @@ def count_log_lines(text: str) -> tuple[dict[str, int], int]:
     return levels, unattributed
 
 
+def count_panel_errors(text: str) -> int:
+    """ERROR lines of the ``gateway.panel`` loggers (expected 0 in the panel container)."""
+    count = 0
+    for line in text.splitlines():
+        fields = line.split(" ", 4)
+        if (
+            len(fields) >= 4
+            and fields[1:3] == ["core", "ERROR"]
+            and (fields[3] == "gateway.panel" or fields[3].startswith("gateway.panel."))
+        ):
+            count += 1
+    return count
+
+
 def file_changes(start: Mapping[str, Any], end: Mapping[str, Any]) -> dict[str, Any]:
     """Per watched file: ``absent`` or start, end and whether it was written in the window."""
     report: dict[str, Any] = {}
@@ -332,6 +418,7 @@ def window_result(
         "files": file_changes(raw["files_start"], raw["files_end"]),
         "supla_log_lines": levels,
         "unattributed_log_lines": unattributed,
+        "panel_error_lines": count_panel_errors(log_text),
         "budget": budget,
         "within_budget": within,
     }
@@ -376,6 +463,17 @@ def _rfc3339(moment: float) -> str:
 Sampler = Callable[[bool], dict[str, Any]]
 
 
+def _remove_work_dir(work_dir: Path) -> None:
+    """Best effort: the per-container directory under ``build/resources`` (emptied before)."""
+    (work_dir / "config" / "gateway.yaml").unlink(missing_ok=True)
+    for directory in (work_dir / "config", work_dir / "data", work_dir):
+        try:
+            directory.rmdir()
+        except OSError as error:
+            print(f"resources: left {directory} in place: {error.strerror}", file=sys.stderr)
+            return
+
+
 def sample_window(sampler: Sampler, load: bool) -> dict[str, Any]:
     """Run one window; a PID change repeats it once, a second one fails the measurement."""
     for _ in range(2):
@@ -394,18 +492,42 @@ def _data_helper(image: str, data_dir: Path, command: str) -> None:
     )  # fmt: skip
 
 
-def measure(image: str, warmup_s: float, duration_s: float) -> dict[str, Any]:
+def start_sse_clients(name: str, count: int, timeout_s: float = SSE_READY_TIMEOUT_S) -> None:
+    """Start ``count`` SSE clients in the container and wait for their first frame."""
+    for index in range(1, count + 1):
+        docker("exec", "-d", name, "python", "-c", SSE_CLIENT, SSE_CLIENT_MARK, str(index))
+    deadline = time.monotonic() + timeout_s
+    state: dict[str, int] = {}
+    while time.monotonic() < deadline:
+        state = json.loads(docker("exec", "-i", name, "python", "-", stdin=SSE_CHECK))
+        if state.get("clients") == count and state.get("ready") == count:
+            return
+        time.sleep(1.0)
+    raise RuntimeError(
+        f"panel SSE clients not ready in {timeout_s:g}s: {state.get('clients', 0)} running, "
+        f"{state.get('ready', 0)} with a first frame, {count} expected"
+    )
+
+
+def measure(
+    image: str,
+    warmup_s: float,
+    duration_s: float,
+    *,
+    panel_enabled: bool | None = None,
+    sse_clients: int = 0,
+) -> dict[str, Any]:
     """Run the container, measure both windows and return the result document."""
-    config_dir = WORK_DIR / "config"
-    data_dir = WORK_DIR / "data"
+    name = f"gateway-resources-{secrets.token_hex(4)}"
+    work_dir = WORK_DIR / name
+    config_dir = work_dir / "config"
+    data_dir = work_dir / "data"
     config_dir.mkdir(parents=True, exist_ok=True)
     data_dir.mkdir(parents=True, exist_ok=True)
     (config_dir / "gateway.yaml").write_text(device_config(), encoding="utf-8")
     _data_helper(image, data_dir, "rm -rf /data/* ; chown 10001:10001 /data && chmod 0700 /data")
-    name = f"gateway-resources-{secrets.token_hex(4)}"
-    options = [
-        item for key, value in container_environment().items() for item in ("-e", f"{key}={value}")
-    ]
+    environment = container_environment(panel_enabled=panel_enabled)
+    options = [item for key, value in environment.items() for item in ("-e", f"{key}={value}")]
     devices = [f"sim-{number}" for number in range(1, DEVICE_COUNT + 1)]
     count = int(duration_s // SAMPLE_INTERVAL_S) + 1
 
@@ -428,13 +550,16 @@ def measure(image: str, warmup_s: float, duration_s: float) -> dict[str, Any]:
             image,
         )  # fmt: skip
         time.sleep(warmup_s)
+        if sse_clients:
+            start_sse_clients(name, sse_clients)
         for window, load in WINDOWS:
             raw = sample_window(sampler, load)
             logs = container_logs(name, float(raw["started_at"]), float(raw["ended_at"]))
             windows[window] = window_result(window, raw, logs, duration_s)
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
-        _data_helper(image, data_dir, "rm -rf /data/*")
+        _data_helper(image, data_dir, "rm -rf /data/* /data/.[!.]*")
+        _remove_work_dir(work_dir)
     idle_total = windows["idle"]["total"]
     return {
         "image": image,
@@ -442,6 +567,8 @@ def measure(image: str, warmup_s: float, duration_s: float) -> dict[str, Any]:
         "devices": DEVICE_COUNT,
         "transport": "fake",
         "time_zone": TIME_ZONE,
+        "panel_enabled": panel_enabled is not False,
+        "sse_clients": sse_clients,
         "warmup_s": warmup_s,
         "duration_s": duration_s,
         "sample_interval_s": SAMPLE_INTERVAL_S,
@@ -452,6 +579,117 @@ def measure(image: str, warmup_s: float, duration_s: float) -> dict[str, Any]:
         "budget": {"rss_mb": BUDGET_RSS_MB, "cpu_percent": BUDGET_CPU_PERCENT},
         "within_budget": all(window["within_budget"] for window in windows.values()),
     }
+
+
+class Measure(Protocol):
+    def __call__(
+        self,
+        image: str,
+        warmup_s: float,
+        duration_s: float,
+        *,
+        panel_enabled: bool | None = None,
+        sse_clients: int = 0,
+    ) -> dict[str, Any]: ...
+
+
+Pair = tuple[dict[str, Any], dict[str, Any]]
+"""``(A without the panel, B with the panel and SSE clients)``."""
+
+
+def _average(values: Sequence[float]) -> float:
+    return sum(values) / len(values)
+
+
+def _gateway(result: Mapping[str, Any], window: str) -> Mapping[str, Any]:
+    process: Mapping[str, Any] = result["windows"][window]["processes"]["gateway"]
+    return process
+
+
+def panel_ab(pairs: Sequence[Pair], sse_clients: int = PANEL_SSE_CLIENTS) -> dict[str, Any]:
+    """The ``panel_ab`` key: what the panel adds to ``gateway run`` (M7, NFR2.14, NFR2.18)."""
+    if not pairs:
+        raise ValueError("at least one A/B pair is needed")
+    report: dict[str, Any] = {"sse_clients": sse_clients, "pairs": len(pairs)}
+    within = True
+    for window, _ in WINDOWS:
+        cpu_off = _average([_gateway(off, window)["cpu_percent_avg"] for off, _ in pairs])
+        cpu_on = _average([_gateway(on, window)["cpu_percent_avg"] for _, on in pairs])
+        delta = round(cpu_on - cpu_off, 2)
+        threshold = PANEL_CPU_BUDGET_PP[window]
+        report[window] = {
+            "gateway_cpu_off": round(cpu_off, 2),
+            "gateway_cpu_on": round(cpu_on, 2),
+            "delta_pp": delta,
+            "threshold_pp": threshold,
+            "within_budget": delta <= threshold,
+        }
+        within = within and delta <= threshold
+    rss_delta = _average(
+        [
+            _gateway(on, "idle")["rss_mb_avg"] - _gateway(off, "idle")["rss_mb_avg"]
+            for off, on in pairs
+        ]
+    )
+    report["rss_mb_delta"] = round(rss_delta, 1)
+    report["rss_budget_mb"] = PANEL_RSS_BUDGET_MB
+    last_on = pairs[-1][1]
+    report["container_b"] = {window: last_on["windows"][window]["total"] for window, _ in WINDOWS}
+    report["panel_error_lines"] = sum(
+        int(on["windows"][window].get("panel_error_lines", 0))
+        for _, on in pairs
+        for window, _ in WINDOWS
+    )
+    report["within_budget"] = within and rss_delta <= PANEL_RSS_BUDGET_MB
+    return report
+
+
+def near_budget(report: Mapping[str, Any]) -> bool:
+    """True when a ``delta_pp`` is within ``PANEL_REPEAT_MARGIN_PP`` of its budget."""
+    return any(
+        abs(float(report[window]["delta_pp"]) - PANEL_CPU_BUDGET_PP[window])
+        <= PANEL_REPEAT_MARGIN_PP
+        for window, _ in WINDOWS
+    )
+
+
+def measure_pair(image: str, warmup_s: float, duration_s: float, run: Measure) -> Pair:
+    """A and B side by side, so both see the same host load."""
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        off = pool.submit(run, image, warmup_s, duration_s, panel_enabled=False)
+        on = pool.submit(
+            run, image, warmup_s, duration_s, panel_enabled=True, sse_clients=PANEL_SSE_CLIENTS
+        )
+        return off.result(), on.result()
+
+
+def measure_panel_ab(
+    image: str, warmup_s: float, duration_s: float, run: Measure | None = None
+) -> dict[str, Any]:
+    """The document of B with ``panel_ab``; a result close to a budget repeats the pair once."""
+    measure_one: Measure = run or measure
+    pairs = [measure_pair(image, warmup_s, duration_s, measure_one)]
+    report = panel_ab(pairs)
+    if near_budget(report):
+        pairs.append(measure_pair(image, warmup_s, duration_s, measure_one))
+        report = panel_ab(pairs)
+    result = dict(pairs[-1][1])
+    result["panel_ab"] = report
+    return result
+
+
+def panel_ab_line(report: Mapping[str, Any]) -> str:
+    """``panel_ab: idle +0.05 pp (budget 0.2), load ... RSS +16.8 MB (budget 25) ...``."""
+    parts = [
+        f"{window} {report[window]['delta_pp']:+g} pp (budget {PANEL_CPU_BUDGET_PP[window]:g})"
+        for window, _ in WINDOWS
+    ]
+    verdict = "within budget" if report["within_budget"] else "OVER BUDGET (report only)"
+    return (
+        f"panel_ab: gateway CPU {', '.join(parts)}; RSS {report['rss_mb_delta']:+g} MB "
+        f"(budget {PANEL_RSS_BUDGET_MB:g}) with {report['sse_clients']} SSE clients; "
+        f"panel ERROR lines {report['panel_error_lines']}; pairs {report['pairs']}: {verdict}"
+    )
 
 
 def window_lines(result: Mapping[str, Any]) -> list[str]:
@@ -486,10 +724,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--quick", action="store_true", help="60 s windows (make check)")
     parser.add_argument("--warmup", type=float, default=WARMUP_S)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument(
+        "--panel-ab",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="measure a container without and one with the panel (2 SSE clients), side by side",
+    )
     args = parser.parse_args(argv)
     duration = QUICK_DURATION_S if args.quick else FULL_DURATION_S
     try:
-        result = measure(args.image, args.warmup, duration)
+        if args.panel_ab:
+            result = measure_panel_ab(args.image, args.warmup, duration)
+        else:
+            result = measure(args.image, args.warmup, duration)
     except (RuntimeError, ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
         print(f"resources: measurement failed: {error}", file=sys.stderr)
         return EXIT_MEASUREMENT_FAILED
@@ -498,6 +745,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     for line in window_lines(result):
         print(f"resources: {line}")
     print(report_line(result))
+    if "panel_ab" in result:
+        print(f"resources: {panel_ab_line(result['panel_ab'])}")
     print(f"resources: wrote {args.output}")
     return 0
 

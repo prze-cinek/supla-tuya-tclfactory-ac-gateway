@@ -1,0 +1,110 @@
+"""One list of the C4 routes and the routes that need a password (S14, BR2.1).
+
+``API_ROUTES`` is the whole C4 API: a test compares it with the paths and
+methods of ``contracts/panel-openapi.yaml`` (equal sets). ``PASSWORD_ONLY``
+are the S5-S7 routes that answer 403 ``password_required`` without a panel
+password; ``/events?raw_device=`` is checked by ``mode_gate`` because it is
+a query parameter of ``/events``. ``build_app`` adds the routes, the static
+files of the ``AssetTable`` (one route per file, nothing else on disk) and
+the middleware in the order of security-design.md section 1.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from aiohttp import web
+
+if TYPE_CHECKING:
+    from gateway.panel.context import PanelContext
+
+API_PREFIX = "/api/v1"
+EVENTS_PATH = "/events"
+MAX_BODY_BYTES = 64 * 1024
+
+API_ROUTES: tuple[tuple[str, str, str], ...] = (
+    ("POST", "/auth/login", "login"),
+    ("POST", "/auth/refresh", "refresh"),
+    ("POST", "/auth/logout", "logout"),
+    ("GET", "/status", "get_status"),
+    ("GET", "/devices", "list_devices"),
+    ("POST", "/devices", "add_device"),
+    ("POST", "/devices/test-connection", "test_connection"),
+    ("GET", "/devices/{id}", "get_device"),
+    ("DELETE", "/devices/{id}", "remove_device"),
+    ("POST", "/devices/{id}/commands", "submit_command"),
+    ("POST", "/devices/{id}/reset", "reset_device"),
+    ("GET", "/channel-reservations", "list_reservations"),
+    ("DELETE", "/channel-reservations/{id}", "release_reservation"),
+    ("GET", "/profiles", "list_profiles"),
+    ("GET", "/diagnostics/{id}/dps", "read_dps"),
+    ("POST", "/diagnostics/{id}/capture", "start_capture"),
+    ("GET", "/diagnostics/capture/{capture_id}", "get_capture"),
+    ("POST", "/diagnostics/capture/{capture_id}/step", "capture_step"),
+    ("GET", "/diagnostics/capture/{capture_id}/result", "capture_result"),
+)
+"""``(method, path under /api/v1, handler name in gateway.panel.api)``."""
+
+PASSWORD_ONLY: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", "/devices"),
+        ("POST", "/devices/test-connection"),
+        ("DELETE", "/devices/{id}"),
+        ("POST", "/devices/{id}/reset"),
+        ("GET", "/channel-reservations"),
+        ("DELETE", "/channel-reservations/{id}"),
+        ("GET", "/profiles"),
+        ("GET", "/diagnostics/{id}/dps"),
+        ("POST", "/diagnostics/{id}/capture"),
+        ("GET", "/diagnostics/capture/{capture_id}"),
+        ("POST", "/diagnostics/capture/{capture_id}/step"),
+        ("GET", "/diagnostics/capture/{capture_id}/result"),
+    }
+)
+"""BR2.1: S5, S6 and S7 need a panel password (403 ``password_required`` without)."""
+
+AUTH_ROUTES = frozenset(path for _, path, _ in API_ROUTES if path.startswith("/auth/"))
+PUBLIC_API = frozenset({("POST", "/auth/login")})
+"""API routes that need no session in the ``protected`` mode (BR2.2)."""
+
+
+def is_api(path: str) -> bool:
+    return path.startswith(API_PREFIX + "/") or path == EVENTS_PATH
+
+
+def route_key(request: web.Request) -> tuple[str, str] | None:
+    """``(method, C4 path)`` of the matched route; ``None`` for unmatched or static ones."""
+    resource = request.match_info.route.resource
+    if resource is None:
+        return None
+    canonical = resource.canonical
+    if canonical == EVENTS_PATH:
+        return (request.method, EVENTS_PATH)
+    if not canonical.startswith(API_PREFIX + "/"):
+        return None
+    return (request.method, canonical[len(API_PREFIX) :])
+
+
+def build_app(context: PanelContext) -> web.Application:
+    from gateway.panel import api, events, middleware
+    from gateway.panel.context import CONTEXT
+
+    app = web.Application(
+        client_max_size=MAX_BODY_BYTES,
+        middlewares=[
+            middleware.error_middleware,
+            middleware.deadline_middleware,
+            middleware.access_log_middleware,
+            middleware.mode_gate,
+            middleware.csrf_middleware,
+            middleware.auth_middleware,
+        ],
+    )
+    app[CONTEXT] = context
+    for method, path, name in API_ROUTES:
+        app.router.add_route(method, API_PREFIX + path, getattr(api, name))
+    app.router.add_get(EVENTS_PATH, events.events_handler)
+    for path in context.assets.paths():
+        app.router.add_get(path, context.assets.handler)
+    app.on_response_prepare.append(middleware.security_headers)
+    return app

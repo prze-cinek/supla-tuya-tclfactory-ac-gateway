@@ -17,6 +17,11 @@ panel devices; the gateway file is never written by the gateway.
 A wrong log level no longer stops the start (change from U1, NFR9.6): the
 level becomes INFO and ``GatewayConfig.warnings`` carries one warning that
 names the key.
+
+``gateway.panel`` (U7): ``enabled``, ``bind`` and ``port`` with the
+variables ``GATEWAY_PANEL_ENABLED``, ``GATEWAY_PANEL_BIND`` and
+``GATEWAY_PANEL_PORT``. A wrong panel value never stops the start either:
+the panel stays off, ``PanelConfig.issue`` and one warning name the key.
 """
 
 from __future__ import annotations
@@ -56,6 +61,10 @@ DEFAULT_MIN_INTERVAL_MS = 500
 DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_LOG_FILE_MAX_MB = 10
 DEFAULT_LOG_FILE_BACKUPS = 5
+DEFAULT_PANEL_BIND = "0.0.0.0"  # noqa: S104 - decision 2A: the panel listens on every address
+DEFAULT_PANEL_PORT = 9040
+MAX_PORT = 65535
+PANEL_NOT_STARTED = "the panel is not started"
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 SUPLA_SERVER_PLACEHOLDER = "${SUPLA_SERVER}"
 DUPLICATE_ID_EXPECTED = "an id no other device uses"
@@ -143,6 +152,21 @@ class LogSettings:
 
 
 @dataclass(frozen=True)
+class PanelConfig:
+    """``gateway.panel`` after overrides (C6; U7 adds ``enabled``).
+
+    ``issue`` is set when a panel value is invalid: the panel is not
+    started, the rest of the gateway starts as usual (NFR1.1). It names the
+    variable or key, never the value.
+    """
+
+    enabled: bool = True
+    bind: str = DEFAULT_PANEL_BIND
+    port: int = DEFAULT_PANEL_PORT
+    issue: ValidationIssue | None = None
+
+
+@dataclass(frozen=True)
 class GatewayConfig:
     """Effective gateway settings after environment overrides."""
 
@@ -163,6 +187,7 @@ class GatewayConfig:
     reconnect_jitter: float = DEFAULT_RECONNECT_JITTER
     min_interval_ms: int = DEFAULT_MIN_INTERVAL_MS
     logging: LogSettings = field(default_factory=LogSettings)
+    panel: PanelConfig = field(default_factory=PanelConfig)
     value_sources: Mapping[str, ValueSource] = field(default_factory=dict)
     warnings: tuple[str, ...] = ()
     gateway_file_loaded: bool = True
@@ -192,6 +217,9 @@ class GatewayConfig:
             "gateway.logging.file_enabled": self.logging.file_enabled,
             "gateway.logging.file_max_mb": self.logging.file_max_mb,
             "gateway.logging.file_backups": self.logging.file_backups,
+            "gateway.panel.enabled": self.panel.enabled,
+            "gateway.panel.bind": self.panel.bind,
+            "gateway.panel.port": self.panel.port,
         }
         return {
             key: {
@@ -245,10 +273,13 @@ def parse_config(document: object, environ: Mapping[str, str]) -> GatewayConfig:
     device_issues: dict[int, list[ValidationIssue]] = {}
     fatal: list[ValidationIssue] = []
     warnings: list[str] = []
+    panel_issues: list[ValidationIssue] = []
     for issue in issues:
         index = _device_index(issue.field)
         if issue.field == "gateway.logging.level":
             warnings.append(f"{issue.render()}; using {DEFAULT_LOG_LEVEL}")
+        elif issue.field == "gateway.panel" or issue.field.startswith("gateway.panel."):
+            panel_issues.append(issue)
         elif index is None:
             fatal.append(issue)
         else:
@@ -260,6 +291,8 @@ def parse_config(document: object, environ: Mapping[str, str]) -> GatewayConfig:
     if any(item.startswith("gateway.logging.level") for item in warnings):
         gateway = {**gateway, "logging": {**gateway["logging"]}}
         del gateway["logging"]["level"]
+    if panel_issues:
+        gateway = {key: value for key, value in gateway.items() if key != "panel"}
     devices, rejected = _devices(document["devices"], device_issues, DeviceOrigin.YAML)
     settings = _Settings(gateway, environ)
     log_settings = _log_settings(settings, warnings)
@@ -308,6 +341,7 @@ def parse_config(document: object, environ: Mapping[str, str]) -> GatewayConfig:
             settings.number(("rate_limit", "min_interval_ms"), None, DEFAULT_MIN_INTERVAL_MS)
         ),
         logging=log_settings,
+        panel=_panel_config(settings, warnings, panel_issues),
         value_sources=dict(settings.sources),
         warnings=tuple(warnings),
     )
@@ -467,6 +501,90 @@ def _file_enabled(settings: _Settings) -> bool:
         return bool(value)
     settings.sources[key] = ValueSource.DEFAULT
     return True
+
+
+# --- the panel (C6 gateway.panel, U7) ------------------------------------------------------
+
+
+def _panel_config(
+    settings: _Settings, warnings: list[str], schema_issues: Sequence[ValidationIssue] = ()
+) -> PanelConfig:
+    """``gateway.panel`` with ``GATEWAY_PANEL_ENABLED``, ``_BIND`` and ``_PORT`` (FR8.1).
+
+    An empty variable means "not set". An invalid value (a variable, or a
+    ``gateway.panel`` key the schema rejects) never stops the gateway: the
+    panel is not started and one warning names the variable or key without
+    its value (NFR1.1).
+    """
+    issues: list[ValidationIssue] = list(schema_issues)
+    enabled = _panel_enabled(settings, issues)
+    bind = _panel_bind(settings, issues)
+    port = _panel_port(settings, issues)
+    if not issues:
+        return PanelConfig(enabled, bind, port)
+    for issue in issues:
+        warnings.append(f"{issue.render()}; {PANEL_NOT_STARTED}")
+    return PanelConfig(
+        False,
+        bind or DEFAULT_PANEL_BIND,
+        port or DEFAULT_PANEL_PORT,
+        issues[0],
+    )
+
+
+def _panel_enabled(settings: _Settings, issues: list[ValidationIssue]) -> bool:
+    key = "gateway.panel.enabled"
+    override = settings.env("GATEWAY_PANEL_ENABLED")
+    if override is not None:
+        settings.sources[key] = ValueSource.ENV
+        if override.lower() in {"true", "false"}:
+            return override.lower() == "true"
+        issues.append(ValidationIssue("GATEWAY_PANEL_ENABLED", "true or false"))
+        return False
+    value = settings.yaml_value(("panel", "enabled"))
+    if value is not None:
+        settings.sources[key] = ValueSource.YAML
+        return bool(value)
+    settings.sources[key] = ValueSource.DEFAULT
+    return True
+
+
+def _panel_bind(settings: _Settings, issues: list[ValidationIssue]) -> str:
+    key = "gateway.panel.bind"
+    override = settings.env("GATEWAY_PANEL_BIND")
+    if override is not None:
+        settings.sources[key] = ValueSource.ENV
+        return override
+    value = settings.yaml_value(("panel", "bind"))
+    if value is None:
+        settings.sources[key] = ValueSource.DEFAULT
+        return DEFAULT_PANEL_BIND
+    settings.sources[key] = ValueSource.YAML
+    text = str(value).strip()
+    if not text:
+        issues.append(ValidationIssue(key, "a host address"))
+    return text
+
+
+def _panel_port(settings: _Settings, issues: list[ValidationIssue]) -> int:
+    key = "gateway.panel.port"
+    override = settings.env("GATEWAY_PANEL_PORT")
+    if override is not None:
+        settings.sources[key] = ValueSource.ENV
+        try:
+            return int(_int_parser(1, MAX_PORT)(override))
+        except _ParseError as error:
+            issues.append(ValidationIssue("GATEWAY_PANEL_PORT", error.expected))
+            return 0
+    value = settings.yaml_value(("panel", "port"))
+    if value is None:
+        settings.sources[key] = ValueSource.DEFAULT
+        return DEFAULT_PANEL_PORT
+    settings.sources[key] = ValueSource.YAML
+    if not 1 <= int(value) <= MAX_PORT:
+        issues.append(ValidationIssue(key, f"an integer from 1 to {MAX_PORT}"))
+        return 0
+    return int(value)
 
 
 # --- device entries ------------------------------------------------------------------

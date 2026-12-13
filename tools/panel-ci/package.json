@@ -1,0 +1,10 @@
+{
+  "name": "gateway-panel-ci",
+  "version": "0.0.0",
+  "private": true,
+  "description": "CI tools of the local panel: tsc on the JSDoc types of gateway/panel/static/js (make panel-js). Never shipped in the image.",
+  "license": "MIT",
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

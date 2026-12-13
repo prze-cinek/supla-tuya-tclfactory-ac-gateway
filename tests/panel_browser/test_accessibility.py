@@ -1,0 +1,97 @@
+"""axe-core WCAG 2.1 A/AA audit of S1-S7 in both themes at 320 and 1280 px
+(plan Step 11, NFR7.1, BR8.4): 7 screens x 2 themes x 2 widths = 28 runs,
+no ``critical`` or ``serious`` violation, no horizontal scroll at 320 px.
+
+axe-core comes from ``vendor/axe.min.js``; its SHA-256 must equal the one in
+``vendor/VENDORED.json``, so a changed file is never used by accident.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+import pytest
+from playwright.async_api import Browser, Page, expect
+
+from panel_browser.conftest import (
+    AXE_PATH,
+    VENDORED,
+    PanelServer,
+    PanelServerFactory,
+    axe_source,
+    login,
+    new_page,
+    run_axe,
+)
+
+pytestmark = pytest.mark.browser
+
+BLOCKING = frozenset({"critical", "serious"})
+SCREENS = (
+    ("S2", "#/", "device-grid"),
+    ("S3", "#/device/ac-1", "device-detail"),
+    ("S4", "#/status", "device-status-table"),
+    ("S5", "#/diagnostics", "dps-table"),
+    ("S6", "#/diagnostics/ac-1/capture", "capture-start"),
+    ("S7", "#/devices", "device-table"),
+)
+
+
+def test_vendored_axe_matches_its_record() -> None:
+    record = json.loads(VENDORED.read_text(encoding="utf-8"))
+    [entry] = record["files"]
+    assert entry["name"] == "axe-core" and entry["version"]
+    assert entry["path"] == "tests/panel_browser/vendor/axe.min.js"
+    digest = hashlib.sha256(AXE_PATH.read_bytes()).hexdigest()
+    assert digest == entry["sha256"]
+    assert f"axe v{entry['version']}" in AXE_PATH.read_text(encoding="utf-8")[:200]
+
+
+async def _audit(page: Page, screen: str, source: str, width: int) -> dict[str, Any]:
+    violations = await run_axe(page, source)
+    overflow = await page.evaluate(
+        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    return {"screen": screen, "width": width, "violations": violations, "overflow": overflow}
+
+
+async def _screen(page: Page, server: PanelServer, route: str, testid: str) -> None:
+    await page.goto(server.url + route)
+    await expect(page.get_by_test_id(testid)).to_be_visible(timeout=15_000)
+    await expect(page.locator("h1").first).to_be_visible()
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+@pytest.mark.parametrize("theme", ["dark", "light"])
+async def test_screens_have_no_serious_wcag_violations(
+    browser: Browser, panel_server: PanelServerFactory, theme: str, width: int
+) -> None:
+    source = axe_source()
+    server = await panel_server(mode="protected", names=["Living room", "Bedroom"])
+    context, page = await new_page(browser, width=width, theme=theme)
+    runs: list[dict[str, Any]] = []
+    try:
+        await page.goto(server.url)
+        await expect(page.get_by_test_id("login-password")).to_be_visible()
+        assert await page.evaluate("() => document.documentElement.dataset.theme") == theme
+        runs.append(await _audit(page, "S1", source, width))
+        await login(page, server)
+        for screen, route, testid in SCREENS:
+            await _screen(page, server, route, testid)
+            runs.append(await _audit(page, screen, source, width))
+    finally:
+        await context.close()
+    assert [run["screen"] for run in runs] == ["S1", "S2", "S3", "S4", "S5", "S6", "S7"]
+    blocking = [
+        (run["screen"], item["id"], item["impact"], item["nodes"])
+        for run in runs
+        for item in run["violations"]
+        if item["impact"] in BLOCKING
+    ]
+    assert blocking == [], blocking
+    if width == 320:
+        assert [run["screen"] for run in runs if run["overflow"] > 0] == []
+    minor = sum(len(run["violations"]) for run in runs)
+    print(f"axe theme={theme} width={width} runs={len(runs)} violations_minor_moderate={minor}")

@@ -15,7 +15,10 @@ Always rejected, whatever the allowlist says: a file named ``.env`` or
 dev-only ``hypothesis`` package (``hypothesis/``, ``hypothesis-*.dist-info``,
 ``_hypothesis_*`` modules), and (U6) coverage files of a test build
 (``*.gcda``, ``*.gcno``) and the SUPLA state files (``identity-backup-*``,
-``channels-registered.json``, ``blocked-reason``, ``reset-in-progress``).
+``channels-registered.json``, ``blocked-reason``, ``reset-in-progress``),
+and (U7, NFR6.2) the panel tools and test files: any path with a
+``node_modules`` directory, ``package.json`` and ``package-lock.json`` outside
+``/usr/``, ``tsconfig.json`` and ``axe.min.js``.
 
 Usage: ``python tools/check_image_files.py [--allowlist FILE] EXPORT.tar``
 """
@@ -35,6 +38,10 @@ DEFAULT_ALLOWLIST = REPO_ROOT / "tools" / "image-allowlist.txt"
 DPKG_LISTS = "/var/lib/dpkg/info/"
 SUPLA_STATE_FILES = frozenset({"channels-registered.json", "blocked-reason", "reset-in-progress"})
 """State files of the SUPLA process (U6); with ``identity-backup-*`` never in the image."""
+NODE_MANIFESTS = frozenset({"package.json", "package-lock.json"})
+"""npm manifests of the panel tools (U7); only Debian packages under ``/usr/`` may have one."""
+PANEL_TEST_FILES = frozenset({"tsconfig.json", "axe.min.js"})
+"""The ``tsc`` configuration and the vendored axe-core of the browser tests (U7)."""
 
 
 @dataclass
@@ -108,6 +115,17 @@ def _forbidden(path: str) -> str | None:
         return "a coverage file of a test build"
     if name in SUPLA_STATE_FILES or any(part.startswith("identity-backup-") for part in parts):
         return "a SUPLA state file (U6 data)"
+    return _panel_tool_file(path, parts, name)
+
+
+def _panel_tool_file(path: str, parts: list[str], name: str) -> str | None:
+    """U7, NFR6.2: nothing of Node.js, npm, ``tsc`` or the browser tests in the image."""
+    if "node_modules" in parts[:-1]:
+        return "a node_modules file"
+    if name in NODE_MANIFESTS and not path.startswith("/usr/"):
+        return "an npm manifest of the panel tools"
+    if name in PANEL_TEST_FILES:
+        return "a panel test tool file"
     return None
 
 

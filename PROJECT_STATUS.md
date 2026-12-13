@@ -25,6 +25,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Fazy 2 i 4: transport Tuya LAN, badania i diagnostyka (jednostka U3 `u3-tuya-research-diagnostics`) | ukończone lokalnie; `make check` zielone; sesje P1 i P2 czekają na autora | `u3-tuya-research-diagnostics` |
 | Fazy 3 i 7: kontrakt mostu v2, kanały dodatkowe, dokumenty i ADR 0003–0007 (jednostka U5 `u5-bridge-contract`) | ukończone lokalnie; `make check` zielone | `u5-bridge-contract` (`e828def`, `88a898b`) |
 | Faza 6: pełny proces SUPLA (jednostka U6 `u6-supla-gateway`) | ukończona lokalnie; `make check` zielone; przegląd kodu READY; sesje P1 i P2 czekają na autora | `u6-supla-gateway` (`d6b5429`) |
+| Faza 7: lokalny panel webowy (jednostka U7 `u7-local-panel`) | ukończona lokalnie; `make check` zielone; sesje P1 i P2 czekają na autora | `u7-local-panel` |
 
 ---
 
@@ -1151,6 +1152,195 @@ SUPLA utworzy dla nich kanały.
 Jednostka U7 `u7-local-panel`: lokalny panel webowy (LocalPanel), w tym dodawanie urządzeń w
 czasie pracy bramki (wtedy wraca scenariusz e2e zmiany zestawu kanałów) i
 opis ograniczenia 1B w panelu. Równolegle sesje P1 i P2 autora. Warunek
+startu: zgoda autora po podsumowaniu A–G tej fazy.
+
+---
+
+## Faza 7: lokalny panel webowy (jednostka U7 `u7-local-panel`)
+
+Plan: `aidlc/spaces/default/intents/261210-supla-tuya-gateway/construction/u7-local-panel/code-generation/code-generation-plan.md`
+(kroki 1–14). Metodyka test-after. Panel lokalny (LocalPanel, kontrakt C4)
+działa w procesie `gateway run`, w tej samej pętli asyncio co rdzeń, bez
+nowego kontenera i bez kroku budowania interfejsu.
+
+### Ukończone elementy
+
+- **Serwer panelu** (`gateway/panel/`): aiohttp z `GuardedTCPSite` i
+  `GuardedProtocol` (termin nagłówków 15 s, najwyżej 64 połączenia), API
+  REST C4 (`contracts/panel-openapi.yaml`), strumień SSE `/events`
+  (kolejka 1000, najwyżej 16 strumieni, `: ping` razem ze zdarzeniem `ping`
+  po 15 s ciszy), pliki statyczne w pamięci z gzip i `ETag`, opcjonalne
+  HTTPS z powrotem do HTTP (`tls_fallback_http`),
+  `GATEWAY_PANEL_PUBLIC_ORIGIN` dla reverse proxy.
+- **Bezpieczeństwo**: hasło z `GATEWAY_PANEL_PASSWORD` albo
+  `GATEWAY_PANEL_PASSWORD_FILE` (usuwane ze środowiska, proces oznaczony
+  jako niezrzucalny), scrypt poza pętlą (najwyżej 2 sprawdzenia, `429 busy`,
+  stałe 1 s po błędnym haśle), JWT HS256 z kluczem `/data/panel/jwt.key`
+  (sesje przetrwają restart z tym samym hasłem), lista unieważnień, CSRF
+  (`X-Requested-With` i `Origin`), ciasteczko `gw_session`, CSP i nagłówki
+  bezpieczeństwa, redagowanie, limit 10 komend na 10 s i 3 s między zmianami
+  zasilania na urządzenie.
+- **Rdzeń i diagnostyka**: rozszerzenia C7 E1–E9 (addytywne, C3 bez zmian),
+  wspólny silnik capture (`gateway/diagnostics/capture_engine.py`) dla CLI
+  i panelu, start panelu jako ostatni (termin 10 s), zatrzymanie jako
+  pierwszy, błąd panelu w `problems` bez wpływu na healthcheck.
+- **Interfejs** (`gateway/panel/static/`): czysty JavaScript z JSDoc,
+  ekrany S0/S0b/S0c i S1–S7, PL/EN, °C/°F, motyw jasny i ciemny, sprite
+  Tabler Icons 3.58.0 (MIT).
+- **Obraz, Compose, narzędzia i CI** (krok 13): `MALLOC_MMAP_THRESHOLD_=131072`
+  i `EXPOSE 9040` w `Dockerfile`; `**/node_modules/`, `test-results/` i
+  `playwright-report/` w `.dockerignore`; `GATEWAY_PANEL_ENABLED`,
+  zakomentowane montowanie `./config/tls:/config/tls:ro` i sekret
+  `panel_password` w `docker-compose.yml` (bez `mem_limit`, decyzja 3A);
+  blok panelu z zaleceniem adresu LAN i hasła w `.env.example`;
+  `tools/check_image_files.py` odrzuca `node_modules`, `package.json`,
+  `package-lock.json` (poza `/usr/`), `tsconfig.json` i `axe.min.js`;
+  `tools/check_workflow_pins.py` sprawdza `node-version` `X.Y.Z` dla
+  `actions/setup-node` oraz tag `X.Y.Z` i digest zmiennych `*_IMAGE` w
+  `Makefile`; nowy `tools/check_panel_js.py` (zakaz `innerHTML`, `eval` i
+  kodu inline, NFR3.14); `tools/check_notices.py` sprawdza SHA-256 z
+  `VENDORED.json` i wersje z `tools/panel-ci/package-lock.json`;
+  `tools/measure_resources.py --panel-ab` (para A/B z 2 klientami SSE, klucz
+  `panel_ab`); `make check` z `lint panel-js` i
+  `cov-python cov-cpp panel-browser`, drugim progiem 80% dla
+  `gateway/panel/*`, czasem każdego kroku i wyjściem awaryjnym
+  `GATEWAY_CHECK_NOT_VERIFIED` (wynik `NOT VERIFIED` i kod 1); w CI
+  `make lint panel-js`, nowe zadanie `panel-browser` i artefakt
+  `build/resources.json`.
+- **Licencje**: wiersze w `THIRD_PARTY_NOTICES.md` dla aiohttp i jego
+  zależności (w tym `aiohappyeyeballs` na PSF-2.0), PyJWT, Playwright,
+  Tabler Icons (licencja w `gateway/panel/static/icons/LICENSE`), axe-core
+  (MPL-2.0, tylko testy, poza obrazem), TypeScript i obrazów `node` oraz
+  `playwright/python`.
+- **Dokumenty**: `docs/panel.md` i `docs/panel.pl.md` (uruchomienie, hasło i
+  `_FILE`, ryzyko `docker inspect`, HTTPS i powrót do HTTP, reverse proxy z
+  `GATEWAY_PANEL_PUBLIC_ORIGIN`, zdarzenie SSE `ping`, limity komend,
+  ryzyka szczątkowe); punkt 13 w `docs/next-steps/nas-deployment.md`
+  (aktualizacja U6 → U7 i powrót).
+
+### Polecenia i testy
+
+| Polecenie | Co sprawdza |
+|---|---|
+| `make check` | kroki 1–9 blokują, krok 10 (zasoby) tylko raportuje; po każdym kroku jego czas |
+| `make cov-python` | 856 testów Pythona (`-m "not browser"`), próg 80% dla całego `gateway` i osobno dla `gateway/panel/*` |
+| `make panel-js` | `npm ci --ignore-scripts`, `tsc --checkJs --strict` i 49 testów `node --test` w `NODE_IMAGE` |
+| `make panel-browser` | 17 testów Playwright (w tym audyt axe-core WCAG 2.1 A/AA, CSP i XSS, rozmiar strony) z przeglądarką w `PLAYWRIGHT_IMAGE` |
+| `make cov-cpp` | 156 testów C++ bez zmian, `gcovr --fail-under-line 80` |
+| `make e2e` | 21 testów end-to-end w kontenerze |
+
+Nowe testy: `tests/panel/` (API, SSE, middleware, usługi bezpieczeństwa,
+TLS, obudowa połączeń, pliki statyczne, kreator capture),
+`tests/core/test_core_panel_extensions.py`,
+`tests/diagnostics/test_capture_engine.py`, `tests/test_runtime_panel.py`,
+`tests/panel_js/*.test.mjs`, `tests/panel_browser/`; w
+`tests/test_tools.py` reguły obrazu U7, `node-version` i zmienne `*_IMAGE`,
+`check_panel_js.py`, `VENDORED.json` i lock npm, każdy cel `make check` w
+jakimś zadaniu CI, brak `GATEWAY_CHECK_NOT_VERIFIED` w `ci.yml`, wersja
+`PLAYWRIGHT_IMAGE` równa wersji z `uv.lock`, `NOT VERIFIED` z kodem
+różnym od 0 oraz obliczenia `panel_ab`; w `tests/e2e/test_container.py`
+panel odpowiada (`GET /` z CSP), logowanie z plikiem hasła, brak hasła i
+tokenu w logach i w środowisku procesu SUPLA, panel wyłączony, a przy
+`GATEWAY_PANEL_BIND=192.0.2.1` wpis `panel: start_failed kind=EADDRNOTAVAIL`
+przy kontenerze `healthy` bez restartu.
+
+### Czasy `make check`
+
+Pomiar lokalny (WSL, ciepły cache Dockera: tak), 2026-12-12, drzewo
+robocze U7 na commicie `85d16a5` (zmiany U7 jeszcze niezapisane):
+
+| Krok | Po U7 (s) | W tym |
+|---|---|---|
+| 1 repository | 1 | |
+| 2 lint and format | 492 | `panel-js` 7 s; reszta to głównie `clang-tidy` |
+| 3 types | 0 | |
+| 4 dependencies | 0 | |
+| 5 secrets | 9 | |
+| 6 vulnerabilities | 21 | |
+| 7 tests | 126 | `cov-python` 83 s, `panel-browser` 31 s, reszta `cov-cpp` |
+| 8 image | 9 | budowa z cache warstw |
+| 9 end-to-end | 381 | 21 testów |
+| 10 resources | 187 | para A/B kontenerów obok siebie |
+| razem | ok. 1226 (20,5 min) | |
+
+Czasów kroków przed U7 nikt wcześniej nie zapisał, a pomiar na commicie
+sprzed U7 wymagałby przełączenia drzewa roboczego, więc kolumny „przed U7”
+nie ma (`UNVERIFIED`). Wpis Fazy 6 podaje tylko e2e: 18 testów w ok. 5 min.
+Przyrost z U7 to więc co najmniej `panel-js` i `panel-browser` (ok. 40 s),
+nowe testy Pythona panelu, 3 testy e2e (ok. 1,5 min) i druga połowa pary
+A/B w kroku 10 (kontenery A i B działają równolegle, więc krok trwa tyle
+co jeden pomiar).
+
+### Wyniki
+
+- `make check`: zielone, kroki 1–10 (2026-12-12).
+- Pokrycie Pythona: 94,10% łącznie (9937 instrukcji, 433 niepokryte,
+  gałęzie włączone); `gateway/panel/*` osobno 95% (1970 instrukcji,
+  70 niepokrytych). Pokrycie C++: 90% linii (2422 z 2670, bez zmian).
+- Testy: 856 Pythona, 49 `node --test`, 17 przeglądarkowych, 156 C++,
+  21 end-to-end (ok. 6 min 20 s).
+- `check_image_files`: OK (7201 plików); obraz 249 461 410 bajtów
+  (`docker image inspect`); gitleaks na systemie plików obrazu i na
+  historii: brak znalezisk; pip-audit i OSV-Scanner (z
+  `tools/panel-ci/package-lock.json`, bez `node_modules`): brak podatności.
+- Zasoby (`make resources-quick`, 8 urządzeń, okna 60 s, raport), kontener B
+  z panelem i 2 klientami SSE: RSS najwyżej 69,3 MB (budżet 150 MB), CPU
+  1,95% bez obciążenia (budżet 2%) i 2,22% z obciążeniem;
+  `supla-gateway` 1,88% i 1,85% (budżety 0,5% i 1%): **ponad budżet**
+  procesu C++, jak w Fazie 6. `panel_ab`: przyrost CPU procesu `gateway`
+  +0 pp bez obciążenia (budżet 0,2) i +0,19 pp z obciążeniem (budżet 0,3),
+  RSS +13,3 MB (budżet 25 MB), 0 linii ERROR z `gateway.panel`, w budżecie.
+- Niestabilny test `tests/core/test_integration.py::test_eight_devices_from_two_files_without_blocking_the_loop`
+  przeszedł we wszystkich przebiegach tej fazy.
+
+### Ograniczenia
+
+- **Odstępstwo czasu komendy:** od ostatniego stuknięcia do początku zapisu
+  mija ok. 0,9 s przy wolnej kolejce (600 ms w panelu + 300 ms paczki
+  rdzenia), ale gdy urządzenie było właśnie czytane, dochodzi do 500 ms
+  `rate_limit.min_interval_ms`, czyli ok. 1,15–1,4 s. To przekracza 1 s z
+  NFR2 i jest zaakceptowanym odstępstwem (decyzja autora Q1 A) do pomiaru
+  na urządzeniu.
+- Panel bez hasła (tryb `open`) pozwala każdemu w sieci sterować
+  urządzeniami; domyślny adres `0.0.0.0` nasłuchuje na każdym interfejsie
+  NAS (decyzja 2A, zalecenie w `.env.example`).
+- Ryzyka szczątkowe opisane w `docs/panel.md`: DNS rebinding w trybie
+  `open`, brak blokady logowania, ciasteczko na hoście NAS, hasło z `.env`
+  widoczne w `docker inspect`, domyślnie bez HTTPS.
+- Interfejs nie ma progu pokrycia JavaScript (brak narzędzia bez kroku
+  budowania); moduły z logiką mają testy `node --test`.
+- Pomiar A/B uruchamia kontenery A i B równolegle, a nie po kolei, żeby oba
+  widziały to samo obciążenie hosta i krok 10 nie wydłużał się o kolejne
+  3 min.
+
+### UNVERIFIED
+
+- Czasy kroków `make check` przed U7 (wyżej).
+- Pierwszy przebieg CI w GitHub Actions (repozytorium nie ma zdalnego
+  repozytorium); timeouty 30, 20 i 45 min do sprawdzenia po nim.
+- Czas scrypt na N100 (cel ≤ 500 ms) i pomiar zasobów na NAS (DXP2800);
+  liczby są z WSL.
+- Zachowanie panelu za reverse proxy autora (nginx albo Caddy).
+
+### REQUIRES_PHYSICAL_DEVICE
+
+- **Pomiar opóźnienia komendy z panelu na prawdziwym klimatyzatorze:** p50 i
+  p95 z 20 komend (NFR2.3), w tym przypadek z odczytem w toku (ok. 1,15–1,4 s
+  zamiast 1 s). Po pomiarze autor decyduje, czy zmienić 600 ms albo
+  `min_interval_ms`.
+- Sterowanie z panelu, kreator dodawania urządzenia i capture na
+  prawdziwym urządzeniu.
+
+**Przypomnienie dla autora:** sesje P1 (klimatyzator Fresh, rodzina B) i P2
+(urządzenie rodziny A) na fizycznych urządzeniach dalej czekają. Instrukcja
+krok po kroku jest w sekcji „Instrukcja dla autora: sesje P1 i P2” wpisu
+Faz 2 i 4. Kreator capture w panelu prowadzi przez te same kroki co
+`gateway capture`, więc sesje można wykonać także z panelu.
+
+### Następny etap
+
+Build and Test jednostki U7 (`panel_ab` z `build/resources.json`, pomiary
+na NAS), potem jednostka U8. Równolegle sesje P1 i P2 autora. Warunek
 startu: zgoda autora po podsumowaniu A–G tej fazy.
 
 ---

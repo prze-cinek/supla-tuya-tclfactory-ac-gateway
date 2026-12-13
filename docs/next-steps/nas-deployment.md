@@ -476,6 +476,32 @@ W obu przypadkach naprawą jest ponowna aktualizacja do obrazu U6 z jego
 danymi (punkt 12.1) albo, gdy chcesz zostać na U5, ręczne usunięcie kanałów
 dodatkowych w SUPLA Cloud.
 
+## 13. Aktualizacja do obrazu z U7 (panel lokalny) i powrót
+
+Obraz U7 dodaje panel lokalny w procesie bramki (opis:
+`docs/panel.pl.md`). Panel startuje sam po aktualizacji i nasłuchuje na
+`0.0.0.0:9040` hosta NAS, bez hasła w trybie `open`. Przed aktualizacją:
+
+1. `make backup-data` albo kopia z punktu 5. Od U7 kopia zawiera też
+   `panel/jwt.key` (klucz sesji panelu), więc trzymaj ją prywatnie.
+2. Sprawdź, czy port jest wolny: `ss -ltnp | grep 9040`.
+3. Dopisz do `.env` blok panelu z `.env.example`. Zalecane: adres LAN NAS w
+   `GATEWAY_PANEL_BIND` i hasło przez plik (`GATEWAY_PANEL_PASSWORD_FILE`
+   z sekretem `panel_password`, przykład w `docker-compose.yml`, plik z
+   właścicielem 10001 i prawami 0400).
+4. `GATEWAY_IMAGE_TAG=<nowy sha>` w `.env`, potem `docker compose up -d`.
+5. Sprawdzenie: `docker compose logs gateway | grep 'panel started'`,
+   `docker exec supla-tuya-gateway gateway status` bez wpisów `panel: ...`
+   w `problems`, otwarcie `http://<adres NAS>:9040`.
+
+Panel nie zmienia danych U6 ani formatów plików. Powrót do obrazu U6:
+`GATEWAY_IMAGE_TAG=<stary sha>` i `docker compose up -d`; starszy obraz
+pomija `/data/panel/` i pliki capture w `/data/diagnostics/`, a urządzenia
+dodane w panelu zostają (format U4). Same problemy z panelem bez powrotu:
+`GATEWAY_PANEL_ENABLED=false` w `.env` i `docker compose up -d`. Compose nie
+ma `mem_limit` ani `cpus` (decyzja 3A U7): przekroczenie limitu pamięci
+zabiłoby też proces SUPLA.
+
 ## Ograniczenia
 
 - `network_mode: host` w Docker Desktop na Windows działa inaczej niż na

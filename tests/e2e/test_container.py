@@ -38,6 +38,17 @@ and a reset after a prepared rejection marker (healthy throughout, backup
 directory, new identity); a damaged channel registry gives ``blocked``, an
 unhealthy container and no restart loop; no test binaries or coverage data in
 the image.
+
+U7 extension (``u7-local-panel/infrastructure-design/cicd-pipeline.md``,
+step 9): ``GET /`` gives ``index.html`` with the CSP header (NFR4.3), the API
+needs a session, login needs ``X-Requested-With`` and the password from
+``GATEWAY_PANEL_PASSWORD_FILE`` (a Docker secret file), the ``gw_session``
+cookie opens ``/api/v1/status`` and ``/api/v1/devices``, and neither the
+password nor the token reach the logs or the SUPLA process; with
+``GATEWAY_PANEL_ENABLED=false`` nothing listens on 9040; an address the
+container does not have (``192.0.2.1``) gives ``panel: start_failed
+kind=EADDRNOTAVAIL`` in ``gateway status`` while the container stays
+``healthy`` and is not restarted (NFR1.1).
 """
 
 from __future__ import annotations
@@ -228,7 +239,7 @@ class Gateway:
     name: str
     secrets: Secrets
 
-    def start(self, *, email: bool, server: bool) -> float:
+    def start(self, *, email: bool, server: bool, extra: dict[str, str] | None = None) -> float:
         environment = {
             "GATEWAY_TRANSPORT": "fake",
             "TEST_SIM_DEVICE_ID": self.secrets.device_id,
@@ -238,6 +249,7 @@ class Gateway:
             "SUPLA_EMAIL": self.secrets.email if email else "",
             "SUPLA_SERVER": self.secrets.server if server else "",
             "TZ": TIME_ZONE,  # the image has no ENV TZ; compose sets it on the NAS (U6)
+            **(extra or {}),
         }
         started = time.monotonic()
         docker(
@@ -957,3 +969,146 @@ def test_18_damaged_registry_blocks_without_restart_loop(gateway: Gateway) -> No
     _, exit_code = gateway.stop()
     assert exit_code == 0
     helper(f"rm -f {SUPLA_DIR}/channels-registered.json {SUPLA_DIR}/blocked-reason")
+
+
+# --- U7 (cicd-pipeline.md § 1 step 9, infrastructure-specification.md § 5 and § 9) -------
+
+PANEL_PASSWORD_FILE = "/run/secrets/panel_password"  # noqa: S105 - a path
+PANEL_CLIENT_SCRIPT = """
+import http.client, json, os
+ORIGIN = 'http://127.0.0.1:9040'
+
+def call(method, path, body=None, cookie=None, csrf=False):
+    connection = http.client.HTTPConnection('127.0.0.1', 9040, timeout=15)
+    headers = {}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers['Content-Type'] = 'application/json'
+    if csrf:
+        headers['X-Requested-With'] = 'gateway-panel'
+        headers['Origin'] = ORIGIN
+    if cookie:
+        headers['Cookie'] = cookie
+    connection.request(method, path, body=data, headers=headers)
+    response = connection.getresponse()
+    raw = response.read()
+    result = {'status': response.status, 'body': raw.decode('utf-8', 'replace'),
+              'headers': {key.lower(): value for key, value in response.getheaders()}}
+    connection.close()
+    return result
+
+password = os.environ['E2E_PANEL_PASSWORD']
+report = {'index': call('GET', '/'), 'status_without_session': call('GET', '/api/v1/status')}
+report['login_without_csrf'] = call('POST', '/api/v1/auth/login', {'password': password})
+report['login_wrong'] = call('POST', '/api/v1/auth/login', {'password': password + 'x'}, csrf=True)
+login = call('POST', '/api/v1/auth/login', {'password': password}, csrf=True)
+report['login'] = login
+cookie = login['headers'].get('set-cookie', '').split(';', 1)[0]
+report['cookie_name'] = cookie.split('=', 1)[0]
+report['status'] = call('GET', '/api/v1/status', cookie=cookie)
+report['devices'] = call('GET', '/api/v1/devices', cookie=cookie)
+print(json.dumps(report))
+"""
+PORT_PROBE_SCRIPT = """
+import socket
+try:
+    socket.create_connection(('127.0.0.1', 9040), timeout=3).close()
+    print('open')
+except OSError as error:
+    print('closed', type(error).__name__)
+"""
+
+
+def status_problems(gateway: Gateway) -> list[str]:
+    result = gateway_cli(gateway, "status", "--json")
+    assert result.returncode == 0, result.stdout + result.stderr
+    problems: list[str] = first_json(result.stdout).get("problems", [])
+    return problems
+
+
+def test_19_panel_answers_and_logs_in_with_a_password_file(
+    gateway: Gateway, results: Results
+) -> None:
+    """NFR4.3, BR1.1-BR1.3: ``GET /`` is index.html; login with ``_FILE``; nothing leaks."""
+    gateway.remove()
+    password = secrets.token_urlsafe(12)
+    helper(
+        'printf "%s" "$PANEL_PASSWORD" > /s/run/panel_password'
+        " && chown 10001:10001 /s/run/panel_password && chmod 0400 /s/run/panel_password",
+        mounts=[f"{SECRETS_DIR}:/s"],
+        env={"PANEL_PASSWORD": password},
+    )
+    started = gateway.start(
+        email=True, server=True, extra={"GATEWAY_PANEL_PASSWORD_FILE": PANEL_PASSWORD_FILE}
+    )
+    gateway.wait_healthy(started)
+    gateway.wait_log("panel started mode=protected")
+    report = json.loads(
+        gateway.exec_python(PANEL_CLIENT_SCRIPT, env={"E2E_PANEL_PASSWORD": password})
+    )
+    index = report["index"]
+    assert index["status"] == 200
+    assert index["headers"]["content-type"].startswith("text/html")
+    assert "<!doctype html>" in index["body"].lower()
+    assert "default-src" in index["headers"]["content-security-policy"]
+    assert report["status_without_session"]["status"] == 401
+    assert report["login_without_csrf"]["status"] == 403  # S6: no X-Requested-With
+    assert report["login_wrong"]["status"] == 401
+    login = report["login"]
+    assert login["status"] == 200, login["body"]
+    token = json.loads(login["body"])["token"]
+    assert report["cookie_name"] == "gw_session"
+    assert "httponly" in login["headers"]["set-cookie"].lower()
+    assert report["status"]["status"] == 200
+    assert "panel_warnings" in json.loads(report["status"]["body"])
+    devices = report["devices"]
+    assert devices["status"] == 200
+    assert "test-sim" in devices["body"]
+    environment = supla_process_environment(gateway)
+    log = gateway.logs()
+    file_log = docker("exec", gateway.name, "sh", "-c", "cat /data/logs/gateway.log*")
+    for value in [password, token, *gateway.secrets.device_values()]:
+        assert value not in log
+        assert value not in file_log
+        assert value not in "\n".join(environment)
+        assert value not in devices["body"]
+    assert gateway.secrets.local_key not in report["status"]["body"]
+    results.logs.append(log)
+    _, code = gateway.stop()
+    assert code == 0
+    helper("rm -f /s/run/panel_password", mounts=[f"{SECRETS_DIR}:/s"])
+
+
+def test_20_panel_switched_off(gateway: Gateway) -> None:
+    """``GATEWAY_PANEL_ENABLED=false``: no listener on 9040, health as before U7."""
+    gateway.remove()
+    started = gateway.start(email=True, server=True, extra={"GATEWAY_PANEL_ENABLED": "false"})
+    gateway.wait_healthy(started)
+    gateway.wait_log("panel disabled")
+    assert gateway.exec_python(PORT_PROBE_SCRIPT).startswith("closed")
+    assert "panel started" not in gateway.logs()
+    assert not [item for item in status_problems(gateway) if item.startswith("panel:")]
+    _, code = gateway.stop()
+    assert code == 0
+
+
+def test_21_panel_start_failure_keeps_the_container_healthy(gateway: Gateway) -> None:
+    """NFR1.1, L1: an address the host does not have gives ``start_failed``, still healthy."""
+    gateway.remove()
+    started = gateway.start(email=True, server=True, extra={"GATEWAY_PANEL_BIND": "192.0.2.1"})
+    gateway.wait_healthy(started)
+    gateway.wait_log("panel start_failed")
+    assert "panel: start_failed kind=EADDRNOTAVAIL" in status_problems(gateway)
+    assert gateway.exec_python(PORT_PROBE_SCRIPT).startswith("closed")
+    for _ in range(6):  # healthy stays healthy, the container is not restarted
+        status = docker("inspect", "--format", "{{.State.Health.Status}}", gateway.name).strip()
+        assert status == "healthy"
+        time.sleep(1)
+    state = docker("inspect", "--format", "{{.State.Running}} {{.RestartCount}}", gateway.name)
+    assert state.split() == ["true", "0"]
+    code, document = health_document(gateway)
+    assert code == 0
+    assert not [key for key in document if "panel" in key]  # health does not know the panel
+    _, exit_code = gateway.stop()
+    assert exit_code == 0

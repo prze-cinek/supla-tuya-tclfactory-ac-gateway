@@ -1,0 +1,21 @@
+{
+  "files": [
+    {
+      "path": "gateway/panel/static/icons/sprite.svg",
+      "name": "Tabler Icons",
+      "version": "3.58.0",
+      "license": "MIT",
+      "license_file": "gateway/panel/static/icons/LICENSE",
+      "source": "https://registry.npmjs.org/@tabler/icons/-/icons-3.58.0.tgz",
+      "tarball_integrity": "sha512-EWiT6i4Z5sowYbH843Utt7y3iu0MAwS/KCc0oD5GDh9febJ70BEIEd6SmVrW0GivTT/Zqwa7W2feXy9JDM5FLQ==",
+      "derived": "symbols made from package/icons/outline/<name>.svg (paths unchanged, the empty 24x24 frame path left out)",
+      "icons": [
+        "activity", "air-conditioning", "alert-triangle", "chevron-left", "circle-check", "dots",
+        "download", "droplet", "eye", "info-circle", "language", "layout-grid", "letter-a",
+        "loader-2", "lock", "logout", "minus", "moon", "plus", "power", "propeller", "refresh",
+        "snowflake", "stethoscope", "sun", "trash", "wifi-off", "wind", "x"
+      ],
+      "sha256": "9ced197c53a3491e5e5fd7ddc48ef9835991bf13aba662fe6fb7076eb54d5ce1"
+    }
+  ]
+}

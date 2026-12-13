@@ -54,6 +54,21 @@ class CommandSource(StrEnum):
     PANEL = "panel"
 
 
+class ChangeSource(StrEnum):
+    """Where the last change of the confirmed state came from (U7 E1, E2, BR5.5).
+
+    ``supla`` or ``panel``: the read confirmed a command from there (the
+    newest one when several). ``external``: at least one changed field
+    confirms no command (remote, Smart Life). ``unknown``: a full read after
+    a (re)connection, or nothing changed yet.
+    """
+
+    SUPLA = "supla"
+    PANEL = "panel"
+    EXTERNAL = "external"
+    UNKNOWN = "unknown"
+
+
 class BatchStatus(StrEnum):
     COLLECTING = "collecting"
     WRITING = "writing"
@@ -182,6 +197,10 @@ class DeviceState:
     hint: str | None = None
     error_kind: ErrorKind | None = None
     next_retry_at: str | None = None
+    last_change_source: ChangeSource = ChangeSource.UNKNOWN
+    """Source of the last change of ``confirmed_state`` (U7 E1, BR5.5)."""
+    last_change_at: str | None = None
+    """Time of the read that made the last change; ``None`` before the first one."""
 
 
 @dataclass(frozen=True)
@@ -305,6 +324,25 @@ class ExtraChannel:
 
 
 @dataclass(frozen=True)
+class PendingCommand:
+    """A command of a device without a final result (U7 E1, BR4.4).
+
+    ``changes`` (flat) holds only the fields the command still waits for.
+    """
+
+    command_id: str
+    source: CommandSource
+    changes: Mapping[str, Any]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "command_id": self.command_id,
+            "source": self.source.value,
+            "changes": nest_state(self.changes),
+        }
+
+
+@dataclass(frozen=True)
 class DeviceView:
     """One device as C3 ``DeviceEntry`` (C7 ``snapshot``); no secret fields.
 
@@ -315,6 +353,10 @@ class DeviceView:
     the ``snapshot`` size budget; the bridge leaves it out like a
     ``diagnostic_only`` device. Neither field is part of C3 v2:
     ``bridge_entry`` gives the C3 shape.
+
+    U7 (E1): ``pending`` (commands without a final result, oldest first),
+    ``last_change_source`` and ``last_change_at`` (BR5.5) are only in
+    ``to_dict`` (C7, C5 ``monitor``), never in ``bridge_entry`` (C3).
     """
 
     device_id: str
@@ -329,6 +371,9 @@ class DeviceView:
     diagnostic_only: bool = False
     extra_channels: tuple[ExtraChannel, ...] = ()
     bridge_excluded: bool = False
+    pending: tuple[PendingCommand, ...] = ()
+    last_change_source: ChangeSource = ChangeSource.UNKNOWN
+    last_change_at: str | None = None
 
     @property
     def on_bridge(self) -> bool:
@@ -350,11 +395,14 @@ class DeviceView:
         }
 
     def to_dict(self) -> dict[str, Any]:
-        """The C7 view: the C3 entry plus ``diagnostic_only`` and ``bridge_excluded``."""
+        """The C7 view: the C3 entry plus ``diagnostic_only``, ``bridge_excluded`` and E1."""
         return {
             **self.bridge_entry(),
             "diagnostic_only": self.diagnostic_only,
             "bridge_excluded": self.bridge_excluded,
+            "pending": [command.to_dict() for command in self.pending],
+            "last_change_source": self.last_change_source.value,
+            "last_change_at": self.last_change_at,
         }
 
 
@@ -407,11 +455,15 @@ class DeviceRemovedEvent(Event):
 
 @dataclass(frozen=True)
 class StateUpdateEvent(Event):
+    """Confirmed state of a device; U7 (E2) adds ``source`` and ``last_change_at`` (BR5.5)."""
+
     kind: ClassVar[str] = "StateUpdate"
     device_id: str
     state: Mapping[str, Any]
     connection_state: ConnectionState
     state_revision: int
+    source: ChangeSource = ChangeSource.UNKNOWN
+    last_change_at: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -420,6 +472,8 @@ class StateUpdateEvent(Event):
             "state": nest_state(self.state),
             "connection_state": self.connection_state.value,
             "state_revision": self.state_revision,
+            "source": self.source.value,
+            "last_change_at": self.last_change_at,
         }
 
 

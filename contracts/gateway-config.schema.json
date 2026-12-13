@@ -39,7 +39,9 @@
         },
         "panel": {
           "type": "object",
+          "description": "Local panel (contract C4). GATEWAY_PANEL_ENABLED, GATEWAY_PANEL_BIND and GATEWAY_PANEL_PORT override these keys; an empty variable means not set. No additionalProperties false here (U7, BR2.6): a wrong panel value never stops the gateway, it only keeps the panel from starting.",
           "properties": {
+            "enabled": {"type": "boolean", "default": true, "description": "false: the panel does not start (U7, M7)."},
             "port": {"type": "integer", "default": 9040},
             "bind": {"type": "string", "default": "0.0.0.0"}
           }

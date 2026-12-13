@@ -23,9 +23,22 @@ services:
       # store uses key mode keyfile (/data/secrets/store.key) and logs a warning.
       # The password can also come from a Docker secret (example below):
       # GATEWAY_SECRET_STORE_PASSWORD_FILE: /run/secrets/store_password
+      # Local panel (U7) on GATEWAY_PANEL_BIND:GATEWAY_PANEL_PORT of the NAS
+      # (default 0.0.0.0:9040). BIND, PORT, PASSWORD, PUBLIC_ORIGIN and TLS_*
+      # come from .env (see .env.example); the password never goes here.
+      # false switches the panel off; the rest of the gateway keeps running.
+      GATEWAY_PANEL_ENABLED: ${GATEWAY_PANEL_ENABLED:-true}
+      # Recommended instead of GATEWAY_PANEL_PASSWORD in .env: a file, so the
+      # password is not in the container configuration (docker inspect).
+      # GATEWAY_PANEL_PASSWORD_FILE: /run/secrets/panel_password
     volumes:
       - ${GATEWAY_DATA_HOST_DIR:-./data}:/data
       - ./config/gateway.yaml:/config/gateway.yaml:ro
+      # Optional panel HTTPS (decision 4A): uncomment, put panel.crt and
+      # panel.key (owner 10001, mode 0400) into ./config/tls, then set in .env
+      # GATEWAY_PANEL_TLS_CERT_FILE=/config/tls/panel.crt and
+      # GATEWAY_PANEL_TLS_KEY_FILE=/config/tls/panel.key.
+      # - ./config/tls:/config/tls:ro
     tmpfs:
       - /run/gateway:mode=0700,uid=10001,gid=10001
     stop_grace_period: 15s
@@ -43,9 +56,14 @@ services:
     # secrets:
     #   - store_password
     #   - living_room_local_key
+    #   - panel_password
+    # No mem_limit or cpus here (U7 decision 3A): an out-of-memory kill would
+    # stop the SUPLA process too; make resources-quick checks the budgets.
 # Files outside the repository and outside the data directory (not in backups).
 # secrets:
 #   store_password:
 #     file: ../gateway-secrets/store_password
 #   living_room_local_key:
 #     file: ../gateway-secrets/living_room_local_key
+#   panel_password:
+#     file: ../gateway-secrets/panel_password

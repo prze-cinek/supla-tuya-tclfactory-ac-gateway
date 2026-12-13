@@ -9,7 +9,11 @@
 #                      image owns it, or another line allows it
 # Always rejected: any .env file, any file from helpers/, *.key files, coverage
 # files (*.gcda, *.gcno) and the SUPLA state files of U6 (identity-backup-*,
-# channels-registered.json, blocked-reason, reset-in-progress).
+# channels-registered.json, blocked-reason, reset-in-progress), and (U7) the
+# panel tools and test files: anything under a node_modules directory,
+# package.json and package-lock.json outside /usr/, tsconfig.json and
+# axe.min.js. /app/ also covers the panel's static files
+# (/app/gateway/panel/static/) and the aiohttp and PyJWT packages in /app/.venv/.
 
 # Gateway code, Python environment and the SUPLA process binary (only this one
 # file: a test binary such as u6_tests must never reach the image, U6).

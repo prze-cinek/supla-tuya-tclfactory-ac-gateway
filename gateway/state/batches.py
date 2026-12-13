@@ -95,6 +95,13 @@ class BatchBook:
                 return batch.watches[name]
         return None
 
+    def confirming(self, name: str, value: Any) -> list[Command]:
+        """Commands a read of ``name`` with ``value`` would confirm (U7 E1, BR5.5)."""
+        watch = self._watch_for(name)
+        if watch is None or watch.value != value:
+            return []
+        return [command for command in watch.commands if not command.final]
+
     # --- collecting ----------------------------------------------------------------
 
     def add(self, command: Command, now: float) -> list[Outcome]:

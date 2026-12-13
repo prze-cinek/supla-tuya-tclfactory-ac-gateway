@@ -24,6 +24,12 @@ Admin extensions of U3 (BR8.2, BR8.5): ``discover`` listens for Tuya
 broadcasts in a worker thread, one discovery at a time; ``list_devices``
 and ``read_dps`` carry ``device_hash`` and ``protocol_version``.
 
+Panel extensions of U7 (C7 E3-E7, E9, all additive in ``v1``):
+``SecretStoreLockedError`` and ``PanelFileUnusableError`` are subclasses of
+the errors raised before, ``list_profiles`` lists the loaded profiles,
+``report_problem`` adds a problem of one source to ``status().problems``
+and ``precheck_command`` checks a command without side effects.
+
 Every view returned here is a type without secret fields (SD-U4-2).
 """
 
@@ -110,6 +116,7 @@ from gateway.state.model import (
 )
 from gateway.state.statesync import (
     DeviceSpec,
+    PrecheckResult,
     StateSync,
     Subscription,
     SyncSettings,
@@ -162,6 +169,24 @@ class StorageError(CoreError):
     """A file on the data volume could not be written; nothing was changed."""
 
     code = "internal_error"
+
+
+class SecretStoreLockedError(CoreValidationError):
+    """``SecretStoreLocked`` of C7 (U7 E3): the secret store is locked.
+
+    A subclass of ``CoreValidationError``, so code that catches the parent
+    works as before; the panel maps it by class to 409.
+    """
+
+    code = "secret_store_locked"
+
+
+class PanelFileUnusableError(StorageError):
+    """``PanelFileUnusable`` of C7 (U7 E4): ``devices.panel.yaml`` is damaged or has
+    rejected entries, so the core does not write it.
+    """
+
+    code = "panel_file_unusable"
 
 
 # --- input and views (no secret fields) -------------------------------------------------
@@ -256,6 +281,28 @@ class TestConnectionResult:
 
 
 @dataclass(frozen=True)
+class ProfileSummary:
+    """One loaded profile for the panel's add form (C7 E5, U7 BR6.1).
+
+    ``usable`` is false for a ``test_only`` profile when the transport is not
+    ``fake`` (``check_transport``); the panel does not offer it then.
+    """
+
+    profile_id: str
+    diagnostic_only: bool
+    test_only: bool
+    usable: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "profile_id": self.profile_id,
+            "diagnostic_only": self.diagnostic_only,
+            "test_only": self.test_only,
+            "usable": self.usable,
+        }
+
+
+@dataclass(frozen=True)
 class CorePaths:
     """Files of the core; the defaults are the container layout."""
 
@@ -321,6 +368,8 @@ class CoreRuntime:
         self._rejected: list[RejectedDevice] = []
         self._hashes: dict[str, str] = {}
         self._discovery = asyncio.Semaphore(1)
+        self._reported: dict[str, str] = {}
+        """Problems reported through ``report_problem`` (C7 E7), by source."""
 
     # --- start (WF1) -------------------------------------------------------------------
 
@@ -617,6 +666,15 @@ class CoreRuntime:
     ) -> str:
         return await self._sync().submit_command(device_id, changes, source, command_id)
 
+    def precheck_command(
+        self,
+        device_id: str,
+        changes: Mapping[str, Any],
+        command_id: str | None = None,
+    ) -> PrecheckResult:
+        """C7 E9: the checks of ``submit_command`` without side effects."""
+        return self._sync().precheck_command(device_id, changes, command_id)
+
     async def wait_result(self, command_id: str, timeout_s: float | None = None) -> CommandResult:
         return await self._sync().wait_result(command_id, timeout_s)
 
@@ -638,6 +696,19 @@ class CoreRuntime:
                 protocol_version=self._protocol_version(device.device_id),
             )
             for device in self._devices.values()
+        ]
+
+    def list_profiles(self) -> list[ProfileSummary]:
+        """C7 E5: every loaded profile, by id; profiles with errors are left out."""
+        transport = self._config().transport_kind
+        return [
+            ProfileSummary(
+                profile.profile_id,
+                profile.diagnostic_only,
+                profile.test_only,
+                check_transport(profile, transport) is None,
+            )
+            for _, profile in sorted(self._library().profiles().items())
         ]
 
     def _protocol_version(self, device_id: str) -> str | None:
@@ -690,9 +761,11 @@ class CoreRuntime:
     def _panel_writable(self) -> None:
         config = self._config()
         if config.panel_file_error is not None:
-            raise StorageError(f"{self.paths.panel_file} is unusable and is not overwritten")
+            raise PanelFileUnusableError(
+                f"{self.paths.panel_file} is unusable and is not overwritten"
+            )
         if any(item.origin is DeviceOrigin.PANEL for item in self._rejected):
-            raise StorageError(
+            raise PanelFileUnusableError(
                 f"{self.paths.panel_file} has rejected entries; fix the file before changes"
             )
 
@@ -704,7 +777,7 @@ class CoreRuntime:
         store = self._secret_store()
         if store.status is StoreStatus.LOCKED:
             reason = store.lock_reason.value if store.lock_reason else "unknown"
-            raise CoreValidationError(f"secret store locked ({reason})")
+            raise SecretStoreLockedError(f"secret store locked ({reason})")
         self._panel_writable()
         self.redaction.add(new.tuya_device_id, new.local_key)
         device = DeviceConfig(
@@ -823,7 +896,13 @@ class CoreRuntime:
         return allocation
 
     async def remove_device(self, device_id: str) -> None:
-        """WF6, BR1.10: only panel entries; the range stays reserved."""
+        """WF6, BR1.10: only panel entries; the range stays reserved.
+
+        Raises, in this order (C7 E6): ``UnknownDeviceError``,
+        ``CoreValidationError`` (a ``gateway.yaml`` device),
+        ``SecretStoreLockedError``, ``PanelFileUnusableError``, and
+        ``StorageError`` when the removal cannot be saved.
+        """
         device = self._devices.get(device_id)
         if device is None:
             raise UnknownDeviceError(f"device {device_id} is not configured")
@@ -831,7 +910,7 @@ class CoreRuntime:
             raise CoreValidationError(YAML_DEFINED)
         store = self._secret_store()
         if store.status is StoreStatus.LOCKED:
-            raise CoreValidationError("secret store locked")
+            raise SecretStoreLockedError("secret store locked")
         self._panel_writable()
         await self._sync().remove_device(device_id, publish=False)
         data = self._panel_devices(without=device_id)
@@ -967,7 +1046,19 @@ class CoreRuntime:
         config = self._config()
         if config.panel_file_error is not None:
             problems.append(config.panel_file_error.render())
+        problems.extend(f"{source}: {problem}" for source, problem in self._reported.items())
         return problems
+
+    def report_problem(self, source: str, problem: str | None) -> None:
+        """C7 E7: set (or with ``None`` clear) the problem of one source, e.g. ``panel``.
+
+        The text is redacted and shows up in ``status().problems`` as
+        ``<source>: <problem>``; it must never carry a secret value.
+        """
+        if problem is None:
+            self._reported.pop(source, None)
+            return
+        self._reported[source] = self.redaction.redact(problem)
 
     def recent_errors(self, limit: int = 100) -> list[ErrorEvent]:
         return self.error_log.recent(limit)

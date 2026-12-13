@@ -10,6 +10,12 @@ MAKEFLAGS += --no-print-directory
 # Scanner images run as containers pinned by digest (not installed on the host).
 GITLEAKS_IMAGE := ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
 OSV_IMAGE := ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde
+# Panel tools (U7, decision 1B): Node.js runs npm ci, tsc and node --test; the
+# Playwright image has Chromium and its system libraries. Its tag version must
+# equal the playwright version in uv.lock (test in tests/test_tools.py).
+NODE_IMAGE := node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0
+PANEL_BROWSER_WS_PORT ?= 3711
 
 UV ?= uv
 PY := $(UV) run --locked python
@@ -26,6 +32,10 @@ CPP_DEV_IMAGE := gateway-cpp-dev:local
 CPP_RUN := docker run --rm --user $(HOST_UID):$(HOST_GID) -v "$(CURDIR)":/src -w /src $(CPP_DEV_IMAGE)
 CPP_CONFIGURE := cmake -S supla -B $(CPP_BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGATEWAY_COVERAGE=ON
 CPP_BUILD := cmake --build $(CPP_BUILD_DIR) --target u1_tests u5_tests u6_tests supla-gateway
+NODE_RUN := docker run --rm --user $(HOST_UID):$(HOST_GID) -e HOME=/tmp \
+  -e npm_config_cache=/tmp/.npm -e npm_config_update_notifier=false \
+  -v "$(CURDIR)":/src -w /src $(NODE_IMAGE)
+PANEL_TSC := tools/panel-ci/node_modules/.bin/tsc -p tools/panel-ci/tsconfig.json
 
 GATEWAY_IMAGE_TAG ?= dev
 GIT_SHA := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo nogit)
@@ -42,24 +52,48 @@ DIAGNOSTICS_EXPORT_DIR ?= build/diagnostics
 
 .PHONY: help check check-online repo research-check lint typecheck deps secrets audit test \
         cov-python cov-cpp test-slow cpp-dev-image image image-export e2e e2e-cloud resources \
-        resources-quick backup-data restore-data diagnostics-export
+        resources-quick backup-data restore-data diagnostics-export panel-ci-deps panel-js \
+        panel-browser
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
 
+# Targets that need the panel tool containers (NODE_IMAGE, PLAYWRIGHT_IMAGE).
+# GATEWAY_CHECK_NOT_VERIFIED="panel-js panel-browser" make check skips them
+# with a NOT VERIFIED line, and then make check ends with exit code 1: such a
+# run is never a green make check (U7 cicd-pipeline.md § 1). CI never sets it.
+NOT_VERIFIABLE := panel-js panel-browser
+GATEWAY_CHECK_NOT_VERIFIED ?=
+NOT_VERIFIED_TARGETS := $(strip $(GATEWAY_CHECK_NOT_VERIFIED))
+UNKNOWN_NOT_VERIFIED := $(filter-out $(NOT_VERIFIABLE),$(NOT_VERIFIED_TARGETS))
+
+# One step of make check: its label, the targets it runs, and its time in seconds.
+define check_step
+@start=$$(date +%s); echo "== $(1)"; $(MAKE) $(2); \
+  echo "-- $(1): $$(( $$(date +%s) - start )) s"
+endef
+
 check: ## Full local gate (steps 1-9 block, step 10 reports)
-	@echo "== 1/10 repository";      $(MAKE) repo
-	@echo "== 2/10 lint and format"; $(MAKE) lint
-	@echo "== 3/10 types";           $(MAKE) typecheck
-	@echo "== 4/10 dependencies";    $(MAKE) deps
-	@echo "== 5/10 secrets";         $(MAKE) secrets
-	@echo "== 6/10 vulnerabilities"; $(MAKE) audit
-	@echo "== 7/10 tests";           $(MAKE) cov-python cov-cpp
-	@echo "== 8/10 image";           $(MAKE) image
-	@echo "== 9/10 end-to-end";      $(MAKE) e2e
-	@echo "== 10/10 resources (report only)"; \
-	  $(MAKE) resources-quick || echo "resources: no result (report only, not blocking)"
+ifneq ($(UNKNOWN_NOT_VERIFIED),)
+	@echo "make check: GATEWAY_CHECK_NOT_VERIFIED may name only $(NOT_VERIFIABLE), not: $(UNKNOWN_NOT_VERIFIED)" >&2; exit 2
+endif
+	$(call check_step,1/10 repository,repo)
+	$(call check_step,2/10 lint and format,lint panel-js)
+	$(call check_step,3/10 types,typecheck)
+	$(call check_step,4/10 dependencies,deps)
+	$(call check_step,5/10 secrets,secrets)
+	$(call check_step,6/10 vulnerabilities,audit)
+	$(call check_step,7/10 tests,cov-python cov-cpp panel-browser)
+	$(call check_step,8/10 image,image)
+	$(call check_step,9/10 end-to-end,e2e)
+	@start=$$(date +%s); echo "== 10/10 resources (report only)"; \
+	  $(MAKE) resources-quick || echo "resources: no result (report only, not blocking)"; \
+	  echo "-- 10/10 resources: $$(( $$(date +%s) - start )) s"
+ifneq ($(NOT_VERIFIED_TARGETS),)
+	@echo "NOT VERIFIED: $(NOT_VERIFIED_TARGETS)"; exit 1
+else
 	@echo "make check: OK"
+endif
 
 check-online: ## Verify the supla-device tag upstream (needs network)
 	$(PY) tools/check_submodule.py --online
@@ -73,7 +107,7 @@ repo: ## Step 1: helpers/ untracked, no brand names in identifiers, no ids in re
 research-check: ## No device or account identifiers in docs/research/ and profiles/ (NFR3.21)
 	$(PY) tools/check_research_docs.py
 
-lint: ## Step 2: Ruff, clang-format, clang-tidy, workflow and Dockerfile pins
+lint: ## Step 2: Ruff, clang-format, clang-tidy, panel HTML APIs, workflow and image pins
 	$(UV) run --locked ruff check .
 	$(UV) run --locked ruff format --check .
 ifeq ($(strip $(CPP_SOURCES)),)
@@ -83,6 +117,7 @@ else
 	$(CPP_RUN) clang-format --dry-run --Werror $(CPP_SOURCES)
 	$(CPP_RUN) sh -c '$(CPP_CONFIGURE) >/dev/null && clang-tidy -p $(CPP_BUILD_DIR) --quiet $(filter %.cc,$(CPP_SOURCES))'
 endif
+	$(PY) tools/check_panel_js.py
 	$(PY) tools/check_workflow_pins.py
 	$(PY) tools/check_dockerfile_pins.py
 
@@ -114,27 +149,30 @@ audit: ## Step 6: pip-audit and OSV-Scanner under the SD7 policy
 	$(UV) run --locked pip-audit --local --skip-editable --progress-spinner off \
 	  --format json --output $(AUDIT_DIR)/pip-audit.json || [ $$? -eq 1 ]
 	# nlohmann-json/docs holds that project's own mkdocs requirements; nothing
-	# here installs or ships them, so they are left out of the scan.
+	# here installs or ships them, so they are left out of the scan. The panel
+	# tools' package-lock.json is scanned; its installed node_modules are not.
 	docker run --rm -v "$(CURDIR)":/src:ro \
 	  -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
 	  $(OSV_IMAGE) scan source --recursive --format json --verbosity error \
 	  --x-exclude helpers --x-exclude .venv --x-exclude build --x-exclude aidlc --x-exclude .kiro \
-	  --x-exclude 'r:third_party/nlohmann-json/docs' \
+	  --x-exclude node_modules --x-exclude 'r:third_party/nlohmann-json/docs' \
 	  /src > $(AUDIT_DIR)/osv.json || [ $$? -eq 1 ]
 	$(PY) tools/audit_vulnerabilities.py --pip-audit $(AUDIT_DIR)/pip-audit.json \
 	  --osv $(AUDIT_DIR)/osv.json --security-md SECURITY.md
 
-test: ## Unit and integration tests without coverage thresholds
-	$(UV) run --locked pytest --ignore=tests/e2e
+test: ## Unit and integration tests without coverage thresholds (no browser tests)
+	$(UV) run --locked pytest --ignore=tests/e2e -m "not browser"
 ifneq ($(strip $(CPP_SOURCES)),)
 	@$(MAKE) cpp-dev-image
 	$(CPP_RUN) sh -c '$(CPP_CONFIGURE) >/dev/null && $(CPP_BUILD) \
 	  && ctest --test-dir $(CPP_BUILD_DIR) -R "^(u1|u5|u6)_" --output-on-failure'
 endif
 
-cov-python: ## Step 7a: pytest with the 80% line-coverage floor
-	$(UV) run --locked pytest --ignore=tests/e2e --cov=gateway --cov-report=term-missing \
-	  --cov-report=xml:coverage-python.xml --cov-fail-under=80
+cov-python: ## Step 7a: pytest with the 80% line-coverage floor (whole gateway and gateway/panel)
+	$(UV) run --locked pytest --ignore=tests/e2e -m "not browser" --cov=gateway \
+	  --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=80
+	@echo "cov-python: gateway/panel/ on its own (NFR4.2, floor 80%)"
+	$(UV) run --locked coverage report --include='gateway/panel/*' --fail-under=80
 
 cov-cpp: ## Step 7b: GoogleTest with the 80% line-coverage floor (gcovr)
 ifeq ($(strip $(CPP_SOURCES)),)
@@ -145,6 +183,34 @@ else
 	  && find $(CPP_BUILD_DIR) -name "*.gcda" -delete \
 	  && ctest --test-dir $(CPP_BUILD_DIR) -R "^(u1|u5|u6)_" --output-on-failure \
 	  && gcovr --root supla --filter supla/src --fail-under-line 80 $(CPP_BUILD_DIR)'
+endif
+
+panel-ci-deps: ## npm ci for the panel tools (tools/panel-ci) in NODE_IMAGE
+	$(NODE_RUN) npm ci --prefix tools/panel-ci --ignore-scripts --no-audit --no-fund
+
+panel-js: ## tsc --noEmit --checkJs --strict on the panel JS and node --test, in NODE_IMAGE
+ifneq ($(filter panel-js,$(NOT_VERIFIED_TARGETS)),)
+	@echo "panel-js: NOT VERIFIED (GATEWAY_CHECK_NOT_VERIFIED)"
+else
+	@$(MAKE) panel-ci-deps
+	$(NODE_RUN) sh -c 'n=$$($(PANEL_TSC) --listFilesOnly | grep -c "gateway/panel/static/js/") \
+	  && test "$$n" -gt 0 || { echo "panel-js: tsc found 0 panel files"; exit 1; }'
+	$(NODE_RUN) $(PANEL_TSC)
+	$(NODE_RUN) sh -c 'out=$$(node --test --test-reporter=tap "tests/panel_js/**/*.test.mjs"); \
+	  rc=$$?; printf "%s\n" "$$out"; test "$$rc" -eq 0 || exit "$$rc"; \
+	  printf "%s\n" "$$out" | grep -q "^# tests [1-9]" \
+	  || { echo "panel-js: node --test ran 0 tests"; exit 1; }'
+endif
+
+panel-browser: ## Playwright browser tests (axe-core, CSP, XSS); the browser runs in PLAYWRIGHT_IMAGE
+ifneq ($(filter panel-browser,$(NOT_VERIFIED_TARGETS)),)
+	@echo "panel-browser: NOT VERIFIED (GATEWAY_CHECK_NOT_VERIFIED)"
+else
+	bash tools/panel_browser_server.sh start $(PLAYWRIGHT_IMAGE) $(PANEL_BROWSER_WS_PORT)
+	@rc=0; $(UV) run --locked pytest -m browser tests/panel_browser \
+	  --browser-ws-endpoint=ws://127.0.0.1:$(PANEL_BROWSER_WS_PORT)/ || rc=$$?; \
+	  bash tools/panel_browser_server.sh stop $(PLAYWRIGHT_IMAGE) $(PANEL_BROWSER_WS_PORT); \
+	  exit $$rc
 endif
 
 test-slow: ## Slow U6 tests with the real clock and disk (u6slow_, not in make check)
@@ -170,6 +236,7 @@ image: ## Step 8: pin check, build the image, check its files and scan it for se
 	  --config /repo/.gitleaks.toml --redact --no-banner --exit-code 1
 	rm -rf $(IMAGE_DIR)/rootfs $(IMAGE_DIR)/export.tar
 	@echo "image: gateway:$(GATEWAY_IMAGE_TAG) and gateway:$(GIT_SHA) built and checked"
+	@echo "image: size $$(docker image inspect --format '{{.Size}}' gateway:$(GATEWAY_IMAGE_TAG)) bytes"
 
 image-export: ## Save the image as dist/gateway-<sha>.tar.gz (copy to the NAS, docker load -i)
 	@mkdir -p dist
@@ -182,8 +249,8 @@ e2e: ## Step 9: end-to-end test in the container (fake transport, no SUPLA Cloud
 e2e-cloud: ## Manual end-to-end test against SUPLA Cloud with the author's .env (not in make check)
 	$(PY) tools/e2e_cloud.py
 
-resources-quick: ## Step 10: 8 simulated devices, 60 s of RSS and CPU into build/resources.json (report)
-	$(PY) tools/measure_resources.py --quick --image gateway:$(GATEWAY_IMAGE_TAG)
+resources-quick: ## Step 10: 8 simulated devices, 60 s windows, panel A/B with 2 SSE clients (report)
+	$(PY) tools/measure_resources.py --quick --panel-ab --image gateway:$(GATEWAY_IMAGE_TAG)
 
 resources: ## Full NFR2.10 measurement: 60 s warm-up, 5 minutes of RSS and CPU (report)
 	$(PY) tools/measure_resources.py --image gateway:$(GATEWAY_IMAGE_TAG)
@@ -196,7 +263,7 @@ backup-data: ## Archive the data directory (owner and modes kept) into BACKUP_DI
 	  -v "$$(realpath "$(BACKUP_DIR)")":/backup \
 	  $(BACKUP_IMAGE) -c "tar -C /data --numeric-owner -cpzf /backup/$$name . \
 	    && chown $(HOST_UID):$(HOST_GID) /backup/$$name && chmod 0600 /backup/$$name"; \
-	echo "backup-data: wrote $(BACKUP_DIR)/$$name (contains GUID and AUTHKEY, and secrets/store.enc with secrets/store.key that decrypts it: keep it private)"
+	echo "backup-data: wrote $(BACKUP_DIR)/$$name (contains GUID and AUTHKEY, secrets/store.enc with secrets/store.key that decrypts it, and the panel session key panel/jwt.key: keep it private)"
 
 restore-data: ## Replace the data directory with BACKUP=<file> (stop the container first)
 	@if [ -z "$(BACKUP)" ]; then echo "restore-data: set BACKUP=<file>" >&2; exit 2; fi

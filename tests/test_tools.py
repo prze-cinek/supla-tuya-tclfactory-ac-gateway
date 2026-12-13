@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
+import os
+import re
 import subprocess
 import tarfile
 from pathlib import Path
@@ -743,7 +746,7 @@ def test_resources_summary_needs_two_samples_over_time() -> None:
 def test_resources_main_reports_failure_with_exit_code_2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def failing(image: str, warmup_s: float, duration_s: float) -> dict[str, object]:
+    def failing(image: str, warmup_s: float, duration_s: float, **_: object) -> dict[str, object]:
         raise RuntimeError("docker run failed: no image")
 
     monkeypatch.setattr(measure_resources, "measure", failing)
@@ -751,6 +754,10 @@ def test_resources_main_reports_failure_with_exit_code_2(
     assert code == 2
     assert "measurement failed" in capsys.readouterr().err
     assert not (tmp_path / "r.json").exists()
+    code = measure_resources.main(
+        ["--quick", "--no-panel-ab", "--output", str(tmp_path / "r.json")]
+    )
+    assert code == 2
 
 
 # --- make resources in U6 (PD-U6-9, NFR2.30-NFR2.34, NFR9.25): two processes, two windows ---
@@ -1053,7 +1060,8 @@ def test_repository_documents_have_both_language_pairs_and_every_message(
     repo_root: Path,
 ) -> None:
     # U5 Step 11 (BR5.1, BR5.2, NFR5.9, NFR5.10): both pairs exist and pass the check.
-    assert check_doc_sections.check(repo_root) == ([], 2)
+    # U7 Step 14 adds the third pair, docs/panel.md and docs/panel.pl.md.
+    assert check_doc_sections.check(repo_root) == ([], 3)
     english = (repo_root / "docs" / "ipc-protocol.md").read_text(encoding="utf-8")
     ids = check_doc_sections.section_ids(english)
     assert [i for i in ids if i.startswith("msg-")] == [
@@ -1103,3 +1111,378 @@ def test_new_adr_has_the_sections_and_two_alternatives(repo_root: Path, number: 
 def test_adr_index_parser_ignores_rows_without_links() -> None:
     index = "| Numer | Tytuł |\n|---|---|\n| [0009](0009-x.md) | X |\n| 0010 | bez linku |\n"
     assert adr_links(index) == {"0009": "0009-x.md"}
+
+
+# --- U7 (u7-local-panel/infrastructure-design/cicd-pipeline.md, plan Step 13) -------------
+
+
+def test_u7_panel_tools_and_test_files_are_never_allowed_in_the_image(tmp_path: Path) -> None:
+    """NFR6.2: node_modules, npm manifests, tsconfig.json and axe.min.js stay out."""
+    tar = export_tar(
+        tmp_path / "panel.tar",
+        {
+            "app/gateway/panel/static/index.html": b"<!doctype html>",
+            "app/tools/panel-ci/node_modules/typescript/lib/tsc.js": b"x",
+            "app/tools/panel-ci/package.json": b"{}",
+            "app/package-lock.json": b"{}",
+            "app/tools/panel-ci/tsconfig.json": b"{}",
+            "app/tests/panel_browser/vendor/axe.min.js": b"x",
+            "usr/share/doc/some-package/package.json": b"{}",
+        },
+        ["app/", "data/"],
+    )
+    allowlist = check_image_files.parse_allowlist(ALLOWLIST + "/usr/\n")
+    with tar.open("rb") as stream:
+        entries, owned = check_image_files.read_export(stream)
+    assert check_image_files.find_problems(entries, owned, allowlist) == [
+        "/app/tools/panel-ci/node_modules/typescript/lib/tsc.js: a node_modules file is never"
+        " allowed in the image",
+        "/app/tools/panel-ci/package.json: an npm manifest of the panel tools is never allowed"
+        " in the image",
+        "/app/package-lock.json: an npm manifest of the panel tools is never allowed in the image",
+        "/app/tools/panel-ci/tsconfig.json: a panel test tool file is never allowed in the image",
+        "/app/tests/panel_browser/vendor/axe.min.js: a panel test tool file is never allowed in"
+        " the image",
+    ]
+
+
+def test_u7_dockerignore_keeps_node_modules_and_browser_outputs_out(repo_root: Path) -> None:
+    lines = (repo_root / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    assert {"**/node_modules/", "test-results/", "playwright-report/"} <= set(lines)
+    dockerfile = (repo_root / "Dockerfile").read_text(encoding="utf-8")
+    assert "MALLOC_MMAP_THRESHOLD_=131072" in dockerfile
+    assert "EXPOSE 9040" in dockerfile
+    assert "COPY tests" not in dockerfile and "COPY tools/panel-ci" not in dockerfile
+
+
+SETUP_NODE = "actions/setup-node@" + FULL_SHA
+
+
+@pytest.mark.parametrize(
+    ("options", "problem"),
+    [
+        ('        with:\n          node-version: "22.24.0"\n', None),
+        ('        with:\n          node-version: "22"\n', "node-version '22' is not X.Y.Z"),
+        ("        with:\n          node-version: lts/*\n", "node-version 'lts/*' is not X.Y.Z"),
+        ("", "node-version '(missing)' is not X.Y.Z"),
+    ],
+)
+def test_u7_setup_node_needs_an_exact_node_version(options: str, problem: str | None) -> None:
+    workflow = f"jobs:\n  a:\n    steps:\n      - uses: {SETUP_NODE} # v4.4.0\n{options}"
+    problems = check_workflow_pins.loose_node_versions(workflow)
+    assert problems == ([] if problem is None else [f"{SETUP_NODE}: {problem}"])
+
+
+def test_u7_makefile_images_need_a_version_tag_and_a_digest(tmp_path: Path) -> None:
+    makefile = (
+        f"GOOD_IMAGE := ghcr.io/owner/tool:v1.2.3@{DIGEST}\n"
+        f"NODE_IMAGE := node:22.24.0-bookworm-slim@{DIGEST}\n"
+        "NO_DIGEST_IMAGE := node:22.24.0-bookworm-slim\n"
+        f"SHORT_TAG_IMAGE := node:22@{DIGEST}\n"
+        "LOCAL_IMAGE := gateway-cpp-dev:local\n"
+        "BACKUP_IMAGE ?= gateway:$(GATEWAY_IMAGE_TAG)\n"
+    )
+    assert [(line, name) for line, name, _ in check_workflow_pins.unpinned_images(makefile)] == [
+        (3, "NO_DIGEST_IMAGE"),
+        (4, "SHORT_TAG_IMAGE"),
+    ]
+    write(tmp_path / "Makefile", makefile)
+    write(tmp_path / "ci.yml", f"jobs:\n  a:\n    steps:\n      - uses: {SETUP_NODE}\n")
+    assert check_workflow_pins.main(["--makefile", str(tmp_path / "Makefile"), str(tmp_path)]) == 1
+    write(tmp_path / "Makefile", f"GOOD_IMAGE := ghcr.io/owner/tool:v1.2.3@{DIGEST}\n")
+    write(tmp_path / "ci.yml", "jobs:\n  a:\n    steps:\n      - run: make check\n")
+    assert check_workflow_pins.main(["--makefile", str(tmp_path / "Makefile"), str(tmp_path)]) == 0
+
+
+def test_u7_repository_workflow_and_makefile_images_are_pinned() -> None:
+    assert check_workflow_pins.main([]) == 0
+
+
+def test_u7_panel_js_check_reports_every_html_api(tmp_path: Path) -> None:
+    from tools import check_panel_js
+
+    script = (
+        "// innerHTML in a comment is fine\n"
+        "/* so is eval(x) here */\n"
+        "node.innerHTML = value;\n"
+        "node.outerHTML = value;\n"
+        "node.insertAdjacentHTML('beforeend', value);\n"
+        "document.write(value);\n"
+        "eval(code); window.eval(code);\n"
+        "const run = new Function('x', code);\n"
+        "setTimeout('tick()', 10); setTimeout(tick, 10);\n"
+        "node.setAttribute('onclick', code); node.setAttribute('style', css);\n"
+        "node.setAttribute('aria-label', text); node.textContent = value;\n"
+    )
+    findings = check_panel_js.scan_text(tmp_path / "app.js", script)
+    assert [(finding.line, finding.rule) for finding in findings] == [
+        (3, "innerHTML"),
+        (4, "outerHTML"),
+        (5, "insertAdjacentHTML"),
+        (6, "document.write"),
+        (7, "eval("),
+        (8, "new Function("),
+        (9, "timer with a string"),
+        (10, "setAttribute of style or on*"),
+        (10, "setAttribute of style or on*"),
+    ]
+    page = (
+        "<!-- <script>alert(1)</script> -->\n"
+        '<script type="module" src="/js/app.js"></script>\n'
+        "<script>alert(1)</script>\n"
+        '<div style="color:red">x</div>\n'
+        '<button onclick="go()">x</button>\n'
+        '<button data-onclick="x" class="on">x</button>\n'
+    )
+    findings = check_panel_js.scan_text(tmp_path / "index.html", page)
+    assert [(finding.line, finding.rule) for finding in findings] == [
+        (3, "<script> without src"),
+        (4, "style= attribute"),
+        (5, "on*= event attribute"),
+    ]
+    assert check_panel_js.scan_text(tmp_path / "app.css", "x { }") == []
+
+
+def test_u7_panel_js_check_main(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tools import check_panel_js
+
+    assert check_panel_js.main([]) == 0  # the repository's own panel files
+    assert check_panel_js.main(["--root", str(tmp_path)]) == 2  # no panel files at all
+    write(tmp_path / "gateway/panel/static/js/a.js", "el.textContent = x;\n")
+    assert check_panel_js.main(["--root", str(tmp_path)]) == 0
+    write(tmp_path / "gateway/panel/static/js/b.js", "el.innerHTML = x;\n")
+    assert check_panel_js.main(["--root", str(tmp_path)]) == 1
+    assert "gateway/panel/static/js/b.js:1: innerHTML is not allowed" in capsys.readouterr().err
+
+
+VENDORED_NOTICES = NOTICES + "| Tabler Icons | 3.58.0 | MIT | https://tabler.io/icons |\n"
+
+
+def vendored_repo(tmp_path: Path, content: bytes = b"<svg/>", sha256: str | None = None) -> Path:
+    repo = make_notice_repo(tmp_path, VENDORED_NOTICES)
+    write(tmp_path / "gateway/panel/static/icons/LICENSE", "MIT License\n")
+    (tmp_path / "gateway/panel/static/icons/sprite.svg").write_bytes(content)
+    entry = {
+        "path": "gateway/panel/static/icons/sprite.svg",
+        "name": "Tabler Icons",
+        "version": "3.58.0",
+        "license_file": "gateway/panel/static/icons/LICENSE",
+        "sha256": sha256 or hashlib.sha256(content).hexdigest(),
+    }
+    write(tmp_path / "gateway/panel/static/VENDORED.json", json.dumps({"files": [entry]}))
+    return repo
+
+
+def test_u7_notices_check_vendored_files(tmp_path: Path) -> None:
+    assert check_notices.find_problems(vendored_repo(tmp_path)) == []
+    other = tmp_path / "other"
+    assert check_notices.find_problems(vendored_repo(other, sha256="0" * 64)) == [
+        "gateway/panel/static/icons/sprite.svg: SHA-256 "
+        + hashlib.sha256(b"<svg/>").hexdigest()
+        + " differs from gateway/panel/static/VENDORED.json"
+    ]
+    (other / "gateway/panel/static/icons/LICENSE").unlink()
+    (other / "THIRD_PARTY_NOTICES.md").write_text(
+        VENDORED_NOTICES.replace("| 3.58.0 |", "| 3.57.0 |"), encoding="utf-8"
+    )
+    problems = check_notices.find_problems(other)
+    assert problems[1:] == [
+        "gateway/panel/static/icons/LICENSE: license file named in "
+        "gateway/panel/static/VENDORED.json is missing",
+        "Tabler Icons: THIRD_PARTY_NOTICES.md says 3.57.0, "
+        "gateway/panel/static/VENDORED.json has 3.58.0",
+    ]
+    (other / "gateway/panel/static/icons/sprite.svg").unlink()
+    assert check_notices.find_problems(other) == [
+        "gateway/panel/static/icons/sprite.svg: listed in "
+        "gateway/panel/static/VENDORED.json but missing"
+    ]
+
+
+def test_u7_notices_check_the_npm_lock_of_the_panel_tools(tmp_path: Path) -> None:
+    repo = make_notice_repo(tmp_path)
+    lock = {
+        "lockfileVersion": 3,
+        "packages": {
+            "": {"name": "gateway-panel-ci", "devDependencies": {"typescript": "5.9.3"}},
+            "node_modules/typescript": {"version": "5.9.3"},
+        },
+    }
+    write(tmp_path / "tools/panel-ci/package-lock.json", json.dumps(lock))
+    assert check_notices.find_problems(repo) == [
+        "typescript 5.9.3: no row in THIRD_PARTY_NOTICES.md (tools/panel-ci/package-lock.json)"
+    ]
+    (tmp_path / "THIRD_PARTY_NOTICES.md").write_text(
+        NOTICES + "| typescript | 5.9.3 | Apache-2.0 | npm |\n", encoding="utf-8"
+    )
+    assert check_notices.find_problems(repo) == []
+    write(tmp_path / "tools/panel-ci/package-lock.json", "{ not json")
+    assert check_notices.main(["--repo", str(repo)]) == 2
+
+
+def make_check_targets(makefile: str) -> list[str]:
+    """Targets of ``check``: ``$(call check_step,<label>,<targets>)`` and ``$(MAKE) <target>``."""
+    recipe = makefile.split("\ncheck:", 1)[1].split("\n\n", 1)[0]
+    targets: list[str] = []
+    for match in re.finditer(r"\$\(call check_step,[^,]*,([^)]*)\)|\$\(MAKE\) ([a-z -]+)", recipe):
+        targets.extend((match.group(1) or match.group(2)).split())
+    return targets
+
+
+def ci_targets(workflow: str) -> set[str]:
+    """Targets of every ``run: make ...`` line; ``NAME=value`` options are left out."""
+    targets: set[str] = set()
+    for match in re.finditer(r"^\s*(?:-\s*)?run: make (.+)$", workflow, re.MULTILINE):
+        targets.update(word for word in match.group(1).split() if "=" not in word)
+    return targets
+
+
+def test_u7_every_make_check_target_runs_in_ci(repo_root: Path) -> None:
+    """cicd-pipeline.md § 7: CI lists the targets by hand, so none may go missing."""
+    makefile = (repo_root / "Makefile").read_text(encoding="utf-8")
+    workflow = (repo_root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    targets = make_check_targets(makefile)
+    assert targets == [
+        "repo", "lint", "panel-js", "typecheck", "deps", "secrets", "audit",
+        "cov-python", "cov-cpp", "panel-browser", "image", "e2e", "resources-quick",
+    ]  # fmt: skip
+    missing = [target for target in targets if target not in ci_targets(workflow)]
+    assert missing == []
+    assert "GATEWAY_CHECK_NOT_VERIFIED" not in workflow
+    assert ci_targets("      - run: make image IMAGE_CACHE_FROM=type=gha\n") == {"image"}
+
+
+def test_u7_playwright_image_has_the_locked_playwright_version(repo_root: Path) -> None:
+    """The Playwright client (uv.lock) and server (PLAYWRIGHT_IMAGE) must be the same version."""
+    makefile = (repo_root / "Makefile").read_text(encoding="utf-8")
+    pattern = r"^PLAYWRIGHT_IMAGE := \S+/playwright/python:v(\d+\.\d+\.\d+)-\S+@sha256:"
+    match = re.search(pattern, makefile, re.MULTILINE)
+    assert match, "PLAYWRIGHT_IMAGE with a vX.Y.Z tag not found in the Makefile"
+    locked = check_notices.locked_packages((repo_root / "uv.lock").read_text(encoding="utf-8"))
+    assert match.group(1) == locked["playwright"]
+
+
+def run_make(
+    repo_root: Path, *args: str, not_verified: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """``make`` with ``MAKE=true``: every step of ``check`` is a no-op, its frame runs."""
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("MAKE")}
+    environment.pop("GATEWAY_CHECK_NOT_VERIFIED", None)
+    if not_verified is not None:
+        environment["GATEWAY_CHECK_NOT_VERIFIED"] = not_verified
+    return subprocess.run(
+        ["make", *args], cwd=repo_root, env=environment, capture_output=True, text=True,
+        check=False, timeout=60,
+    )  # fmt: skip
+
+
+def test_u7_not_verified_targets_make_check_fail(repo_root: Path) -> None:
+    """cicd-pipeline.md § 1: a run with GATEWAY_CHECK_NOT_VERIFIED is never a green check."""
+    green = run_make(repo_root, "check", "MAKE=true")
+    assert green.returncode == 0, green.stderr
+    assert "-- 1/10 repository:" in green.stdout
+    assert green.stdout.rstrip().endswith("make check: OK")
+    skipped = run_make(repo_root, "check", "MAKE=true", not_verified="panel-js panel-browser")
+    assert skipped.returncode != 0
+    assert "NOT VERIFIED: panel-js panel-browser" in skipped.stdout
+    assert "make check: OK" not in skipped.stdout
+    unknown = run_make(repo_root, "check", "MAKE=true", not_verified="e2e")
+    assert unknown.returncode != 0
+    assert "may name only panel-js panel-browser, not: e2e" in unknown.stderr
+    assert "== 1/10" not in unknown.stdout
+    for target in ("panel-js", "panel-browser"):
+        result = run_make(repo_root, target, not_verified=target)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == f"{target}: NOT VERIFIED (GATEWAY_CHECK_NOT_VERIFIED)"
+
+
+def _result(gateway_cpu: dict[str, float], gateway_rss: float, errors: int = 0) -> dict[str, Any]:
+    windows = {}
+    for window in ("idle", "load"):
+        windows[window] = {
+            "processes": {
+                "gateway": {"cpu_percent_avg": gateway_cpu[window], "rss_mb_avg": gateway_rss}
+            },
+            "total": {"rss_mb_max": gateway_rss + 8, "cpu_percent_avg": gateway_cpu[window] + 1},
+            "panel_error_lines": errors,
+        }
+    return {"windows": windows, "within_budget": True}
+
+
+def test_u7_panel_ab_reports_the_cpu_and_memory_the_panel_adds() -> None:
+    off = _result({"idle": 0.10, "load": 0.40}, 40.0)
+    on = _result({"idle": 0.20, "load": 0.90}, 56.8, errors=1)
+    report = measure_resources.panel_ab([(off, on)])
+    assert report["idle"] == {
+        "gateway_cpu_off": 0.1,
+        "gateway_cpu_on": 0.2,
+        "delta_pp": 0.1,
+        "threshold_pp": 0.2,
+        "within_budget": True,
+    }
+    assert report["load"]["delta_pp"] == 0.5
+    assert report["load"]["within_budget"] is False
+    assert report["rss_mb_delta"] == 16.8
+    assert (report["sse_clients"], report["pairs"], report["panel_error_lines"]) == (2, 1, 2)
+    assert report["container_b"]["idle"]["rss_mb_max"] == 64.8
+    assert report["within_budget"] is False
+    assert "OVER BUDGET" in measure_resources.panel_ab_line(report)
+    with pytest.raises(ValueError, match="pair"):
+        measure_resources.panel_ab([])
+
+
+def test_u7_panel_ab_close_to_a_budget_is_measured_twice() -> None:
+    calls: list[tuple[bool | None, int]] = []
+    loads = iter([0.56, 0.60])  # load deltas 0.26 (near 0.3) then 0.30 -> average 0.28
+
+    def fake(
+        image: str,
+        warmup_s: float,
+        duration_s: float,
+        *,
+        panel_enabled: bool | None = None,
+        sse_clients: int = 0,
+    ) -> dict[str, Any]:
+        calls.append((panel_enabled, sse_clients))
+        load = 0.3 if not panel_enabled else next(loads)
+        return {**_result({"idle": 0.1, "load": load}, 50.0), "image": image}
+
+    result = measure_resources.measure_panel_ab("gateway:test", 0, 60, run=fake)
+    assert sorted(calls) == [(False, 0), (False, 0), (True, 2), (True, 2)]
+    report = result["panel_ab"]
+    assert report["pairs"] == 2
+    assert report["load"]["delta_pp"] == pytest.approx(0.28)
+    assert result["image"] == "gateway:test"
+    calls.clear()
+    far = measure_resources.measure_panel_ab(
+        "gateway:test",
+        0,
+        60,
+        run=lambda image, warmup_s, duration_s, *, panel_enabled=None, sse_clients=0: _result(
+            {"idle": 0.1, "load": 0.3}, 50.0
+        ),
+    )
+    assert far["panel_ab"]["pairs"] == 1
+    assert far["panel_ab"]["within_budget"] is True
+
+
+def test_u7_panel_ab_pieces_need_no_docker() -> None:
+    environment = measure_resources.container_environment(panel_enabled=False)
+    assert environment["GATEWAY_PANEL_ENABLED"] == "false"
+    assert "GATEWAY_PANEL_ENABLED" not in measure_resources.container_environment()
+    assert "/events" in measure_resources.SSE_CLIENT
+    assert "9040" in measure_resources.SSE_CLIENT
+    assert measure_resources.SSE_CLIENT_MARK in measure_resources.SSE_CHECK
+    logs = "\n".join(
+        [
+            "2026-12-11T09:00:00.000Z core ERROR gateway.panel.api request_id=1 failed",
+            "2026-12-11T09:00:01.000Z core ERROR gateway.panel boom",
+            "2026-12-11T09:00:02.000Z core ERROR gateway.panelish other",
+            "2026-12-11T09:00:03.000Z core INFO gateway.panel started",
+            "2026-12-11T09:00:04.000Z supla ERROR gateway.panel not ours",
+        ]
+    )
+    assert measure_resources.count_panel_errors(logs) == 2
+    near = {"idle": {"delta_pp": 0.0}, "load": {"delta_pp": 0.26}}
+    assert measure_resources.near_budget(near) is True
+    assert measure_resources.near_budget({**near, "load": {"delta_pp": 0.1}}) is False

@@ -77,7 +77,13 @@ ENV PATH=/app/.venv/bin:/usr/local/bin:/usr/bin:/bin \
     GATEWAY_CONFIG=/config/gateway.yaml \
     GATEWAY_DATA_DIR=/data \
     GATEWAY_RUN_DIR=/run/gateway \
-    GATEWAY_PROFILES_DIR=/app/profiles
+    GATEWAY_PROFILES_DIR=/app/profiles \
+    MALLOC_MMAP_THRESHOLD_=131072
+# A fixed glibc mmap threshold keeps the panel's short-lived buffers from
+# growing the heap (U7, M6); the SUPLA process does not get this variable.
+# The local panel listens on GATEWAY_PANEL_BIND:GATEWAY_PANEL_PORT (default
+# 0.0.0.0:9040). With network_mode: host this line only documents the port.
+EXPOSE 9040
 USER 10001:10001
 WORKDIR /app
 LABEL org.opencontainers.image.title="supla-tuya-gateway" \

@@ -1,0 +1,15 @@
+{
+  "files": [
+    {
+      "path": "tests/panel_browser/vendor/axe.min.js",
+      "name": "axe-core",
+      "version": "4.14.1",
+      "license": "MPL-2.0",
+      "source": "https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz",
+      "source_file": "package/axe.min.js",
+      "tarball_integrity": "sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==",
+      "sha256": "29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c",
+      "use": "browser tests only (make panel-browser); never in the image"
+    }
+  ]
+}

@@ -6,23 +6,38 @@ second cell is the locked version. Every submodule version file
 ``third_party/<name>.version`` needs a row named ``<name>`` that names the
 same tag and SHA.
 
+U7 (cicd-pipeline.md § 1 step 4, § 2.3): every file listed in a vendored
+file manifest (``gateway/panel/static/VENDORED.json``,
+``tests/panel_browser/vendor/VENDORED.json``) must exist with the SHA-256
+the manifest gives, its ``license_file`` (when named) must exist, and its
+``name`` needs a row with the same version. Every package of
+``tools/panel-ci/package-lock.json`` needs a row with its locked version.
+
 Usage: ``python tools/check_notices.py [--repo DIR]``
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import re
 import sys
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 NOTICES_FILE = "THIRD_PARTY_NOTICES.md"
 LOCK_FILE = "uv.lock"
 THIRD_PARTY = "third_party"
+VENDORED_MANIFESTS = (
+    "gateway/panel/static/VENDORED.json",
+    "tests/panel_browser/vendor/VENDORED.json",
+)
+NPM_LOCK_FILE = "tools/panel-ci/package-lock.json"
 
 
 @dataclass(frozen=True)
@@ -82,6 +97,65 @@ def _submodule_pins(repo: Path) -> dict[str, tuple[str, str]]:
     return pins
 
 
+def _row_problem(rows: dict[str, NoticeRow], name: str, version: str, origin: str) -> str | None:
+    row = rows.get(normalize(name))
+    if row is None:
+        return f"{name} {version}: no row in {NOTICES_FILE} ({origin})"
+    if row.version != version:
+        return f"{name}: {NOTICES_FILE} says {row.version}, {origin} has {version}"
+    return None
+
+
+def _vendored_problems(repo: Path, rows: dict[str, NoticeRow]) -> list[str]:
+    """Vendored files: present, same SHA-256 as their manifest, license file, notices row."""
+    problems: list[str] = []
+    for manifest in VENDORED_MANIFESTS:
+        path = repo / manifest
+        if not path.is_file():
+            continue
+        document: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        for entry in document.get("files", []):
+            problems.extend(_vendored_entry_problems(repo, manifest, entry, rows))
+    return problems
+
+
+def _vendored_entry_problems(
+    repo: Path, manifest: str, entry: dict[str, Any], rows: dict[str, NoticeRow]
+) -> list[str]:
+    name, version, relative = str(entry["name"]), str(entry["version"]), str(entry["path"])
+    file = repo / relative
+    if not file.is_file():
+        return [f"{relative}: listed in {manifest} but missing"]
+    problems: list[str] = []
+    digest = hashlib.sha256(file.read_bytes()).hexdigest()
+    if digest != entry.get("sha256"):
+        problems.append(f"{relative}: SHA-256 {digest} differs from {manifest}")
+    license_file = entry.get("license_file")
+    if license_file and not (repo / str(license_file)).is_file():
+        problems.append(f"{license_file}: license file named in {manifest} is missing")
+    problem = _row_problem(rows, name, version, manifest)
+    if problem:
+        problems.append(problem)
+    return problems
+
+
+def _npm_problems(repo: Path, rows: dict[str, NoticeRow]) -> list[str]:
+    """Every package of the panel tools' npm lock needs a row with its version."""
+    path = repo / NPM_LOCK_FILE
+    if not path.is_file():
+        return []
+    lock: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    problems: list[str] = []
+    for key, package in sorted(lock.get("packages", {}).items()):
+        if not key.startswith("node_modules/"):
+            continue
+        name = key.rsplit("node_modules/", 1)[1]
+        problem = _row_problem(rows, name, str(package.get("version", "")), NPM_LOCK_FILE)
+        if problem:
+            problems.append(problem)
+    return problems
+
+
 def find_problems(repo: Path) -> list[str]:
     """Return human-readable problems; an empty list means the notices are complete."""
     packages = locked_packages((repo / LOCK_FILE).read_text(encoding="utf-8"))
@@ -100,6 +174,8 @@ def find_problems(repo: Path) -> list[str]:
             problems.append(f"{name}: no row in {NOTICES_FILE}")
         elif tag not in row.version or sha not in row.text:
             problems.append(f"{name}: row must name tag {tag} and SHA {sha} from {version_file}")
+    problems.extend(_vendored_problems(repo, rows))
+    problems.extend(_npm_problems(repo, rows))
     return problems
 
 
@@ -109,7 +185,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         problems = find_problems(args.repo)
-    except (OSError, tomllib.TOMLDecodeError, KeyError) as error:
+    except (OSError, tomllib.TOMLDecodeError, KeyError, json.JSONDecodeError) as error:
         print(f"check_notices: error: {error}", file=sys.stderr)
         return 2
     for problem in problems:

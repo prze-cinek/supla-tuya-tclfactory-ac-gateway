@@ -25,6 +25,13 @@ when the full read is always published (BR4.7, BR4.13). ``RawDps`` (U3,
 BR8.4) carries the raw DPs that changed in a report or read, unknown DPs
 included, and goes only to subscribers that asked for it
 (``subscribe(raw=True)``).
+
+U7 extensions (C7 E1, E2, E9): ``DeviceView`` carries the pending commands
+and the source and time of the last change; ``StateUpdate`` carries the
+source of its change (BR5.5: the newest command a read confirms, else
+``external``; a full read after a (re)connection is ``unknown``).
+``precheck_command`` runs the checks of ``submit_command`` without storing
+or queueing anything.
 """
 
 from __future__ import annotations
@@ -37,7 +44,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from gateway.clock import Clock, RandomSource, isoformat
 from gateway.profiles.library import DeviceProfile
@@ -46,6 +53,7 @@ from gateway.registry.config import DeviceConfig, GatewayConfig
 from gateway.state.batches import BatchBook, Outcome
 from gateway.state.commands import CommandMemory, rejected_status, validate_command
 from gateway.state.model import (
+    ChangeSource,
     Command,
     CommandResult,
     CommandResultEvent,
@@ -62,6 +70,7 @@ from gateway.state.model import (
     DeviceView,
     Event,
     JobKind,
+    PendingCommand,
     RawDpsEvent,
     RawDpsSnapshot,
     ResetRefusedError,
@@ -85,6 +94,7 @@ LOG = logging.getLogger("gateway.state.sync")
 
 SUBSCRIBER_CAPACITY = 1000
 TransportFactory = Callable[[], TuyaTransport]
+PrecheckResult = Literal["ok", "duplicate"]
 
 
 @dataclass(frozen=True)
@@ -133,11 +143,16 @@ class DeviceSpec:
     """U5 (SD-U5-3): the device does not fit the ``snapshot`` budget of the bridge."""
 
 
-def device_view(spec: DeviceSpec, state: DeviceState | None = None) -> DeviceView | None:
+def device_view(
+    spec: DeviceSpec,
+    state: DeviceState | None = None,
+    pending: tuple[PendingCommand, ...] = (),
+) -> DeviceView | None:
     """The C7 view of a device; ``None`` without a channel range (BR1.12).
 
     Without ``state`` the view carries the initial connection state and no
     confirmed values (the core uses it for the ``snapshot`` budget).
+    ``pending`` lists the commands without a final result (U7 E1).
     """
     allocation = spec.allocation
     if allocation is None or allocation.subdevice_id is None:
@@ -157,6 +172,9 @@ def device_view(spec: DeviceSpec, state: DeviceState | None = None) -> DeviceVie
         diagnostic_only=profile.diagnostic_only if profile else False,
         extra_channels=extra_channels_of(allocation, capabilities),
         bridge_excluded=spec.bridge_excluded,
+        pending=pending,
+        last_change_source=state.last_change_source if state else ChangeSource.UNKNOWN,
+        last_change_at=state.last_change_at if state else None,
     )
 
 
@@ -390,7 +408,21 @@ class StateSync:
         return sorted(views, key=lambda view: view.channel_first)
 
     def _view(self, record: _Device) -> DeviceView | None:
-        return device_view(record.spec, record.state)
+        return device_view(record.spec, record.state, self._pending(record))
+
+    def _pending(self, record: _Device) -> tuple[PendingCommand, ...]:
+        """Commands of the device without a final result, oldest first (U7 E1).
+
+        A command in the collecting batch waits for the fields it still owns;
+        a written one for the fields it still has to see confirmed.
+        """
+        pending: list[PendingCommand] = []
+        for command in self._memory.pending(record.device_id):
+            fields = command.unresolved or command.live_fields
+            changes = {name: command.changes[name] for name in command.changes if name in fields}
+            if changes:
+                pending.append(PendingCommand(command.command_id, command.source, changes))
+        return tuple(pending)
 
     def _require(self, device_id: str) -> _Device:
         record = self._devices.get(device_id)
@@ -432,7 +464,7 @@ class StateSync:
                     subscriber.capacity,
                 )
 
-    def _publish_state(self, record: _Device) -> None:
+    def _publish_state(self, record: _Device, source: ChangeSource) -> None:
         state = record.state
         state.last_published_state = dict(state.confirmed_state)
         self._publish(
@@ -441,6 +473,8 @@ class StateSync:
                 dict(state.confirmed_state),
                 state.connection_state,
                 state.state_revision,
+                source,
+                state.last_change_at,
             )
         )
 
@@ -487,6 +521,36 @@ class StateSync:
         self._later(self.settings.command_confirm_s, self._command_deadline, record, command)
         self._schedule_close(record)
         return command_id
+
+    def precheck_command(
+        self,
+        device_id: str,
+        changes: Mapping[str, Any],
+        command_id: str | None = None,
+    ) -> PrecheckResult:
+        """The checks of ``submit_command`` without side effects (C7 E9, U7 S16).
+
+        Same order: unknown device, known ``command_id`` (``"duplicate"``),
+        then the device state and BR4.2 steps 4-7. Raises the same C7 errors
+        as ``submit_command`` but stores nothing and queues nothing, so a
+        caller can check 404/422/409 before its own rate limit (NFR3.23).
+        """
+        record = self._devices.get(device_id)
+        if record is None:
+            raise UnknownDeviceError(f"device {device_id} is not configured", command_id=command_id)
+        now = self.clock.monotonic()
+        if command_id and self._memory.get(command_id, now) is not None:
+            return "duplicate"
+        probe = Command(
+            command_id or "precheck",
+            device_id,
+            CommandSource.PANEL,
+            flatten_changes(changes),
+            self._now_iso(),
+            now,
+        )
+        self._validate(record, probe)
+        return "ok"
 
     def _validate(self, record: _Device, command: Command) -> None:
         state = record.state
@@ -745,13 +809,41 @@ class StateSync:
         profile = record.spec.profile
         reported = profile.state_from_dps(dps, known=previous) if profile else {}
         merged = {**state.confirmed_state, **reported}
+        changed = {
+            name: value
+            for name, value in reported.items()
+            if name not in state.confirmed_state or state.confirmed_state[name] != value
+        }
+        source = self._change_source(record, changed, full=full)
+        if changed and (not full or state.confirmed_state):
+            state.last_change_source = source
+            state.last_change_at = read_at
         if merged != state.confirmed_state or full:
             state.confirmed_state = merged
             state.state_revision += 1
         if full or state.confirmed_state != state.last_published_state:
-            self._publish_state(record)
+            self._publish_state(record, source)
         self._apply_outcomes(record, record.book.on_reading(reported))
         state.pending_state = record.book.pending_state()
+
+    def _change_source(
+        self, record: _Device, changed: Mapping[str, Any], *, full: bool
+    ) -> ChangeSource:
+        """BR5.5: the source of the newest command the read confirms, else ``external``.
+
+        A full read after a (re)connection and a read without a changed
+        value give ``unknown``. Must run before ``BatchBook.on_reading``.
+        """
+        if full or not changed:
+            return ChangeSource.UNKNOWN
+        confirmed: list[Command] = []
+        for name, value in changed.items():
+            commands = record.book.confirming(name, value)
+            if not commands:
+                return ChangeSource.EXTERNAL
+            confirmed.extend(commands)
+        _, newest = max(enumerate(confirmed), key=lambda item: (item[1].created_monotonic, item[0]))
+        return ChangeSource(newest.source.value)
 
     # --- hangs and resets (RD-U4-2) ---------------------------------------------------
 

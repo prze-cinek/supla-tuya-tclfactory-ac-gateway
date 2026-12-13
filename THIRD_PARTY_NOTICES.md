@@ -32,13 +32,24 @@ absent). They have not been reviewed by a lawyer; see the disclaimer in
 | idna | 3.21 | BSD-3-Clause | https://pypi.org/project/idna/ (dependency of requests) |
 | certifi | 2026.11.20 | MPL-2.0 | https://pypi.org/project/certifi/ (dependency of requests) |
 | charset-normalizer | 3.5.3 | MIT | https://pypi.org/project/charset-normalizer/ (dependency of requests) |
+| aiohttp | 3.14.5 | Apache-2.0 AND MIT | https://pypi.org/project/aiohttp/ (HTTP server of the local panel, unit U7) |
+| aiohappyeyeballs | 2.7.1 | PSF-2.0 | https://pypi.org/project/aiohappyeyeballs/ (dependency of aiohttp) |
+| aiosignal | 1.4.0 | Apache-2.0 | https://pypi.org/project/aiosignal/ (dependency of aiohttp) |
+| frozenlist | 1.8.0 | Apache-2.0 | https://pypi.org/project/frozenlist/ (dependency of aiohttp) |
+| multidict | 7.2.1 | Apache-2.0 | https://pypi.org/project/multidict/ (dependency of aiohttp) |
+| propcache | 0.5.4 | Apache-2.0 | https://pypi.org/project/propcache/ (dependency of aiohttp) |
+| yarl | 1.25.1 | Apache-2.0 | https://pypi.org/project/yarl/ (dependency of aiohttp) |
+| pyjwt | 2.15.1 | MIT | https://pypi.org/project/PyJWT/ (panel session tokens, unit U7) |
 
 The license texts of the runtime packages are in `LICENSES/`: `MIT.txt`,
 `PSF-2.0.txt`, `Apache-2.0.txt` and `BSD-3-Clause.txt` (cryptography is
 offered under either of the last two), `MIT-0.txt` (cffi) and `MPL-2.0.txt`
 (certifi). TinyTuya and its dependencies came with unit U3; the gateway uses
 only TinyTuya's local LAN protocol, never its cloud functions (which use
-requests). The wheels in the image also carry their own license files in
+requests). The panel packages of unit U7 use the same texts: aiohttp
+(`Apache-2.0.txt` and `MIT.txt`), aiohappyeyeballs (`PSF-2.0.txt`), aiosignal,
+frozenlist, multidict, propcache and yarl (`Apache-2.0.txt`), PyJWT
+(`MIT.txt`). The wheels in the image also carry their own license files in
 `site-packages`.
 
 ## Development and CI Python dependencies (not shipped in the image)
@@ -52,6 +63,7 @@ requests). The wheels in the image also carry their own license files in
 | cyclonedx-python-lib | 11.14.0 | Apache-2.0 | https://pypi.org/project/cyclonedx-python-lib/ |
 | defusedxml | 0.7.1 | PSF-2.0 | https://pypi.org/project/defusedxml/ |
 | filelock | 4.4.2 | MIT | https://pypi.org/project/filelock/ |
+| greenlet | 3.5.6 | MIT AND PSF-2.0 | https://pypi.org/project/greenlet/ (dependency of playwright) |
 | hypothesis | 6.173.0 | MPL-2.0 | https://pypi.org/project/hypothesis/ (property-based tests, unit U5) |
 | iniconfig | 2.3.1 | MIT | https://pypi.org/project/iniconfig/ |
 | librt | 0.17.0 | MIT | https://pypi.org/project/librt/ |
@@ -69,6 +81,7 @@ requests). The wheels in the image also carry their own license files in
 | pip-audit | 2.10.1 | Apache-2.0 | https://pypi.org/project/pip-audit/ |
 | pip-requirements-parser | 32.0.1 | MIT | https://pypi.org/project/pip-requirements-parser/ |
 | platformdirs | 4.14.10 | MIT | https://pypi.org/project/platformdirs/ |
+| playwright | 1.66.0 | Apache-2.0 | https://pypi.org/project/playwright/ (panel browser tests, unit U7; the browser runs in `PLAYWRIGHT_IMAGE`) |
 | pluggy | 1.7.0 | MIT | https://pypi.org/project/pluggy/ |
 | py-serializable | 2.2.0 | Apache-2.0 | https://pypi.org/project/py-serializable/ |
 | pygments | 2.21.0 | BSD-2-Clause | https://pypi.org/project/Pygments/ |
@@ -106,9 +119,32 @@ nothing is downloaded at build time (SD7). The MIT license text is in
 `LICENSES/MIT.txt`; the copyright lines are in the table. System libraries
 from Debian: OpenSSL 3 (Apache-2.0), yaml-cpp (MIT).
 
+## Panel interface files (shipped in the image, unit U7)
+
+The local panel has no build step; these files are in the repository as
+released, with their version and SHA-256 in
+`gateway/panel/static/VENDORED.json` (`tools/check_notices.py` checks both).
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| Tabler Icons | 3.58.0 | MIT, Copyright (c) 2020-2026 Paweł Kuna | https://tabler.io/icons, https://registry.npmjs.org/@tabler/icons/-/icons-3.58.0.tgz (29 outline icons as the SVG sprite `gateway/panel/static/icons/sprite.svg`; license text in `gateway/panel/static/icons/LICENSE`) |
+
+## Panel test and tool components (not shipped in the image, unit U7)
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| axe-core | 4.14.1 | MPL-2.0, Copyright (c) 2015 - 2026 Deque Systems, Inc. | https://github.com/dequelabs/axe-core, https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz (`tests/panel_browser/vendor/axe.min.js`, unchanged release file with its license header; version and SHA-256 in `tests/panel_browser/vendor/VENDORED.json`; browser tests only, never in the image) |
+| typescript | 5.9.3 | Apache-2.0 | https://www.npmjs.com/package/typescript (`tsc --checkJs` on the panel JavaScript; `tools/panel-ci/package-lock.json`, installed by `npm ci --ignore-scripts` in `NODE_IMAGE`) |
+
+The source code of axe-core, which the MPL-2.0 requires to be available, is
+at the source address above; the license text is in `LICENSES/MPL-2.0.txt`.
+The TypeScript license text is in `LICENSES/Apache-2.0.txt`.
+
 ## Tools run as containers (not shipped in the image)
 
 | Component | Version | License | Source |
 |---|---|---|---|
 | gitleaks | v8.30.1 | MIT | https://github.com/gitleaks/gitleaks (image pinned by digest in `Makefile`) |
 | osv-scanner | v2.7.1 | Apache-2.0 | https://github.com/google/osv-scanner (image pinned by digest in `Makefile`) |
+| node (image `node:22.24.0-bookworm-slim`) | 22.24.0 | MIT (Node.js; the image also holds Debian packages under their own licenses) | https://hub.docker.com/_/node (`NODE_IMAGE`, pinned by digest in `Makefile`; runs `npm ci`, `tsc` and `node --test` for unit U7) |
+| playwright/python (image `mcr.microsoft.com/playwright/python:v1.66.0-noble`) | v1.66.0 | Apache-2.0 (Playwright; Chromium and the Ubuntu packages in the image under their own licenses) | https://mcr.microsoft.com/en-us/artifact/mar/playwright/python (`PLAYWRIGHT_IMAGE`, pinned by digest in `Makefile`; the browser of `make panel-browser`, unit U7) |
