@@ -184,4 +184,12 @@ TEST(ChannelAdaptersTest, MeasurementShowsHumidityOnly) {
 }
 
 }  // namespace
+TEST(ChannelAdaptersTest, CaptionsNameTheFunction) {
+  EXPECT_EQ(ChannelCaption("Fresh", ""), "Fresh");
+  EXPECT_EQ(ChannelCaption("Fresh", "swing"), "Fresh - nawiew (swing)");
+  EXPECT_EQ(ChannelCaption("Fresh", "features.fresh_fan"), "Fresh - świeże powietrze");
+  EXPECT_EQ(ChannelCaption("Fresh", "features.eco_mode"), "Fresh - eco mode");
+  EXPECT_EQ(ChannelCaption("Fresh", "other"), "Fresh - other");
+}
+
 }  // namespace gateway

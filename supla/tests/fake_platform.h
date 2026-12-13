@@ -24,6 +24,7 @@ namespace gateway::testing {
 
 struct PortState {
   HvacSettings settings;
+  std::string caption;
   bool online = false;
   int applied = 0;
   int main_thermometer = kNoThermometer;
@@ -34,6 +35,7 @@ struct PortState {
 
 struct ThermometerState {
   std::uint8_t subdevice_id = 0;
+  std::string caption;
   std::optional<double> temperature;
   bool online = false;
   int updates = 0;
@@ -41,6 +43,7 @@ struct ThermometerState {
 
 struct ExtraState {
   ExtraChannel spec;
+  std::string caption;
   std::uint8_t subdevice_id = 0;
   std::optional<ExtraValue> value;  // what the channel holds (tests set it as the user)
   bool online = false;
@@ -81,6 +84,7 @@ class FakePort : public HvacPort {
   }
   HvacSettings Read() override { return state_->settings; }
   void SetOnline(bool online) override { state_->online = online; }
+  void SetCaption(const std::string& caption) override { state_->caption = caption; }
   bool ScheduleEnabled() override { return state_->schedule; }
   std::optional<ProgramPoint> CurrentProgram() override {
     return state_->schedule ? state_->program : std::nullopt;
@@ -102,6 +106,7 @@ class FakeExtra : public ExtraChannelPort {
   }
   std::optional<ExtraValue> Read() override { return state_->value; }
   void SetOnline(bool online) override { state_->online = online; }
+  void SetCaption(const std::string& caption) override { state_->caption = caption; }
 
  private:
   ExtraState* state_;
@@ -115,6 +120,7 @@ class FakeThermometer : public ThermometerPort {
     ++state_->updates;
   }
   void SetOnline(bool online) override { state_->online = online; }
+  void SetCaption(const std::string& caption) override { state_->caption = caption; }
 
  private:
   ThermometerState* state_;

@@ -73,7 +73,13 @@ class ExtraChannelPort {
   // The value the channel holds now (a change from SUPLA Cloud shows here).
   virtual std::optional<ExtraValue> Read() = 0;
   virtual void SetOnline(bool online) = 0;
+  // Name SUPLA Cloud gives the channel when it has none yet (initial caption).
+  virtual void SetCaption(const std::string& caption) = 0;
 };
+
+// The initial caption of a channel: the device name and a label of the function
+// ("" for the HVAC channel, "temperature" for the main thermometer).
+std::string ChannelCaption(const std::string& device_name, const std::string& function);
 
 // The adapter for spec from the kind table; null when there is none.
 std::unique_ptr<ExtraChannelPort> CreateAdapter(const ExtraChannel& spec, int channel_number,
@@ -94,6 +100,7 @@ class SwitchAdapter : public ExtraChannelPort {
   void Apply(const std::optional<ExtraValue>& confirmed) override;
   std::optional<ExtraValue> Read() override;
   void SetOnline(bool online) override;
+  void SetCaption(const std::string& caption) override;
   GatewayRelay& Relay() { return relay_; }
 
  private:
@@ -107,6 +114,7 @@ class LevelAdapter : public ExtraChannelPort {
   void Apply(const std::optional<ExtraValue>& confirmed) override;
   std::optional<ExtraValue> Read() override;
   void SetOnline(bool online) override;
+  void SetCaption(const std::string& caption) override;
   GatewayDimmer& Dimmer() { return dimmer_; }
 
  private:
@@ -122,6 +130,7 @@ class MeasurementAdapter : public ExtraChannelPort {
   void Apply(const std::optional<ExtraValue>& confirmed) override;
   std::optional<ExtraValue> Read() override;
   void SetOnline(bool online) override;
+  void SetCaption(const std::string& caption) override;
   Supla::Sensor::VirtualHygroMeter& Meter() { return meter_; }
 
  private:

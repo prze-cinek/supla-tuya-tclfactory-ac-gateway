@@ -404,6 +404,7 @@ void GatewayApp::BuildDevice(const DeviceEntry& entry, const std::vector<Planned
     }
     thermometer = planned.channel.number;
     device.thermometer = platform_->CreateThermometer(thermometer, entry.subdevice_id);
+    device.thermometer->SetCaption(ChannelCaption(entry.name, "temperature"));
     device.created.push_back(planned.channel);
   }
   if (entry.range_size < 2) {
@@ -417,12 +418,14 @@ void GatewayApp::BuildDevice(const DeviceEntry& entry, const std::vector<Planned
     const int number = planned.channel.number;
     if (planned.role == Planned::Role::kHvac) {
       device.port = platform_->CreateHvac(number, entry.subdevice_id, thermometer);
+      device.port->SetCaption(ChannelCaption(entry.name, ""));
     } else {
       const auto& spec = entry.extra_channels[planned.extra_index];
       auto port = platform_->CreateExtra(spec, number, entry.subdevice_id);
       if (!port) {
         continue;
       }
+      port->SetCaption(ChannelCaption(entry.name, spec.function));
       device.extras.push_back(Extra{spec, number, std::move(port), std::nullopt});
     }
     device.created.push_back(planned.channel);

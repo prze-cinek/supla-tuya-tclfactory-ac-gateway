@@ -203,6 +203,10 @@ void GatewayHvac::SetOnline(bool online) {
   }
 }
 
+void GatewayHvac::SetCaption(const std::string& caption) {
+  getChannel()->setInitialCaption(caption.c_str());
+}
+
 bool GatewayHvac::ScheduleEnabled() { return isWeeklyScheduleEnabled(); }
 
 std::optional<ProgramPoint> GatewayHvac::CurrentProgram() {
@@ -233,6 +237,10 @@ void GatewayThermometer::SetOnline(bool online) {
   } else {
     getChannel()->setStateOffline();
   }
+}
+
+void GatewayThermometer::SetCaption(const std::string& caption) {
+  getChannel()->setInitialCaption(caption.c_str());
 }
 
 }  // namespace gateway

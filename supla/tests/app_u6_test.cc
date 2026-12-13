@@ -94,6 +94,12 @@ TEST(U6AppTest, ChannelsFromTheSnapshotBeforeStartCloud) {
   EXPECT_EQ(record.extras.count(5), 0U);  // features.power_usage: no adapter
   EXPECT_EQ(log.Lines("WARNING", "no SUPLA channel for features.power_usage"), 1);
   EXPECT_EQ(record.begins, 1);
+  // Initial captions: the device name and a label of the function.
+  EXPECT_EQ(record.ports[0].caption, "Room test-ac-a");
+  EXPECT_EQ(record.thermometers[1].caption, "Room test-ac-a - temperatura");
+  EXPECT_EQ(record.extras[2].caption, "Room test-ac-a - wentylator");
+  EXPECT_EQ(record.extras[3].caption, "Room test-ac-a - fresh");
+  EXPECT_EQ(record.extras[4].caption, "Room test-ac-a - wilgotność");
 }
 
 // T8, BR1.4: an offline device has every channel offline; an inactive extra channel

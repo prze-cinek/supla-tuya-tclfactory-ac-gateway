@@ -9,6 +9,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -99,6 +101,33 @@ std::string ExtraKindOfType(std::int32_t type) {
   return "";
 }
 
+std::string ChannelCaption(const std::string& device_name, const std::string& function) {
+  // Polish labels: the captions show in the SUPLA app of the user.
+  static const std::array<std::pair<std::string_view, std::string_view>, 5> kLabels{{
+      {"temperature", "temperatura"},
+      {"fan_speed", "wentylator"},
+      {"swing", "nawiew (swing)"},
+      {"features.fresh_fan", "świeże powietrze"},
+      {"features.humidity_current", "wilgotność"},
+  }};
+  if (function.empty()) {
+    return device_name;
+  }
+  std::string label;
+  for (const auto& [key, text] : kLabels) {
+    if (function == key) {
+      label = std::string{text};
+      break;
+    }
+  }
+  if (label.empty()) {
+    constexpr std::string_view kFeatures = "features.";
+    label = function.rfind(kFeatures, 0) == 0 ? function.substr(kFeatures.size()) : function;
+    std::replace(label.begin(), label.end(), '_', ' ');
+  }
+  return device_name + " - " + label;
+}
+
 int LevelBrightness(std::size_t index, std::size_t count) {
   if (count == 0) {
     return 0;
@@ -166,6 +195,10 @@ std::optional<ExtraValue> SwitchAdapter::Read() { return ExtraValue(relay_.isOn(
 
 void SwitchAdapter::SetOnline(bool online) { SetState(relay_.getChannel(), online); }
 
+void SwitchAdapter::SetCaption(const std::string& caption) {
+  relay_.getChannel()->setInitialCaption(caption.c_str());
+}
+
 LevelAdapter::LevelAdapter(int channel_number, std::uint8_t subdevice_id)
     : dimmer_(channel_number, subdevice_id) {}
 
@@ -217,6 +250,10 @@ std::optional<ExtraValue> LevelAdapter::Read() {
 
 void LevelAdapter::SetOnline(bool online) { SetState(dimmer_.getChannel(), online); }
 
+void LevelAdapter::SetCaption(const std::string& caption) {
+  dimmer_.getChannel()->setInitialCaption(caption.c_str());
+}
+
 MeasurementAdapter::MeasurementAdapter(int channel_number, std::uint8_t subdevice_id) {
   Place(meter_.getChannel(), channel_number, subdevice_id);
   meter_.getChannel()->setNewValue(TEMPERATURE_NOT_AVAILABLE, HUMIDITY_NOT_AVAILABLE);
@@ -245,5 +282,9 @@ std::optional<ExtraValue> MeasurementAdapter::Read() {
 }
 
 void MeasurementAdapter::SetOnline(bool online) { SetState(meter_.getChannel(), online); }
+
+void MeasurementAdapter::SetCaption(const std::string& caption) {
+  meter_.getChannel()->setInitialCaption(caption.c_str());
+}
 
 }  // namespace gateway

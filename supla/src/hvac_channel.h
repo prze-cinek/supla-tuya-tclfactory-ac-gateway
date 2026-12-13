@@ -101,6 +101,8 @@ class HvacPort {
   virtual void Apply(const HvacSettings& settings) = 0;
   virtual HvacSettings Read() = 0;
   virtual void SetOnline(bool online) = 0;
+  // Name SUPLA Cloud gives the channel when it has none yet (initial caption).
+  virtual void SetCaption(const std::string& caption) = 0;
   virtual bool ScheduleEnabled() = 0;
   // nullopt unless the schedule is on and the clock is ready.
   virtual std::optional<ProgramPoint> CurrentProgram() = 0;
@@ -118,6 +120,8 @@ class ThermometerPort {
   // nullopt shows "no value" in SUPLA.
   virtual void SetTemperature(std::optional<double> celsius) = 0;
   virtual void SetOnline(bool online) = 0;
+  // Name SUPLA Cloud gives the channel when it has none yet (initial caption).
+  virtual void SetCaption(const std::string& caption) = 0;
 };
 
 // The real channel on top of supla-device's HvacBase.
@@ -128,6 +132,7 @@ class GatewayHvac : public Supla::Control::HvacBase, public HvacPort {
   void Apply(const HvacSettings& settings) override;
   HvacSettings Read() override;
   void SetOnline(bool online) override;
+  void SetCaption(const std::string& caption) override;
   bool ScheduleEnabled() override;
   std::optional<ProgramPoint> CurrentProgram() override;
 
@@ -142,6 +147,7 @@ class GatewayThermometer : public Supla::Sensor::VirtualThermometer, public Ther
   GatewayThermometer(int channel_number, std::uint8_t subdevice_id);
   void SetTemperature(std::optional<double> celsius) override;
   void SetOnline(bool online) override;
+  void SetCaption(const std::string& caption) override;
 };
 
 }  // namespace gateway
