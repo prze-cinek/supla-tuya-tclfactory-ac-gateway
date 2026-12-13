@@ -169,7 +169,17 @@ void SwitchAdapter::SetOnline(bool online) { SetState(relay_.getChannel(), onlin
 LevelAdapter::LevelAdapter(int channel_number, std::uint8_t subdevice_id)
     : dimmer_(channel_number, subdevice_id) {}
 
-void LevelAdapter::Bind(const ExtraChannel& spec) { values_ = spec.values; }
+void LevelAdapter::Bind(const ExtraChannel& spec) {
+  values_.clear();
+  has_off_ = false;
+  for (const auto& value : spec.values) {
+    if (value == kLevelOffValue) {
+      has_off_ = true;  // the slider turned off, not a step of the scale
+    } else {
+      values_.push_back(value);
+    }
+  }
+}
 
 void LevelAdapter::Apply(const std::optional<ExtraValue>& confirmed) {
   if (!confirmed) {
@@ -177,6 +187,10 @@ void LevelAdapter::Apply(const std::optional<ExtraValue>& confirmed) {
   }
   const auto* name = std::get_if<std::string>(&*confirmed);
   if (name == nullptr) {
+    return;
+  }
+  if (has_off_ && *name == kLevelOffValue) {
+    dimmer_.Show(0);
     return;
   }
   const auto found = std::find(values_.begin(), values_.end(), *name);
@@ -188,8 +202,14 @@ void LevelAdapter::Apply(const std::optional<ExtraValue>& confirmed) {
 }
 
 std::optional<ExtraValue> LevelAdapter::Read() {
+  if (has_off_ && dimmer_.Requested() == 0) {
+    return ExtraValue(std::string{kLevelOffValue});
+  }
   const auto index = LevelIndex(dimmer_.Requested(), values_.size());
   if (!index) {
+    if (has_off_) {
+      return ExtraValue(std::string{kLevelOffValue});
+    }
     return std::nullopt;
   }
   return ExtraValue(values_.at(*index));

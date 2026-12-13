@@ -15,17 +15,29 @@
 #   the remote and Smart Life (mute, low, mid_low, mid, mid_high, high,
 #   strong, auto); the order below is the order of the SUPLA level channel;
 # - features.fresh_fan (DP 102): device_read, capture session P1 saw the
-#   fresh-air fan step off, low, mid, strong, auto from the remote; it also
-#   follows the power (off when the unit is off);
+#   fresh-air fan step off, low, mid, strong, auto from the remote. Fresh has
+#   no on/off DP of its own: DP 102 = off is Fresh turned off, any other value
+#   is Fresh on at that speed; Smart Life "fresh off" set DP 102 to off and the
+#   remote "auto" turned it on again. DP 102 also follows the power (off when
+#   the unit is off). In SUPLA the value off is the level slider turned off
+#   (0 %); low, medium, high and auto are 25, 50, 75 and 100 %;
 # - current_temperature (DP 3) and features.humidity_current (DP 18):
 #   device_schema, read only.
 # Only functions with level 1-3 are writable (project rule).
 # target_temperature: the schema allows 160-880 (16.0-88.0 at scale 1, step
 # 5); the profile narrows it to 16-31 C with step 0.5 as a safety choice.
-# Left out (UNVERIFIED after capture session P1, the DPs that changed are
-# ambiguous): swing (DP 113 and 133 changed together with the fan), turbo
-# (DP 114 and 133), eco and quiet (DP 123), i_feel and fresh (no DP of their
-# own seen). DP 116 and DP 134 change by themselves (counters or clock).
+# - swing (DP 113 horizontal, DP 114 vertical, "0"/"1"): device_read, capture
+#   session P1 and the author's check: horizontal set DP 113 = "1", vertical
+#   set DP 114 = "1" after horizontal was turned off. DP 133 (a combined
+#   state, 0/1/2) changes with them and is not written. "both" was not seen.
+#   The first write test on the device confirms that DP 113/114 alone work.
+# - turbo is the fan speed strong and quiet is the fan speed mute (DP 5),
+#   both already in fan_speed (author's check).
+# Left out: eco (UNVERIFIED, DP 123 "0088"/"0089" changed the same way for
+# eco on and for quiet, which the author says turned eco off; probably a bit
+# field), i_feel (only in the remote, not visible locally) and fresh (no DP of
+# its own; it is DP 102 = off, see features.fresh_fan). DP 116 and DP 134
+# change by themselves (counter and clock).
 schema_version: 1
 profile:
   id: AC-like-Fresh
@@ -80,6 +92,16 @@ datapoints:
       medium_high: mid_high
       high: high
       turbo: strong
+    confidence: device_read
+    physical_confirmation: read
+  swing:
+    type: composite
+    dps: ["113", "114"]
+    writable: true
+    values:
+      "off": {"113": "0", "114": "0"}
+      horizontal: {"113": "1", "114": "0"}
+      vertical: {"113": "0", "114": "1"}
     confidence: device_read
     physical_confirmation: read
   features.fresh_fan:

@@ -146,6 +146,30 @@ TEST(ChannelAdaptersTest, LevelMapsValuesAndTheSlider) {
   EXPECT_FALSE(empty.Read().has_value());
 }
 
+// The value "off" is the slider turned off; the other values share 1-100 %.
+TEST(ChannelAdaptersTest, LevelOffValueIsTheSliderTurnedOff) {
+  LevelAdapter adapter(9, 2);
+  adapter.Bind(Spec("features.fresh_fan", "level", {"off", "low", "medium", "high", "auto"}));
+  adapter.Apply(ExtraValue(std::string("off")));
+  EXPECT_EQ(adapter.Dimmer().getChannel()->getValueBrightness(), 0);
+  adapter.Apply(ExtraValue(std::string("low")));
+  EXPECT_EQ(adapter.Dimmer().getChannel()->getValueBrightness(), 25);
+  adapter.Apply(ExtraValue(std::string("auto")));
+  EXPECT_EQ(adapter.Dimmer().getChannel()->getValueBrightness(), 100);
+  auto turned_off = Brightness(9, 0);
+  adapter.Dimmer().handleNewValueFromServer(&turned_off);
+  EXPECT_EQ(std::get<std::string>(*adapter.Read()), "off");
+  auto medium = Brightness(9, 50);
+  adapter.Dimmer().handleNewValueFromServer(&medium);
+  EXPECT_EQ(std::get<std::string>(*adapter.Read()), "medium");
+  auto lowest = Brightness(9, 1);
+  adapter.Dimmer().handleNewValueFromServer(&lowest);
+  EXPECT_EQ(std::get<std::string>(*adapter.Read()), "low");  // above 0 is never off
+  LevelAdapter only_off(10, 2);
+  only_off.Bind(Spec("features.fresh_fan", "level", {"off"}));
+  EXPECT_EQ(std::get<std::string>(*only_off.Read()), "off");
+}
+
 TEST(ChannelAdaptersTest, MeasurementShowsHumidityOnly) {
   MeasurementAdapter adapter(10, 3);
   EXPECT_FALSE(adapter.Read().has_value());

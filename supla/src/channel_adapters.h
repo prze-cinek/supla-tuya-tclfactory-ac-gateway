@@ -25,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "bridge_client.h"
@@ -51,6 +52,10 @@ std::string ExtraKindOfType(std::int32_t type);
 int LevelBrightness(std::size_t index, std::size_t count);
 // The value nearest to the brightness (a tie takes the higher one); nullopt for none.
 std::optional<std::size_t> LevelIndex(int brightness, std::size_t count);
+
+// A level value with this name is the slider turned off (brightness 0); the other
+// values share 1-100 % (for example a fresh-air fan: off, low, medium, high, auto).
+inline constexpr std::string_view kLevelOffValue = "off";
 
 class ExtraChannelPort {
  public:
@@ -106,7 +111,8 @@ class LevelAdapter : public ExtraChannelPort {
 
  private:
   GatewayDimmer dimmer_;
-  std::vector<std::string> values_;
+  std::vector<std::string> values_;  // the scale, without the "off" value
+  bool has_off_ = false;
 };
 
 class MeasurementAdapter : public ExtraChannelPort {

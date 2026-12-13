@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 import io
 import json
 import logging
@@ -252,6 +253,9 @@ async def test_eight_devices_from_two_files_without_blocking_the_loop(
     environ = {"GATEWAY_TRANSPORT": "fake", "GATEWAY_SECRET_STORE_PASSWORD": fake_secret("pw")}
     await add_panel_devices(paths, environ, panel_ids)
     loop = asyncio.get_running_loop()
+    # Garbage left by the earlier tests of a full run is collected first, so a
+    # collection pause of that garbage is not counted against the core.
+    gc.collect()
     loop.set_debug(True)
     loop.slow_callback_duration = 0.05
     caplog.set_level(logging.WARNING, logger="asyncio")

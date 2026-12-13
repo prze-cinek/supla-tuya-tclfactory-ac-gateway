@@ -77,11 +77,21 @@ przypuszczenie.
 - `FACT` (sesja P1, pilot i Smart Life): DP 1, 2, 4, 5 i 102 zmieniają się
   zgodnie z opisem w tabeli; profil `AC-like-Fresh` ma je jako zapisywalne
   z poziomem `device_read` (DP 1: `device_confirmed_change`).
+- `FACT` (sesja P1): Fresh nie ma osobnego włącznika. DP 102 = `off` to Fresh
+  wyłączony, każda inna wartość to Fresh włączony z tą prędkością (Smart Life
+  „fresh off” ustawił `off`, pilot `auto` włączył go ponownie).
 - `FACT`: DP 116 i DP 134 zmieniają się same (licznik i zegar); DP 3 zmienia
   się z temperaturą w pomieszczeniu, a DP 135 razem z zasilaniem.
-- UNVERIFIED: swing (zmiana DP 113 i 133 razem z wentylatorem), turbo (DP 114
-  i 133), eco i quiet (DP 123), i_feel i fresh (bez własnego DP). Te funkcje
-  zostają poza profilem do kolejnej sesji.
+- `FACT` (sesja P1 i sprawdzenie autora): swing poziomy to DP 113, swing
+  pionowy to DP 114 (`"0"`/`"1"`); DP 133 to wspólny stan (0/1/2), którego
+  bramka nie zapisuje. Turbo to prędkość wentylatora `strong`, a quiet to
+  `mute` (DP 5).
+- UNVERIFIED: eco. DP 123 zmienił się z `"0088"` na `"0089"` przy włączeniu
+  eco i tak samo przy quiet, który według autora wyłączył eco; to raczej pole
+  bitowe. Potrzebna krótka sesja `--steps eco,quiet` (włącz pilotem, wyłącz w
+  Smart Life).
+- I Feel działa tylko w pilocie (pilot wysyła swoje nastawy); lokalnie nie ma
+  flagi, więc bramka go nie obsługuje.
 - Uwaga techniczna: na protokole 3.3 odczyt stanu bywa częściowy (np. tylko
   DP 134); kreator `capture` scala odczyty z ostatnimi znanymi wartościami.
 
