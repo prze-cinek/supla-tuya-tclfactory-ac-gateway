@@ -101,6 +101,33 @@ def test_power_session_runs_to_completed() -> None:
     assert document["finished_at"] == "2026-12-11T09:02:00Z"
 
 
+def test_partial_status_frames_do_not_hide_changes() -> None:
+    """Regression (device session P1): a 3.3 device answered reads with one DP.
+
+    A partial first snapshot must not put every DP on the background list, and
+    a partial before snapshot must not hide the change seen in the after one.
+    """
+    clock_dp = '{"t":1,"s":false}'
+    full = {**FIRST, "134": clock_dp}
+    capture = CaptureEngine(
+        CaptureOptions(DEVICE, ("power",), window_s=15, baseline_s=30),
+        snap({"134": clock_dp}),
+        language="en",
+        session_id="s-1",
+        started_at="2026-12-11T09:00:00Z",
+        redaction=RedactionList(),
+    )
+    capture.initial()
+    capture.baseline_done([event(d134='{"t":2,"s":false}')], snap(full))
+    assert capture.background == ["134"]
+    capture.sub_step_started(snap({"3": 24}))
+    capture.answer(Done())
+    recorded = capture.window_done([], snap({**full, "1": False, "134": '{"t":3,"s":false}'}))
+    assert recorded.collected is not None
+    assert (recorded.collected.status, recorded.collected.changed) == ("single_dp", ("1",))
+    assert capture.steps[0]["changed_dps"] == {"1": {"before": True, "after": False}}
+
+
 def test_full_step_list_counts_22_sub_steps() -> None:
     capture = engine(STEPS)
     through_baseline(capture)

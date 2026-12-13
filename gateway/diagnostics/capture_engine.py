@@ -28,7 +28,7 @@ pass ``size_limit`` (1 MB) drops the newest details, sets
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from gateway.diagnostics.snapshots import Snapshot, diff_dps, encode_document, same_dp_value
@@ -224,6 +224,10 @@ class CaptureEngine:
         self.state = BASELINE
         self.background: list[str] = []
         self._first = first
+        # Last known value of every DP seen so far. A device on protocol 3.3 can
+        # answer a status read with a partial frame (for example only one DP),
+        # so every snapshot is merged into this view before it is compared.
+        self._known: dict[str, Any] = dict(first.dps)
         self._before: Snapshot | None = None
         self._awaiting_before = False
         self._baseline_done = False
@@ -288,9 +292,19 @@ class CaptureEngine:
     def baseline_done(self, events: Sequence[Mapping[str, Any]], after: Snapshot) -> Next:
         """The baseline window ended: DPs that changed by themselves become background."""
         self._require(BASELINE, awaiting_before=False)
-        changed = changed_dps(self._first, after, events, ())
+        known_before = dict(self._known)
+        merged_after = self._merge(after)
+        # Only a DP whose value was known before and differs counts as changed
+        # by itself; a DP first seen in the after snapshot is not a change.
+        changed = {
+            dp
+            for dp, value in merged_after.dps.items()
+            if dp in known_before and not same_dp_value(known_before[dp], value)
+        }
+        # The core publishes a raw event only for a real change, so every DP in a
+        # baseline event changed by itself.
         reported = {str(dp) for event in events for dp in event.get("changed", {})}
-        self.background = sorted(set(changed) | reported, key=dp_key)
+        self.background = sorted(changed | reported, key=dp_key)
         self._document["background_dps"] = self.background
         self._document["baseline"] = {
             "before": self._first.to_dict(),
@@ -303,7 +317,7 @@ class CaptureEngine:
     def sub_step_started(self, before: Snapshot) -> Next:
         """The before snapshot of the current sub-step was taken."""
         self._require(WAITING, awaiting_before=True)
-        self._before = before
+        self._before = self._merge(before)
         self._awaiting_before = False
         return Next(WAITING, prompt=self.current)
 
@@ -331,6 +345,7 @@ class CaptureEngine:
         before = self._before
         if prompt is None or before is None:  # pragma: no cover - set by sub_step_started
             raise InvalidStepActionError("no current step")
+        after = self._merge(after)
         changed = changed_dps(before, after, events, self.background)
         target = self._target
         if prompt.kind == "change":
@@ -367,11 +382,17 @@ class CaptureEngine:
             raise InvalidStepActionError(f"session already {self.state}")
         if not self._baseline_done:
             self._first = snapshot
+            self._known = {**self._known, **dict(snapshot.dps)}
             self.state = BASELINE
             return Next(BASELINE, wait_s=self.options.baseline_s)
         self.state = WAITING
         self._awaiting_before = True
         return self.sub_step_started(snapshot)
+
+    def _merge(self, snapshot: Snapshot) -> Snapshot:
+        """``snapshot`` completed with the last known values; updates the known view."""
+        self._known = {**self._known, **dict(snapshot.dps)}
+        return replace(snapshot, dps=dict(self._known))
 
     def finish(self, at: str) -> None:
         """Set ``finished_at`` before the last write of a finished session."""
