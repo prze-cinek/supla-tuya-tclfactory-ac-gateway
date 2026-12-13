@@ -25,7 +25,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Fazy 2 i 4: transport Tuya LAN, badania i diagnostyka (jednostka U3 `u3-tuya-research-diagnostics`) | ukończone lokalnie; `make check` zielone; sesje P1 i P2 czekają na autora | `u3-tuya-research-diagnostics` |
 | Fazy 3 i 7: kontrakt mostu v2, kanały dodatkowe, dokumenty i ADR 0003–0007 (jednostka U5 `u5-bridge-contract`) | ukończone lokalnie; `make check` zielone | `u5-bridge-contract` (`e828def`, `88a898b`) |
 | Faza 6: pełny proces SUPLA (jednostka U6 `u6-supla-gateway`) | ukończona lokalnie; `make check` zielone; przegląd kodu READY; sesje P1 i P2 czekają na autora | `u6-supla-gateway` (`d6b5429`) |
-| Faza 7: lokalny panel webowy (jednostka U7 `u7-local-panel`) | ukończona lokalnie; `make check` zielone; sesje P1 i P2 czekają na autora | `u7-local-panel` |
+| Faza 7: lokalny panel webowy (jednostka U7 `u7-local-panel`) | ukończona lokalnie; `make check` zielone; sesje P1 i P2 czekają na autora | `u7-local-panel` (`a9b0d33`) |
 
 ---
 
