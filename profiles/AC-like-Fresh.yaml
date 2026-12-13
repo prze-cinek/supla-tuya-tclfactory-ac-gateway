@@ -3,19 +3,29 @@
 # Every entry follows the evidence in docs/research/dps-evidence-table.md and
 # the levels of BR6.2:
 # - power (DP 1): device_confirmed_change, DP 1 = false turned the air
-#   conditioner off in the test of 2026-12-11;
-# - target_temperature (DP 2), current_temperature (DP 3), mode (DP 4) and
-#   features.humidity_current (DP 18): device_schema, in the cloud schema of
-#   the device and in the local read of 2026-12-11;
-# - fan_speed (DP 5): hypothesis, only the value low seen in the read.
+#   conditioner off in the test of 2026-12-11; capture session P1 of
+#   2026-12-13 saw DP 1 follow the remote and Smart Life (true/false);
+# - target_temperature (DP 2): device_read, capture session P1 saw DP 2 = the
+#   set temperature x 10 from the remote (24 C -> 240) and Smart Life
+#   (22 C -> 220, 25 C -> 250);
+# - mode (DP 4): device_read, capture session P1 saw every value from both
+#   the remote and Smart Life: cool=cold, heat=hot, dry=wet, fan=wind,
+#   auto=auto;
+# - fan_speed (DP 5): device_read, capture session P1 saw eight values from
+#   the remote and Smart Life (mute, low, mid_low, mid, mid_high, high,
+#   strong, auto); the order below is the order of the SUPLA level channel;
+# - features.fresh_fan (DP 102): device_read, capture session P1 saw the
+#   fresh-air fan step off, low, mid, strong, auto from the remote; it also
+#   follows the power (off when the unit is off);
+# - current_temperature (DP 3) and features.humidity_current (DP 18):
+#   device_schema, read only.
 # Only functions with level 1-3 are writable (project rule).
 # target_temperature: the schema allows 160-880 (16.0-88.0 at scale 1, step
 # 5); the profile narrows it to 16-31 C with step 0.5 as a safety choice.
-# mode: the DP values come from the schema; which model value each one is
-# (cool=cold, heat=hot, dry=wet, fan=wind) is a hypothesis from the codes
-# until the capture session P1 confirms it.
-# Swing and the fresh-air functions have no DP candidate yet and are left
-# out; propose-profile adds them after the capture session.
+# Left out (UNVERIFIED after capture session P1, the DPs that changed are
+# ambiguous): swing (DP 113 and 133 changed together with the fan), turbo
+# (DP 114 and 133), eco and quiet (DP 123), i_feel and fresh (no DP of their
+# own seen). DP 116 and DP 134 change by themselves (counters or clock).
 schema_version: 1
 profile:
   id: AC-like-Fresh
@@ -36,7 +46,7 @@ datapoints:
     minimum: 16
     maximum: 31
     step: 0.5
-    confidence: device_schema
+    confidence: device_read
     physical_confirmation: read
   current_temperature:
     dp: "3"
@@ -55,15 +65,34 @@ datapoints:
       dry: wet
       fan: wind
       auto: auto
-    confidence: device_schema
+    confidence: device_read
     physical_confirmation: read
   fan_speed:
     dp: "5"
     type: enum
-    writable: false
+    writable: true
     values:
+      auto: auto
+      silent: mute
       low: low
-    confidence: hypothesis
+      medium_low: mid_low
+      medium: mid
+      medium_high: mid_high
+      high: high
+      turbo: strong
+    confidence: device_read
+    physical_confirmation: read
+  features.fresh_fan:
+    dp: "102"
+    type: enum
+    writable: true
+    values:
+      "off": "off"
+      low: low
+      medium: mid
+      high: strong
+      auto: auto
+    confidence: device_read
     physical_confirmation: read
   features.humidity_current:
     dp: "18"

@@ -29,14 +29,14 @@ przypuszczenie.
 | Rodzina | DP | Kod ze schematu | Typ | Zakres | Wartość z odczytu | Znaczenie | Poziom dowodu |
 |---|---|---|---|---|---|---|---|
 | B | 1 | `switch` | bool | — | `true` | zasilanie; `false` wyłącza (test) | `device_confirmed_change` |
-| B | 2 | `temp_set` | int, °C | 160–880, `scale` 1, krok 5 | `230` | temperatura zadana, 23,0 °C | `device_schema` |
+| B | 2 | `temp_set` | int, °C | 160–880, `scale` 1, krok 5 | `230` | temperatura zadana, 23,0 °C; sesja P1: wartość = °C × 10 z pilota i Smart Life | `device_read` |
 | B | 3 | `temp_current` | int, °C | `scale` 0 | `24` | temperatura w pomieszczeniu, 24 °C | `device_schema` |
-| B | 4 | `mode` | enum | `cold`, `hot`, `wet`, `wind`, `auto` | `"hot"` | tryb pracy | `device_schema` |
-| B | 5 | — | string (inferred) | — | `"low"` | prędkość wentylatora (HYPOTHESIS) | `device_read` |
+| B | 4 | `mode` | enum | `cold`, `hot`, `wet`, `wind`, `auto` | `"hot"` | tryb pracy; sesja P1: `cold` = chłodzenie, `hot` = grzanie, `wet` = osuszanie, `wind` = wentylator, `auto` (pilot i Smart Life) | `device_read` |
+| B | 5 | — | string (inferred) | — | `"low"` | prędkość wentylatora; sesja P1: `mute`, `low`, `mid_low`, `mid`, `mid_high`, `high`, `strong`, `auto` (pilot i Smart Life) | `device_read` |
 | B | 18 | `humidity_current` | int | — | `0` | wilgotność w pomieszczeniu | `device_schema` |
 | B | 20 | — | int (inferred) | — | `0` | UNVERIFIED | `device_read` |
 | B | 101 | — | int (inferred) | — | `0` | UNVERIFIED | `device_read` |
-| B | 102 | — | string (inferred) | — | `"low"` | inna funkcja, np. wentylator świeżego powietrza (HYPOTHESIS) | `device_read` |
+| B | 102 | — | string (inferred) | — | `"low"` | wentylator świeżego powietrza; sesja P1: `off`, `low`, `mid`, `strong`, `auto` z pilota; `off` przy wyłączonym klimatyzatorze | `device_read` |
 | B | 103 | — | bool (inferred) | — | `false` | UNVERIFIED | `device_read` |
 | B | 105 | — | string (inferred) | — | `"off"` | inna funkcja (HYPOTHESIS) | `device_read` |
 | B | 110 | — | int (inferred) | — | `21107327` | UNVERIFIED | `device_read` |
@@ -71,6 +71,19 @@ przypuszczenie.
   z jedną znaną wartością `low` i poziomem `hypothesis`, bo przypisanie
   funkcji wentylatora nie jest potwierdzone. `fan_speed` nie jest
   zapisywalny do potwierdzenia w sesji `capture`.
+
+### Sesja capture P1 (2026-12-13)
+
+- `FACT` (sesja P1, pilot i Smart Life): DP 1, 2, 4, 5 i 102 zmieniają się
+  zgodnie z opisem w tabeli; profil `AC-like-Fresh` ma je jako zapisywalne
+  z poziomem `device_read` (DP 1: `device_confirmed_change`).
+- `FACT`: DP 116 i DP 134 zmieniają się same (licznik i zegar); DP 3 zmienia
+  się z temperaturą w pomieszczeniu, a DP 135 razem z zasilaniem.
+- UNVERIFIED: swing (zmiana DP 113 i 133 razem z wentylatorem), turbo (DP 114
+  i 133), eco i quiet (DP 123), i_feel i fresh (bez własnego DP). Te funkcje
+  zostają poza profilem do kolejnej sesji.
+- Uwaga techniczna: na protokole 3.3 odczyt stanu bywa częściowy (np. tylko
+  DP 134); kreator `capture` scala odczyty z ostatnimi znanymi wartościami.
 
 ## Rodzina A (profil `AC-like-Teta`)
 
