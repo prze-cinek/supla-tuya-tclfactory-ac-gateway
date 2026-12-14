@@ -208,7 +208,7 @@ class Secrets:
     docker_pair: tuple[str, str] = field(default_factory=lambda: token_pair("e2d"))
     panel_pair: tuple[str, str] = field(default_factory=lambda: token_pair("e2p"))
     email: str = field(default_factory=lambda: f"e2e-{secrets.token_hex(6)}@example.invalid")
-    server: str = "127.0.0.1"
+    server: str = "127.0.0.2"  # loopback of the container, nothing listens; not the panel address
 
     def device_values(self) -> list[str]:
         return [
