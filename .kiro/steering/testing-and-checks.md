@@ -4,7 +4,7 @@ inclusion: always
 
 # Testing and checks
 
-Run from `<repo>`. Details:
+Run from the repository root. Details:
 `docs/dev/development.md`. `make help` lists every target.
 
 ## Which command for which change

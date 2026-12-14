@@ -82,7 +82,7 @@ Wersja angielska to `docs/dev/rules.md` i ma te same sekcje.
 - Przed niszczącymi operacjami git albo Docker (reset, force push, usuwanie
   danych albo wolumenów) pytaj.
 - ALWAYS podawaj autorowi pełne, bezwzględne ścieżki do plików, o których
-  mówisz (np. `<repo>/.env`), a nie tylko nazwę
+  mówisz (np. `/home/<user>/<repo>/.env`), a nie tylko nazwę
   pliku albo ścieżkę względną.
 - Z autorem rozmawiamy po polsku; dokumenty są po angielsku z polskim
   bliźniakiem (`*.pl.md`) o tych samych sekcjach. Codzienne zmiany

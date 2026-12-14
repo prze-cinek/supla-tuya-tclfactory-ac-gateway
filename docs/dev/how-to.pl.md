@@ -1,7 +1,7 @@
 # Przepisy na typowe zmiany
 
 Przepisy krok po kroku na typowe zmiany. Każde polecenie uruchamiasz z
-katalogu głównego repozytorium `<repo>`. Przed
+katalogu głównego repozytorium. Przed
 commitem uruchom `make check` (zob. `docs/dev/development.pl.md`). Wersja
 angielska to `docs/dev/how-to.md` i ma te same sekcje.
 

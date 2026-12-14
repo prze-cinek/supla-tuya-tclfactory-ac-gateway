@@ -1,9 +1,8 @@
 # Development
 
 How to set up the tools, run the full gate and the fast loops, and what the
-coverage floors are. Every command runs from the repository root
-`<repo>`. The Polish version is
-`docs/dev/development.pl.md` and has the same sections.
+coverage floors are. Every command runs from the repository root. The
+Polish version is `docs/dev/development.pl.md` and has the same sections.
 
 <!-- section: setup -->
 ## Setup

@@ -1,7 +1,7 @@
 # How-to recipes
 
 Step-by-step recipes for the usual changes. Every command runs from the
-repository root `<repo>`. Before a commit, run
+repository root. Before a commit, run
 `make check` (see `docs/dev/development.md`). The Polish version is
 `docs/dev/how-to.pl.md` and has the same sections.
 

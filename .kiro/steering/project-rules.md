@@ -17,7 +17,7 @@ follow it as well. Full text: `docs/dev/rules.md`.
   headings in step (`tools/check_doc_sections.py`). Refresh the Polish text
   only when the author asks or before a release.
 - Always give the author full absolute paths of files you mention, for
-  example `<repo>/.env`, never just a name.
+  example `/home/<user>/<repo>/.env`, never just a name.
 
 ## Secrets and private files
 

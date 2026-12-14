@@ -777,10 +777,10 @@ Nowe testy (88 w plikach U3):
 
 Sesja P1, klimatyzator Fresh (rodzina B):
 
-1. W `<repo>/.env` ustaw
+1. W `.env` ustaw
    `GATEWAY_TRANSPORT=tinytuya` oraz dwie zmienne z sekretami Fresh, np.
    `FRESH_DEVICE_ID=...` i `FRESH_LOCAL_KEY=...` (plik jest poza git).
-2. W `<repo>/config/gateway.yaml` dodaj
+2. W `config/gateway.yaml` dodaj
    urządzenie z profilem `diagnostic-only`:
 
    ```yaml
@@ -795,7 +795,7 @@ Sesja P1, klimatyzator Fresh (rodzina B):
    ```
 
 3. Uruchom bramkę: `docker compose up -d` w
-   `<repo>`.
+   katalogu repozytorium.
 4. Sprawdź połączenie i odczyt:
    `docker exec -it supla-tuya-gateway gateway list-devices --lang pl` i
    `docker exec -it supla-tuya-gateway gateway inspect --device fresh --lang pl`.
@@ -804,12 +804,12 @@ Sesja P1, klimatyzator Fresh (rodzina B):
    Każdą funkcję zmień najpierw pilotem, potem w Smart Life; `s` pomija
    krok, `q` kończy i zapisuje.
 6. Skopiuj wyniki na komputer: `make diagnostics-export` w
-   `<repo>`. Pliki trafią do
-   `<repo>/build/diagnostics/`.
+   katalogu repozytorium. Pliki trafią do
+   `build/diagnostics/`.
 7. Zaproponuj profil (na hoście; schemat chmury zostaje poza repozytorium):
-   `uv run gateway propose-profile --capture build/diagnostics/capture-*.json --schema <repo>/helpers/devices.json --profile-id AC-like-Fresh --out build/diagnostics/AC-like-Fresh.proposed.yaml`,
+   `uv run gateway propose-profile --capture build/diagnostics/capture-*.json --schema helpers/devices.json --profile-id AC-like-Fresh --out build/diagnostics/AC-like-Fresh.proposed.yaml`,
    potem `uv run gateway validate-profile build/diagnostics/AC-like-Fresh.proposed.yaml`.
-   Porównaj propozycję z `<repo>/profiles/AC-like-Fresh.yaml`.
+   Porównaj propozycję z `profiles/AC-like-Fresh.yaml`.
 8. Po decyzji zmień `profile: diagnostic-only` na `profile: AC-like-Fresh` i
    zrestartuj bramkę; numery kanałów zostają te same.
 
@@ -1348,7 +1348,7 @@ startu: zgoda autora po podsumowaniu A–G tej fazy.
 
 ## Dokumentacja (poza AI-DLC)
 
-Nowe dokumenty (EN i PL): `<repo>/README.md`, `<repo>/docs/user/` (index, install, tuya-keys, device-discovery-and-capture, supla, panel, operations, troubleshooting), `<repo>/docs/dev/` (index, development, how-to, rules) i pliki steering Kiro `<repo>/.kiro/steering/{project-rules,architecture-map,testing-and-checks,device-profiles,panel-ui}.md`.
+Nowe dokumenty (EN i PL): `README.md`, `docs/user/` (index, install, tuya-keys, device-discovery-and-capture, supla, panel, operations, troubleshooting), `docs/dev/` (index, development, how-to, rules) i pliki steering Kiro `.kiro/steering/{project-rules,architecture-map,testing-and-checks,device-profiles,panel-ui}.md`.
 
 ---
 

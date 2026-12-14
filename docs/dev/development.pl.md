@@ -2,7 +2,7 @@
 
 Jak przygotować narzędzia, uruchomić pełną bramkę jakości i szybkie pętle
 testów oraz jakie są progi pokrycia. Każde polecenie uruchamiasz z katalogu
-głównego repozytorium `<repo>`. Wersja
+głównego repozytorium. Wersja
 angielska to `docs/dev/development.md` i ma te same sekcje.
 
 <!-- section: setup -->

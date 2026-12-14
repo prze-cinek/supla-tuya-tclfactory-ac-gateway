@@ -80,7 +80,7 @@ same sections.
 - Ask before destructive git or Docker actions (reset, force push, deleting
   data or volumes).
 - Always give the author full absolute paths of the files you talk about
-  (for example `<repo>/.env`), not just a file
+  (for example `/home/<user>/<repo>/.env`), not just a file
   name.
 - Talk to the author in Polish; documents are in English with a Polish twin
   (`*.pl.md`) that has the same sections. Everyday changes update the English
