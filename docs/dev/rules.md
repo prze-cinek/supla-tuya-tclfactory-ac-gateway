@@ -2,7 +2,8 @@
 
 These rules must never be broken, whoever changes the code and with
 whichever tool. They come from the affirmed team and project rules in
-`aidlc/spaces/default/memory/team.md` and `project.md` (in Polish there) and
+`aidlc/spaces/default/memory/team.md` and `project.md` (in Polish there; a
+local AI-DLC record, not in the repository) and
 from `SECURITY.md`. The Polish version is `docs/dev/rules.pl.md` and has the
 same sections.
 

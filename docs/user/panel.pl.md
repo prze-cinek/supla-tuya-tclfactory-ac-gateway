@@ -108,7 +108,9 @@ ten adres do `.env`:
 GATEWAY_PANEL_PUBLIC_ORIGIN=https://panel.lan
 ```
 
-Bez tego każda zmiana przez proxy jest odrzucana (403). Proxy musi
+Najpierw ustaw hasło panelu: proxy przekierowujące na `127.0.0.1:9040`
+wystawiłoby inaczej otwarty panel do sieci. Bez ustawienia adresu każda
+zmiana przez proxy jest odrzucana (403). Proxy musi
 przekazywać nagłówki `Host`, `Origin` i `X-Requested-With` i nie może
 buforować `/events`. Przykład dla nginx jest w `docs/panel.pl.md`.
 

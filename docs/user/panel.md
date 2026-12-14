@@ -109,7 +109,9 @@ add that address to `.env`:
 GATEWAY_PANEL_PUBLIC_ORIGIN=https://panel.lan
 ```
 
-Without it, every change through the proxy is refused (403). The proxy must
+Set a panel password first: a proxy that forwards to `127.0.0.1:9040`
+would otherwise expose the open panel to your network. Without the origin
+setting, every change through the proxy is refused (403). The proxy must
 pass the headers `Host`, `Origin` and `X-Requested-With` and must not buffer
 `/events`. An nginx example is in `docs/panel.md`.
 

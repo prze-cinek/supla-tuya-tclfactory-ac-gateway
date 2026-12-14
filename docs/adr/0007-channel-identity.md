@@ -5,7 +5,7 @@
 - **Wymagania:** FR5.3, US2.5 (AC2.5.3), US7.4 (AC7.4.1), NFR8.15–NFR8.17,
   NFR3.26
 - **Źródła:** ADR 0001 (pkt 2 i 4; `FACT` SDA 5.3),
-  `aidlc/spaces/default/intents/261210-supla-tuya-gateway/construction/u5-bridge-contract/functional-design/rules.md`
+  (lokalny zapis AI-DLC, poza repozytorium) `aidlc/spaces/default/intents/261210-supla-tuya-gateway/construction/u5-bridge-contract/functional-design/rules.md`
   (BR2), `gateway/registry/channels.py`, `docs/ipc-protocol.pl.md`
 
 Etykiety: `FACT`, `UNVERIFIED`, `HYPOTHESIS`, `REQUIRES_PHYSICAL_DEVICE`.

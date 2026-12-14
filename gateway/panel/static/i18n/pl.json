@@ -312,7 +312,7 @@
   "wizard.error_id_format": "Dozwolone są małe litery, cyfry i myślniki.",
   "wizard.error_id_exists": "To urządzenie już istnieje.",
   "wizard.info_reserved": "Odzyskasz poprzedni zakres kanałów w SUPLI.",
-  "wizard.error_ipv4": "Wpisz adres IPv4, np. 192.168.1.101.",
+  "wizard.error_ipv4": "Wpisz adres IPv4, np. 192.168.1.50.",
   "wizard.error_profile": "Nieznany profil albo profil tylko do testów.",
   "wizard.error_protocol": "Wybierz wersję z listy.",
   "wizard.error_rejected_field": "Bramka odrzuciła tę wartość. Sprawdź ją.",

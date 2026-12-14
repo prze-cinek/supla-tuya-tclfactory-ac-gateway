@@ -64,3 +64,5 @@ follow it as well. Full text: `docs/dev/rules.md`.
   (`.kiro/steering/aidlc-*.md`, `.kiro/agents/`, `.kiro/skills/`,
   `.kiro/hooks/`, `.kiro/tools/`, `.kiro/sensors/`, `.kiro/knowledge/`).
 - Do not run `aidlc` commands unless the author asks.
+- Never commit or force-add (`git add -f`) anything under `aidlc/`: it is
+  ignored and stays local (it holds the author's name and paths).

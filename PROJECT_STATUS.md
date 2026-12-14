@@ -7,6 +7,9 @@ polecenia i testy, wyniki, ograniczenia, `UNVERIFIED`,
 `REQUIRES_PHYSICAL_DEVICE` i następny etap. Po każdej fazie powstaje też
 podsumowanie A–G według szablonu na końcu pliku.
 
+Ścieżki `aidlc/...` w tym pliku i w ADR prowadzą do lokalnego zapisu AI-DLC,
+który nie jest częścią repozytorium (ignoruje go `.gitignore`).
+
 Oznaczenia w dokumentach badawczych i ADR:
 
 - `FACT`: potwierdzone źródłem (plik i tag albo link).

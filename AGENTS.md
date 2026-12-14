@@ -59,3 +59,11 @@ Commit the `aidlc/` workspace tree — the record (state, the per-clone audit sh
 - `aidlc/spaces/*/intents/*/.aidlc-*` (the record's `.aidlc-engine/` framework state)
 - harness-local files your harness's shipped `.gitignore` block adds
 <!-- END AI-DLC:agents -->
+
+## This repository: the AI-DLC record stays local
+
+In this repository `aidlc/` is ignored by git and never published: it holds
+the author's name and machine paths. Never commit it and never force-add
+anything under it (`git add -f`). The engine in `.kiro/` is versioned.
+References to `aidlc/...` in `docs/` and `PROJECT_STATUS.md` point to that
+local record.

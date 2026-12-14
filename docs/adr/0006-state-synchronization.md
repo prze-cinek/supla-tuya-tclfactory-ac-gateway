@@ -5,7 +5,7 @@
 - **Wymagania:** FR4.1–FR4.8, FR6.2, NFR1, NFR8, BR4 (U4)
 - **Źródła:** `gateway/state/statesync.py`, `gateway/state/supervisor.py`,
   `gateway/state/batches.py`, `gateway/state/watchdog.py`,
-  `aidlc/spaces/default/intents/261210-supla-tuya-gateway/inception/domain-design/decisions.md`
+  (lokalny zapis AI-DLC, poza repozytorium) `aidlc/spaces/default/intents/261210-supla-tuya-gateway/inception/domain-design/decisions.md`
   (ADR-005), `docs/ipc-protocol.pl.md`
 
 Etykiety: `FACT`, `UNVERIFIED`, `HYPOTHESIS`, `REQUIRES_PHYSICAL_DEVICE`.

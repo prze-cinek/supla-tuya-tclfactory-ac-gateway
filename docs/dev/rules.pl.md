@@ -2,7 +2,8 @@
 
 Tych zasad nigdy nie wolno łamać, niezależnie od tego, kto zmienia kod i
 jakim narzędziem. Pochodzą z zatwierdzonych zasad zespołu i projektu w
-`aidlc/spaces/default/memory/team.md` i `project.md` oraz z `SECURITY.md`.
+`aidlc/spaces/default/memory/team.md` i `project.md` (lokalny zapis AI-DLC,
+poza repozytorium) oraz z `SECURITY.md`.
 Wersja angielska to `docs/dev/rules.md` i ma te same sekcje.
 
 <!-- section: secrets -->

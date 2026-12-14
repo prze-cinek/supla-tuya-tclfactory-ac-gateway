@@ -312,7 +312,7 @@
   "wizard.error_id_format": "Use lowercase letters, digits and hyphens.",
   "wizard.error_id_exists": "This device already exists.",
   "wizard.info_reserved": "You get the previous SUPLA channel range back.",
-  "wizard.error_ipv4": "Enter an IPv4 address, e.g. 192.168.1.101.",
+  "wizard.error_ipv4": "Enter an IPv4 address, e.g. 192.168.1.50.",
   "wizard.error_profile": "Unknown profile or a profile for tests only.",
   "wizard.error_protocol": "Choose a version from the list.",
   "wizard.error_rejected_field": "The gateway rejected this value. Check it.",

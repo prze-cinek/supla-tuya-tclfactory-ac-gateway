@@ -5,7 +5,7 @@
 - **Wymagania:** FR5.1, FR6.1, FR6.4, NFR3, NFR8, BR7.1, BR7.2
 - **Źródła:** ADR 0002 (język integracji), `docs/research/licensing.md`
   („LIC”), `gateway/runtime.py`, `Dockerfile`, `docker-compose.yml`,
-  `aidlc/spaces/default/intents/261210-supla-tuya-gateway/inception/domain-design/decisions.md`
+  (lokalny zapis AI-DLC, poza repozytorium) `aidlc/spaces/default/intents/261210-supla-tuya-gateway/inception/domain-design/decisions.md`
   (ADR-001, ADR-002)
 
 Etykiety: `FACT`, `UNVERIFIED`, `HYPOTHESIS`, `REQUIRES_PHYSICAL_DEVICE`.
