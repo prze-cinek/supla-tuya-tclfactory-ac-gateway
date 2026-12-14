@@ -188,20 +188,23 @@ ponownego rozpatrzenia ADR 0004.
 <!-- section: release -->
 ## Wydanie obrazu
 
-1. `make check` jest zielone na czystym drzewie roboczym.
-2. Budowa z tagiem wersji (semver):
+1. `make check` jest zielone na czystym drzewie, CI na `main` jest zielone.
+2. `version` w `pyproject.toml` i sekcja `## [X.Y.Z]` w `CHANGELOG.md`
+   opisują wydanie (format danych, kanały SUPLA, powrót).
+3. Oznacz commit na `main` tagiem i wypchnij tag:
 
    ```bash
-   make image GATEWAY_IMAGE_TAG=v0.1.0
    git tag v0.1.0
+   git push origin v0.1.0
    ```
 
-   Obraz dostaje `gateway:v0.1.0` i `gateway:<sha>`.
-3. Dla NAS: `make image-export` zapisuje `dist/gateway-<sha>.tar.gz`;
-   zachowaj starsze archiwa na wypadek powrotu.
-4. Zapisz wersję w `PROJECT_STATUS.md`.
+4. `.github/workflows/release.yml` sprawdza, czy tag zgadza się z wersją,
+   jest na `main` i ma sekcję w changelogu, buduje obraz bez cache,
+   uruchamia `make e2e` i wypycha `ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0` oraz `:latest`.
+   Podsumowanie joba pokazuje digest.
+5. Tylko za pierwszym razem: na GitHubie, w ustawieniach pakietu, zmień
+   widoczność pakietu na publiczną (nowy pakiet jest prywatny).
 
-Publikacja w GitHub Container Registry (GHCR) przyjdzie później, gdy
-wszystko zadziała lokalnie: tagi semver i SHA commita, uruchamiane przez
-autora utworzeniem tagu git. Do tego czasu obrazy są budowane tylko lokalnie.
-Obraz jest dla amd64; arm64 później.
+Bez publikacji `make image-export` nadal zapisuje
+`dist/gateway-<sha>.tar.gz` do ręcznego skopiowania na NAS. Obraz jest
+tylko dla amd64.

@@ -465,6 +465,49 @@ def test_env_example_names_every_compose_variable() -> None:
         assert values[key] == "", f"{key} must stay empty in the example"
 
 
+def _release_workflow() -> dict[Any, Any]:
+    path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
+    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert isinstance(loaded, dict)
+    return loaded
+
+
+def test_release_workflow_runs_only_for_version_tags() -> None:
+    """Publishing starts only from a pushed vX.Y.Z tag, never from a pull request."""
+    workflow = _release_workflow()
+    triggers = workflow[True]  # PyYAML reads the key ``on`` as True
+    assert set(triggers) == {"push"}
+    assert triggers["push"] == {"tags": ["v*.*.*"]}
+    assert workflow["concurrency"]["cancel-in-progress"] is False
+
+
+def test_release_workflow_permissions_are_minimal() -> None:
+    workflow = _release_workflow()
+    assert workflow["permissions"] == {"contents": "read"}
+    jobs = workflow["jobs"]
+    assert set(jobs) == {"publish"}
+    assert jobs["publish"]["permissions"] == {"contents": "read", "packages": "write"}
+    checkout = jobs["publish"]["steps"][0]
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"]["persist-credentials"] is False
+
+
+def test_release_workflow_tests_before_it_pushes() -> None:
+    """The version check, the image check and e2e all run before the login and the push."""
+    steps = [step.get("run", "") for step in _release_workflow()["jobs"]["publish"]["steps"]]
+    joined = "\n".join(steps)
+    order = [
+        joined.index('"$TAG" != "v$version"'),
+        joined.index("make image"),
+        joined.index("make e2e"),
+        joined.index("docker login ghcr.io"),
+        joined.index('docker push "$IMAGE:$VERSION"'),
+    ]
+    assert order == sorted(order)
+    assert "--password-stdin" in joined
+    assert "${{" not in joined, "context values reach run scripts only through env"
+
+
 def test_version_file_parsing() -> None:
     pin = check_submodule.parse_version_file(
         f"# comment\ntag = v26.12\nsha={FULL_SHA}\nurl=https://example.invalid/x.git\n"

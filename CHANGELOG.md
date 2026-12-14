@@ -27,6 +27,10 @@ First version for one NAS with Docker Compose.
   `/usr/share/doc/supla-tuya-gateway/`.
 - Compose: `restart: unless-stopped`, `GATEWAY_IMAGE` (full image name for
   pinning and rollback), `GATEWAY_CONTAINER_NAME`.
+- Release workflow: a `vX.Y.Z` tag builds, tests and publishes
+  `ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:X.Y.Z` (linux/amd64).
+- Panel without a password listens on `127.0.0.1` unless
+  `GATEWAY_PANEL_BIND` is set.
 
 ### Security
 

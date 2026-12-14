@@ -178,20 +178,24 @@ version; a breaking change would need ADR 0004 to be revisited.
 <!-- section: release -->
 ## Release an image
 
-1. `make check` is green on a clean tree.
-2. Build with a version tag (semver):
+1. `make check` is green on a clean tree, CI on `main` is green.
+2. `version` in `pyproject.toml` and a `## [X.Y.Z]` section in
+   `CHANGELOG.md` describe the release (data format, SUPLA channels,
+   rollback).
+3. Tag the commit on `main` and push the tag:
 
    ```bash
-   make image GATEWAY_IMAGE_TAG=v0.1.0
    git tag v0.1.0
+   git push origin v0.1.0
    ```
 
-   The image gets `gateway:v0.1.0` and `gateway:<sha>`.
-3. For the NAS: `make image-export` writes `dist/gateway-<sha>.tar.gz`; keep
-   older archives for rollback.
-4. Record the version in `PROJECT_STATUS.md`.
+4. `.github/workflows/release.yml` checks that the tag matches the version,
+   is on `main` and has a changelog section, builds the image without cache,
+   runs `make e2e` and pushes `ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0` and `:latest`.
+   The job summary shows the digest.
+5. The first time only: on GitHub, package settings, set the package
+   visibility to public (a new package is private).
 
-Publishing to GitHub Container Registry (GHCR) comes later, once everything
-works locally: tags semver and commit SHA, started by the author by pushing
-a git tag. Until then images are only built locally. The image is amd64;
-arm64 comes later.
+Without publishing, `make image-export` still writes
+`dist/gateway-<sha>.tar.gz` for a manual copy to the NAS. The image is amd64
+only.

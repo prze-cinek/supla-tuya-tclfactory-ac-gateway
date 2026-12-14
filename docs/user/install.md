@@ -72,6 +72,19 @@ On the NAS, set `GATEWAY_IMAGE_TAG=<sha>` in `.env` (step 5), so you always
 know which version runs. Keep at least the current and the previous
 `gateway-<sha>.tar.gz` for a rollback.
 
+### 2c. Download a published version (simplest)
+
+Released versions are on GitHub Container Registry (linux/amd64 only). On
+the NAS, set in `.env` (step 5) the version you want:
+
+```bash
+GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0
+```
+
+and `docker compose pull` downloads it before the start. The versions and
+what changed are in `CHANGELOG.md`. Prefer a fixed version over `latest`, so
+an update happens only when you change `.env`.
+
 <!-- section: layout -->
 ## 3. Folder layout
 

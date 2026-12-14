@@ -43,6 +43,7 @@ GIT_SHA := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo nogit)
 # (not the build time, so the same commit gives the same labels).
 RELEASE_VERSION = $(shell sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
 VCS_REF = $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
+SOURCE_URL ?=
 BUILD_DATE = $(shell TZ=UTC git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd 2>/dev/null || echo 1970-01-01T00:00:00Z)
 IMAGE_DIR := build/image
 # Layer cache for `make image`. CI sets these to type=gha (cicd-pipeline.md);
@@ -232,6 +233,7 @@ image: ## Step 8: pin check, build the image, check its files and scan it for se
 	  --build-arg RELEASE_VERSION=$(RELEASE_VERSION) \
 	  --build-arg VCS_REF=$(VCS_REF) \
 	  --build-arg BUILD_DATE=$(BUILD_DATE) \
+	  --build-arg SOURCE_URL=$(SOURCE_URL) \
 	  --tag gateway:$(GATEWAY_IMAGE_TAG) --tag gateway:$(GIT_SHA) .
 	@mkdir -p $(IMAGE_DIR)
 	@cid=$$(docker create gateway:$(GATEWAY_IMAGE_TAG)); \

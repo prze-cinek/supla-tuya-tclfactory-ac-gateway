@@ -72,6 +72,19 @@ Na NAS ustaw w `.env` `GATEWAY_IMAGE_TAG=<sha>` (krok 5), żeby zawsze było
 wiadomo, która wersja działa. Zachowaj co najmniej bieżący i poprzedni plik
 `gateway-<sha>.tar.gz` na wypadek powrotu do starszej wersji.
 
+### 2c. Pobranie opublikowanej wersji (najprościej)
+
+Wydane wersje są w GitHub Container Registry (tylko linux/amd64). Na NAS
+ustaw w `.env` (krok 5) wybraną wersję:
+
+```bash
+GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0
+```
+
+a `docker compose pull` pobierze ją przed startem. Wersje i zmiany opisuje
+`CHANGELOG.md`. Lepiej podać konkretną wersję niż `latest`, wtedy
+aktualizacja nastąpi tylko po zmianie `.env`.
+
 <!-- section: layout -->
 ## 3. Układ katalogów
 

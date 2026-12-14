@@ -94,12 +94,15 @@ WORKDIR /app
 ARG RELEASE_VERSION=0.0.0-dev
 ARG VCS_REF=unknown
 ARG BUILD_DATE=1970-01-01T00:00:00Z
+# Repository URL; set by the release workflow so ghcr.io links the package.
+ARG SOURCE_URL=
 LABEL org.opencontainers.image.title="supla-tuya-gateway" \
       org.opencontainers.image.description="Local SUPLA gateway for Tuya air conditioners" \
       org.opencontainers.image.licenses="MIT AND GPL-2.0-or-later" \
       org.opencontainers.image.version="${RELEASE_VERSION}" \
       org.opencontainers.image.revision="${VCS_REF}" \
-      org.opencontainers.image.created="${BUILD_DATE}"
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.source="${SOURCE_URL}"
 # Start period 60 s as in the health evaluation (NFR8.10, gateway/observability/health.py).
 HEALTHCHECK --interval=5s --timeout=3s --retries=3 --start-period=60s CMD ["gateway", "health"]
 ENTRYPOINT ["/usr/bin/tini", "--"]
