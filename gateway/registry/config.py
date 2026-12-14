@@ -62,6 +62,10 @@ DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_LOG_FILE_MAX_MB = 10
 DEFAULT_LOG_FILE_BACKUPS = 5
 DEFAULT_PANEL_BIND = "0.0.0.0"  # noqa: S104 - decision 2A: the panel listens on every address
+# Without a password and without an explicit bind the panel listens only on
+# the loopback address, so an unprotected panel is never reachable from the
+# network by accident (U8 security review).
+OPEN_PANEL_BIND = "127.0.0.1"
 DEFAULT_PANEL_PORT = 9040
 MAX_PORT = 65535
 PANEL_NOT_STARTED = "the panel is not started"
@@ -164,6 +168,7 @@ class PanelConfig:
     bind: str = DEFAULT_PANEL_BIND
     port: int = DEFAULT_PANEL_PORT
     issue: ValidationIssue | None = None
+    bind_is_default: bool = False
 
 
 @dataclass(frozen=True)
@@ -520,8 +525,9 @@ def _panel_config(
     enabled = _panel_enabled(settings, issues)
     bind = _panel_bind(settings, issues)
     port = _panel_port(settings, issues)
+    bind_is_default = settings.sources.get("gateway.panel.bind") is ValueSource.DEFAULT
     if not issues:
-        return PanelConfig(enabled, bind, port)
+        return PanelConfig(enabled, bind, port, bind_is_default=bind_is_default)
     for issue in issues:
         warnings.append(f"{issue.render()}; {PANEL_NOT_STARTED}")
     return PanelConfig(

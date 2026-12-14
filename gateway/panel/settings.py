@@ -147,6 +147,7 @@ class PanelSettings:
     tls_key_file: str | None = None
     issue: ValidationIssue | None = None
     start_timeout_s: float = DEFAULT_START_TIMEOUT_S
+    bind_is_default: bool = False
 
     @classmethod
     def from_config(cls, config: GatewayConfig, environ: Mapping[str, str]) -> PanelSettings:
@@ -160,4 +161,5 @@ class PanelSettings:
             tls_cert_file=_optional(environ, TLS_CERT_FILE_ENV),
             tls_key_file=_optional(environ, TLS_KEY_FILE_ENV),
             issue=panel.issue,
+            bind_is_default=panel.bind_is_default,
         )

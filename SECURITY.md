@@ -10,8 +10,6 @@ SUPLA Cloud, so security problems are taken seriously anyway.
   a vulnerability"
   (https://github.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/security/advisories/new).
   Do not open a public issue for a vulnerability.
-- While the repository is private, contact the author (`prze-cinek` on
-  GitHub) directly.
 - Never paste real secrets (Tuya `local_key`, real `device_id`, Tuya Cloud
   credentials, SUPLA GUID or AUTHKEY, SUPLA account e-mail) into a report.
   Replace them with placeholders.

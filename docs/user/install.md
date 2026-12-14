@@ -173,8 +173,9 @@ GATEWAY_IMAGE_TAG=dev
 TZ=Europe/Warsaw
 ```
 
-Recommended before you open the panel in the network: a panel password (see
-`docs/user/panel.md`). `.env` holds secrets: never commit it, never send it,
+Required to use the panel from your network: a panel password of 8 or more
+characters (see `docs/user/panel.md`, section 1). Without it the panel
+listens only on the NAS itself. `.env` holds secrets: never commit it, never send it,
 never paste it into a chat or an issue.
 
 <!-- section: data -->
@@ -251,7 +252,7 @@ NAT mode. Two ways (general Windows settings, not tested in this project):
   `wsl hostname -I` and can change after a restart of WSL):
 
   ```powershell
-  netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=9040 connectaddress=<WSL address> connectport=9040
+  netsh interface portproxy add v4tov4 listenaddress=<Windows LAN address> listenport=9040 connectaddress=<WSL address> connectport=9040
   New-NetFirewallRule -DisplayName "gateway panel" -Direction Inbound -Protocol TCP -LocalPort 9040 -Action Allow
   ```
 

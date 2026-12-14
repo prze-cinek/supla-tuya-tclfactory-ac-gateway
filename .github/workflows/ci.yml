@@ -126,8 +126,12 @@ jobs:
       - name: Expose the Actions cache runtime to buildx
         uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
+      # A pull request only reads the layer cache: code from a pull request
+      # never writes the cache that later builds of main reuse.
       - name: 8 image
-        run: make image IMAGE_CACHE_FROM=type=gha IMAGE_CACHE_TO=type=gha,mode=max
+        env:
+          CACHE_TO: ${{ github.event_name == 'pull_request' && '' || 'type=gha,mode=max' }}
+        run: make image IMAGE_CACHE_FROM=type=gha IMAGE_CACHE_TO="$CACHE_TO"
       - name: 9 end-to-end in the container
         run: make e2e
       - name: 10 resources (report only, NFR2.10; panel A/B with 2 SSE clients)

@@ -34,15 +34,29 @@ from gateway.panel.guard import ConnectionGuard, GuardedTCPSite
 from gateway.panel.ratelimit import CommandRateLimiter
 from gateway.panel.routes import build_app
 from gateway.panel.secrets import PasswordInput
-from gateway.panel.settings import PUBLIC_ORIGIN_ENV, PanelSettings, PublicOrigins
+from gateway.panel.settings import (
+    BIND_ENV,
+    PASSWORD_ENV,
+    PUBLIC_ORIGIN_ENV,
+    PanelSettings,
+    PublicOrigins,
+)
 from gateway.panel.tls import TlsLoader
 from gateway.panel.tokens import JwtKeyStore, RevocationList, TokenService
+from gateway.registry.config import OPEN_PANEL_BIND
 
 LOG = logging.getLogger("gateway.panel")
 PANEL_SOURCE = "panel"
 KEEPALIVE_S = 15.0
 RUNNER_SHUTDOWN_S = 1.0
 STOP_TIMEOUT_S = 2.0
+
+
+def effective_bind(settings: PanelSettings, mode: PanelMode) -> str:
+    """The address the panel listens on: loopback for an open panel on the default bind."""
+    if mode is PanelMode.OPEN and settings.bind_is_default:
+        return OPEN_PANEL_BIND
+    return settings.bind
 
 
 class PanelService:
@@ -112,9 +126,16 @@ class PanelService:
             shutdown_timeout=RUNNER_SHUTDOWN_S,
         )
         await self.runner.setup()
-        self.site = GuardedTCPSite(
-            self.runner, self.settings.bind, self.settings.port, self.guard, tls.context
-        )
+        bind = effective_bind(self.settings, auth.mode)
+        if bind != self.settings.bind:
+            LOG.warning(
+                "panel without password listens on %s only; set %s or %s to open it to the network",
+                bind,
+                PASSWORD_ENV,
+                BIND_ENV,
+            )
+            context.warnings = (*context.warnings, "open_loopback_only")
+        self.site = GuardedTCPSite(self.runner, bind, self.settings.port, self.guard, tls.context)
         await self.site.start()
         self.core.report_problem(PANEL_SOURCE, "; ".join(problems) if problems else None)
         LOG.info(
@@ -123,7 +144,7 @@ class PanelService:
             "on" if tls.enabled else "off",
             len(origins.origins),
             ",".join(context.warnings) or "-",
-            self.settings.bind,
+            bind,
             self.site.port,
         )
 

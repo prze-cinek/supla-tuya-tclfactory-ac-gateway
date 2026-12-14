@@ -6,11 +6,14 @@ techniczny to `docs/panel.pl.md`. Wersja angielska to `docs/user/panel.md` i
 ma te same sekcje.
 
 <!-- section: password -->
-## 1. Najpierw ustaw hasło (zalecane)
+## 1. Najpierw ustaw hasło
 
 Bez hasła panel działa w trybie „open”: każdy, kto dosięgnie portu, może
 sterować klimatyzatorami. Dodawanie i usuwanie urządzeń, diagnostyka i
-capture są wtedy odrzucane, a każdy ekran pokazuje pasek z ostrzeżeniem.
+capture są wtedy odrzucane, a każdy ekran pokazuje pasek z ostrzeżeniem. Dla
+bezpieczeństwa otwarty panel nasłuchuje tylko na samym NAS (`127.0.0.1`),
+chyba że ustawisz `GATEWAY_PANEL_BIND`: ustaw hasło, żeby korzystać z panelu
+w swojej sieci.
 
 Lepszy sposób to plik z hasłem (sekret Dockera), bo hasło w `.env` widzi
 każdy, kto może uruchomić `docker inspect` na hoście:

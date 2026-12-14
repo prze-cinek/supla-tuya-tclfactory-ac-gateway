@@ -14,12 +14,16 @@ Każda zmienna z tego dokumentu jest też w `.env.example`.
 Panel startuje razem z bramką i nasłuchuje na
 `GATEWAY_PANEL_BIND:GATEWAY_PANEL_PORT`, domyślnie `0.0.0.0:9040`. Kontener
 używa `network_mode: host`, więc to adres samego NAS: otwórz
-`http://<adres NAS>:9040` w przeglądarce w tej samej sieci.
+`http://<adres NAS>:9040` w przeglądarce w tej samej sieci. Bez hasła i bez
+`GATEWAY_PANEL_BIND` panel nasłuchuje tylko na `127.0.0.1` (log: `panel
+without password listens on 127.0.0.1 only`), więc niechroniony panel nigdy
+nie jest przypadkiem dostępny z sieci. Ustaw hasło albo świadomie adres, żeby
+go otworzyć.
 
 | Zmienna | Domyślnie | Znaczenie |
 |---|---|---|
 | `GATEWAY_PANEL_ENABLED` | `true` | `false` wyłącza panel; reszta bramki działa dalej |
-| `GATEWAY_PANEL_BIND` | `0.0.0.0` | Adres nasłuchu. Zalecany: adres LAN NAS, np. `192.168.1.10` |
+| `GATEWAY_PANEL_BIND` | `0.0.0.0` (`127.0.0.1` bez hasła) | Adres nasłuchu. Zalecany: adres LAN NAS, np. `192.168.1.10` |
 | `GATEWAY_PANEL_PORT` | `9040` | Port nasłuchu |
 
 Pusta wartość w `.env` znaczy „nieustawione”. Domyślne `0.0.0.0` nasłuchuje

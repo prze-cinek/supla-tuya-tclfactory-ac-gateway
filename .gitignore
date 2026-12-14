@@ -35,9 +35,15 @@ aidlc/diagnostics/
 # Project: local secrets and research helpers (never commit)
 helpers/
 .env
+.env.*
+!.env.example
 # The real configuration (addresses, secret names) and data backups (U8)
 /config/gateway.yaml
+/config/*.local.yaml
 data-backup-*.tar.gz
+# The AI-DLC workflow record stays local (it holds the author's name and
+# machine paths); the engine in .kiro/ is versioned.
+/aidlc/
 *.key
 *.pem
 

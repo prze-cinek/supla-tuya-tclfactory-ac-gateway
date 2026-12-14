@@ -174,8 +174,9 @@ GATEWAY_IMAGE_TAG=dev
 TZ=Europe/Warsaw
 ```
 
-Zalecane, zanim otworzysz panel w sieci: hasło panelu (zob.
-`docs/user/panel.pl.md`). `.env` zawiera sekrety: nigdy go nie commituj, nie
+Wymagane, żeby korzystać z panelu w swojej sieci: hasło panelu (8 lub więcej
+znaków, zob. `docs/user/panel.pl.md`, sekcja 1). Bez niego panel nasłuchuje
+tylko na samym NAS. `.env` zawiera sekrety: nigdy go nie commituj, nie
 wysyłaj i nie wklejaj do czatu ani zgłoszenia.
 
 <!-- section: data -->
@@ -252,7 +253,7 @@ Dwa sposoby (ogólne ustawienia Windows, nie testowane w tym projekcie):
   `wsl hostname -I` i może się zmienić po restarcie WSL):
 
   ```powershell
-  netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=9040 connectaddress=<adres WSL> connectport=9040
+  netsh interface portproxy add v4tov4 listenaddress=<adres LAN Windows> listenport=9040 connectaddress=<adres WSL> connectport=9040
   New-NetFirewallRule -DisplayName "gateway panel" -Direction Inbound -Protocol TCP -LocalPort 9040 -Action Allow
   ```
 

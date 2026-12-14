@@ -8,10 +8,13 @@ from typing import Any
 import pytest
 import yaml
 
+from gateway.panel.auth import PanelMode
+from gateway.panel.service import effective_bind
 from gateway.panel.settings import PanelSettings
 from gateway.registry.config import (
     DEFAULT_PANEL_BIND,
     DEFAULT_PANEL_PORT,
+    OPEN_PANEL_BIND,
     ConfigError,
     parse_config,
 )
@@ -145,3 +148,31 @@ def test_panel_settings_carry_the_config_issue() -> None:
     assert settings.enabled is False
     assert settings.issue is not None
     assert settings.issue.field == "GATEWAY_PANEL_ENABLED"
+
+
+# --- U8 security review: an open panel on the default bind stays on loopback --------
+
+
+def test_default_bind_is_marked_and_carried_to_the_settings() -> None:
+    config = parse_config(document(), {})
+    assert config.panel.bind_is_default is True
+    assert PanelSettings.from_config(config, {}).bind_is_default is True
+    from_yaml = parse_config(document({"bind": "0.0.0.0"}), {})  # noqa: S104
+    assert from_yaml.panel.bind_is_default is False
+    from_env = parse_config(document(), {"GATEWAY_PANEL_BIND": "0.0.0.0"})  # noqa: S104
+    assert from_env.panel.bind_is_default is False
+
+
+@pytest.mark.parametrize(
+    ("mode", "bind_is_default", "expected"),
+    [
+        (PanelMode.OPEN, True, OPEN_PANEL_BIND),
+        (PanelMode.OPEN, False, "0.0.0.0"),  # noqa: S104 - explicit choice of the owner
+        (PanelMode.PROTECTED, True, "0.0.0.0"),  # noqa: S104
+        (PanelMode.MISCONFIGURED, True, "0.0.0.0"),  # noqa: S104 - API answers 503 anyway
+    ],
+)
+def test_effective_bind(mode: PanelMode, bind_is_default: bool, expected: str) -> None:
+    settings = PanelSettings(True, "0.0.0.0", 9040, bind_is_default=bind_is_default)  # noqa: S104
+    assert effective_bind(settings, mode) == expected
+    assert OPEN_PANEL_BIND == "127.0.0.1"

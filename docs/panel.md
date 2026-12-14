@@ -15,11 +15,15 @@ The panel starts with the gateway and listens on
 `GATEWAY_PANEL_BIND:GATEWAY_PANEL_PORT`, by default `0.0.0.0:9040`. Because
 the container uses `network_mode: host`, the address is an address of the NAS
 itself: open `http://<NAS address>:9040` in a browser in the same network.
+Without a password and without `GATEWAY_PANEL_BIND` the panel listens on
+`127.0.0.1` only (the log says `panel without password listens on 127.0.0.1
+only`), so an unprotected panel is never reachable from the network by
+accident. Set a password, or set the bind on purpose, to open it.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `GATEWAY_PANEL_ENABLED` | `true` | `false` switches the panel off; the rest of the gateway keeps running |
-| `GATEWAY_PANEL_BIND` | `0.0.0.0` | Listen address. Recommended: the NAS LAN address, e.g. `192.168.1.10` |
+| `GATEWAY_PANEL_BIND` | `0.0.0.0` (`127.0.0.1` without a password) | Listen address. Recommended: the NAS LAN address, e.g. `192.168.1.10` |
 | `GATEWAY_PANEL_PORT` | `9040` | Listen port |
 
 An empty value in `.env` means "not set". The default `0.0.0.0` listens on

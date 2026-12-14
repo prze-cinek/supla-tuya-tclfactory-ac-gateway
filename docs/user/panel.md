@@ -6,11 +6,14 @@ technical description is `docs/panel.md`. The Polish version is
 `docs/user/panel.pl.md` and has the same sections.
 
 <!-- section: password -->
-## 1. Set a password first (recommended)
+## 1. Set a password first
 
 Without a password the panel runs in "open" mode: anyone who reaches the port
 can control your air conditioners. Adding and removing devices, diagnostics
-and capture are then refused, and every screen shows a warning bar.
+and capture are then refused, and every screen shows a warning bar. To keep
+that safe, an open panel listens only on the NAS itself (`127.0.0.1`) unless
+you set `GATEWAY_PANEL_BIND`: set a password to use the panel from your
+network.
 
 The better way is a password file (a Docker secret), because a password in
 `.env` is visible to anyone who may run `docker inspect` on the host:

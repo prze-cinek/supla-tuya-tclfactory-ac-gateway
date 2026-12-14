@@ -30,7 +30,8 @@ services:
       # The password can also come from a Docker secret (example below):
       # GATEWAY_SECRET_STORE_PASSWORD_FILE: /run/secrets/store_password
       # Local panel (U7) on GATEWAY_PANEL_BIND:GATEWAY_PANEL_PORT of the NAS
-      # (default 0.0.0.0:9040). BIND, PORT, PASSWORD, PUBLIC_ORIGIN and TLS_*
+      # (default 0.0.0.0:9040; 127.0.0.1 without a password and without
+      # GATEWAY_PANEL_BIND). BIND, PORT, PASSWORD, PUBLIC_ORIGIN and TLS_*
       # come from .env (see .env.example); the password never goes here.
       # false switches the panel off; the rest of the gateway keeps running.
       GATEWAY_PANEL_ENABLED: ${GATEWAY_PANEL_ENABLED:-true}
