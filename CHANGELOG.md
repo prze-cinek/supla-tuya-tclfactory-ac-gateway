@@ -6,7 +6,7 @@ commit time into the image labels `org.opencontainers.image.version`,
 `.revision` and `.created`. Each entry says whether the data format or the
 SUPLA channels change and how to roll back.
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-14
 
 First version for one NAS with Docker Compose.
 
