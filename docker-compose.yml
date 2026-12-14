@@ -1,11 +1,17 @@
-# Walking skeleton (plan Step 23). One container: tini -> gateway run -> supla-gateway.
+# One container: tini -> gateway run -> supla-gateway.
 # Prepare the data directory first (owner 10001:10001), see
-# docs/next-steps/nas-deployment.md. Secrets only through .env, never here.
+# docs/user/install.md. Secrets only through .env, never here.
 services:
   gateway:
-    image: gateway:${GATEWAY_IMAGE_TAG:-dev}
-    container_name: supla-tuya-gateway
+    # GATEWAY_IMAGE (a full reference, e.g. gateway:<commit sha>) wins over
+    # GATEWAY_IMAGE_TAG; rollback = set it to the previous image and up -d.
+    image: ${GATEWAY_IMAGE:-gateway:${GATEWAY_IMAGE_TAG:-dev}}
+    container_name: ${GATEWAY_CONTAINER_NAME:-supla-tuya-gateway}
     network_mode: host
+    # Start again after a crash or a host reboot, but not after docker stop.
+    # A configuration error also restarts, with Docker's growing delay:
+    # read docker logs. The SUPLA process is restarted inside the container.
+    restart: unless-stopped
     # Device secrets (the variables gateway.yaml names) come from .env.
     env_file:
       - path: .env

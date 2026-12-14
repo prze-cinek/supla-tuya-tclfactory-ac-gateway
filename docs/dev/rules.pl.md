@@ -76,12 +76,15 @@ Wersja angielska to `docs/dev/rules.md` i ma te same sekcje.
 
 - Jedna gałąź `main`; bezpośredni push do publikacji repozytorium, potem
   wyłącznie pull requesty z zielonym CI.
-- Po każdej fazie projektu aktualizujemy `PROJECT_STATUS.md`,
-  przygotowujemy podsumowanie A–G i robimy commit.
+- Na koniec jednostki AI-DLC lub przed wydaniem aktualizujemy
+  `PROJECT_STATUS.md`, przygotowujemy podsumowanie A–G i robimy commit; nie
+  przy codziennych zmianach.
 - Przed niszczącymi operacjami git albo Docker (reset, force push, usuwanie
   danych albo wolumenów) pytaj.
 - ALWAYS podawaj autorowi pełne, bezwzględne ścieżki do plików, o których
   mówisz (np. `<repo>/.env`), a nie tylko nazwę
   pliku albo ścieżkę względną.
 - Z autorem rozmawiamy po polsku; dokumenty są po angielsku z polskim
-  bliźniakiem (`*.pl.md`) o tych samych sekcjach.
+  bliźniakiem (`*.pl.md`) o tych samych sekcjach. Codzienne zmiany
+  aktualizują tekst angielski i utrzymują zgodność sekcji bliźniaka; tekst
+  polski odświeżamy przed wydaniem lub na prośbę.

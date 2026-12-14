@@ -151,7 +151,8 @@ przed commitem.
   ostatnie opisy są po polsku.
 - Przed każdym commitem uruchom `make check` (albo przynajmniej polecenia
   dla tego, co zmieniasz, zob. `docs/dev/how-to.pl.md`).
-- Po każdej fazie projektu zaktualizuj `PROJECT_STATUS.md` (ukończone
+- Na koniec jednostki AI-DLC lub przed wydaniem (nie przy codziennych
+  zmianach) zaktualizuj `PROJECT_STATUS.md` (ukończone
   elementy, polecenia i wyniki, ograniczenia, `UNVERIFIED`,
   `REQUIRES_PHYSICAL_DEVICE`, następny etap) i przygotuj podsumowanie A–G
   według szablonu na końcu tego pliku, potem commit.

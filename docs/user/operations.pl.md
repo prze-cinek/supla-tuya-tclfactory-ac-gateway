@@ -56,9 +56,10 @@ make backup-data
 docker compose start
 ```
 
-`make backup-data` zapisuje `data-backup-<czas>-<tag>.tar.gz` (prawa 0600).
-Opcje: `GATEWAY_DATA_HOST_DIR=<katalog danych>`, `BACKUP_DIR=<katalog
-docelowy>`, `GATEWAY_IMAGE_TAG=<tag istniejącego obrazu>`.
+`make backup-data` zapisuje `build/backups/data-backup-<czas>-<tag>.tar.gz`
+(prawa 0600; git go ignoruje). Opcje: `GATEWAY_DATA_HOST_DIR=<katalog
+danych>`, `BACKUP_DIR=<katalog docelowy>`, `GATEWAY_IMAGE_TAG=<tag
+istniejącego obrazu>` albo `GATEWAY_IMAGE=<pełna nazwa obrazu>`.
 
 Przywracanie (kontener musi być zatrzymany):
 
@@ -100,11 +101,13 @@ Naraz może działać tylko jeden kontener bramki (jedno urządzenie SUPLA).
 3. Zrób kopię (sekcja „Kopia zapasowa i przywracanie”) i zachowaj ją razem z
    plikiem starego obrazu.
 4. W `.env` ustaw `GATEWAY_IMAGE_TAG=<nowy sha>` (albo zostaw `dev` po
-   lokalnym `make image`).
+   lokalnym `make image`). `GATEWAY_IMAGE=<pełna nazwa obrazu>`, jeśli jest
+   ustawione, ma pierwszeństwo przed tagiem.
 5. `docker compose up -d`, potem sprawdzenie przez `docker compose ps` i
-   `gateway status`.
+   `gateway status`. Etykiety obrazu pokazują wersję i commit (zob.
+   `docs/user/install.pl.md`, sekcja 7).
 
-Uwagi do każdej wersji, także kroki dla starszych obrazów, są w
+Zmiany w każdej wersji: `CHANGELOG.md`. Kroki dla starszych obrazów są w
 `docs/next-steps/nas-deployment.md`.
 
 <!-- section: rollback -->
@@ -113,7 +116,8 @@ Uwagi do każdej wersji, także kroki dla starszych obrazów, są w
 1. `docker compose stop`.
 2. Przywróć kopię zrobioną **przed** aktualizacją (nowszy obraz mógł zmienić
    pliki w `data/`).
-3. W `.env` ustaw poprzedni `GATEWAY_IMAGE_TAG=<stary sha>`.
+3. W `.env` ustaw poprzedni `GATEWAY_IMAGE_TAG=<stary sha>` (albo
+   `GATEWAY_IMAGE=gateway:<stary sha>`).
 4. `docker compose up -d` i sprawdzenie jak wyżej.
 
 Trzymaj na hoście co najmniej bieżący i poprzedni obraz

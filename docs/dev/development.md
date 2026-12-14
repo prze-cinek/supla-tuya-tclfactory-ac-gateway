@@ -146,7 +146,8 @@ on your machine, and run the two targets later before you commit.
   in Polish.
 - Run `make check` (or at least the targeted commands for what you changed,
   see `docs/dev/how-to.md`) before every commit.
-- After each project phase update `PROJECT_STATUS.md` (completed items,
+- At the end of an AI-DLC unit or before a release (not for everyday
+  changes) update `PROJECT_STATUS.md` (completed items,
   commands and results, limitations, `UNVERIFIED`,
   `REQUIRES_PHYSICAL_DEVICE`, next step) and prepare the A–G summary from the
   template at the end of that file, then commit.

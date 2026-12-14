@@ -39,14 +39,20 @@ PANEL_TSC := tools/panel-ci/node_modules/.bin/tsc -p tools/panel-ci/tsconfig.jso
 
 GATEWAY_IMAGE_TAG ?= dev
 GIT_SHA := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo nogit)
+# Image labels (U8 M4): version from pyproject.toml, full commit, commit time
+# (not the build time, so the same commit gives the same labels).
+RELEASE_VERSION = $(shell sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
+VCS_REF = $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
+BUILD_DATE = $(shell TZ=UTC git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd 2>/dev/null || echo 1970-01-01T00:00:00Z)
 IMAGE_DIR := build/image
 # Layer cache for `make image`. CI sets these to type=gha (cicd-pipeline.md);
 # locally they stay empty and buildx uses its local cache.
 IMAGE_CACHE_FROM ?=
 IMAGE_CACHE_TO ?=
 GATEWAY_DATA_HOST_DIR ?= ./data
-BACKUP_DIR ?= .
-BACKUP_IMAGE ?= gateway:$(GATEWAY_IMAGE_TAG)
+BACKUP_DIR ?= build/backups
+GATEWAY_IMAGE ?=
+BACKUP_IMAGE ?= $(or $(GATEWAY_IMAGE),gateway:$(GATEWAY_IMAGE_TAG))
 # Target of make diagnostics-export; the end-to-end test points it at its own directory.
 DIAGNOSTICS_EXPORT_DIR ?= build/diagnostics
 
@@ -223,7 +229,9 @@ image: ## Step 8: pin check, build the image, check its files and scan it for se
 	docker buildx build --load \
 	  $(if $(IMAGE_CACHE_FROM),--cache-from $(IMAGE_CACHE_FROM)) \
 	  $(if $(IMAGE_CACHE_TO),--cache-to $(IMAGE_CACHE_TO)) \
-	  --label org.opencontainers.image.revision=$(GIT_SHA) \
+	  --build-arg RELEASE_VERSION=$(RELEASE_VERSION) \
+	  --build-arg VCS_REF=$(VCS_REF) \
+	  --build-arg BUILD_DATE=$(BUILD_DATE) \
 	  --tag gateway:$(GATEWAY_IMAGE_TAG) --tag gateway:$(GIT_SHA) .
 	@mkdir -p $(IMAGE_DIR)
 	@cid=$$(docker create gateway:$(GATEWAY_IMAGE_TAG)); \

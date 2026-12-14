@@ -56,9 +56,10 @@ make backup-data
 docker compose start
 ```
 
-`make backup-data` writes `data-backup-<time>-<tag>.tar.gz` (mode 0600).
-Options: `GATEWAY_DATA_HOST_DIR=<data folder>`, `BACKUP_DIR=<target folder>`,
-`GATEWAY_IMAGE_TAG=<tag of an existing image>`.
+`make backup-data` writes `build/backups/data-backup-<time>-<tag>.tar.gz`
+(mode 0600; git ignores it). Options: `GATEWAY_DATA_HOST_DIR=<data folder>`,
+`BACKUP_DIR=<target folder>`, `GATEWAY_IMAGE_TAG=<tag of an existing image>`
+or `GATEWAY_IMAGE=<full image name>`.
 
 Restore (the container must be stopped):
 
@@ -101,11 +102,13 @@ Only one gateway container may run at a time (one SUPLA device).
 3. Make a backup (section "Backup and restore") and keep it with the old
    image file.
 4. In `.env` set `GATEWAY_IMAGE_TAG=<new sha>` (or keep `dev` after a local
-   `make image`).
+   `make image`). `GATEWAY_IMAGE=<full image name>`, when set, wins over the
+   tag.
 5. `docker compose up -d`, then check with `docker compose ps` and
-   `gateway status`.
+   `gateway status`. The image labels show the version and the commit (see
+   `docs/user/install.md`, section 7).
 
-Release notes of each version, including steps for older images, are in
+What changed in each version: `CHANGELOG.md`. Steps for older images are in
 `docs/next-steps/nas-deployment.md` (in Polish).
 
 <!-- section: rollback -->
@@ -114,7 +117,8 @@ Release notes of each version, including steps for older images, are in
 1. `docker compose stop`.
 2. Restore the backup you made **before** the update (a newer image may have
    changed files in `data/`).
-3. In `.env` set the previous `GATEWAY_IMAGE_TAG=<old sha>`.
+3. In `.env` set the previous `GATEWAY_IMAGE_TAG=<old sha>` (or
+   `GATEWAY_IMAGE=gateway:<old sha>`).
 4. `docker compose up -d` and check as above.
 
 Keep at least the current and the previous image on the host

@@ -161,7 +161,7 @@ chmod 600 .env
 Popraw `.env` i ustaw co najmniej:
 
 ```bash
-# prawdziwy transport Tuya LAN (plik przykładowy ma fake, czyli symulator)
+# prawdziwy transport Tuya LAN (domyślny w .env.example)
 GATEWAY_TRANSPORT=tinytuya
 # zmienne, które nazywa Twój gateway.yaml
 TEST_AC_1_DEVICE_ID=<device_id>
@@ -220,8 +220,13 @@ urządzenie (`online`, `connecting`, `offline`, `auth_error`,
 `config_error`). Bez `SUPLA_EMAIL` i `SUPLA_SERVER` rejestracja w SUPLI nie
 jest skonfigurowana; na tym etapie to w porządku.
 
-Kontener nie ma automatycznej polityki restartu. Po restarcie hosta uruchom
-ponownie `docker compose up -d` w katalogu bramki.
+Kontener sam uruchamia się ponownie po awarii i po restarcie hosta
+(`restart: unless-stopped`); po `docker compose stop` pozostaje zatrzymany.
+Która wersja działa:
+
+```bash
+docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}} {{index .Config.Labels "org.opencontainers.image.revision"}}' gateway:dev
+```
 
 Dalej: `docs/user/device-discovery-and-capture.pl.md` dla nowego modelu albo
 `docs/user/supla.pl.md`, gdy klimatyzator ma już profil.

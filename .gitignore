@@ -35,6 +35,9 @@ aidlc/diagnostics/
 # Project: local secrets and research helpers (never commit)
 helpers/
 .env
+# The real configuration (addresses, secret names) and data backups (U8)
+/config/gateway.yaml
+data-backup-*.tar.gz
 *.key
 *.pem
 

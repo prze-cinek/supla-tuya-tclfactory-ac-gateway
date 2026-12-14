@@ -6,6 +6,9 @@ helpers/
 *.key
 *.pem
 data/
+# The real configuration is mounted at run time, never built in (U8)
+config/gateway.yaml
+**/data-backup-*.tar.gz
 .git
 .gitmodules
 

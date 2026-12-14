@@ -49,6 +49,11 @@ password nor the token reach the logs or the SUPLA process; with
 container does not have (``192.0.2.1``) gives ``panel: start_failed
 kind=EADDRNOTAVAIL`` in ``gateway status`` while the container stays
 ``healthy`` and is not restarted (NFR1.1).
+
+U8 extension (lean release smoke): the image carries the OCI labels (version,
+full commit, time) and the licence texts in ``/usr/share/doc``; with the
+Compose restart policy ``unless-stopped`` a killed ``gateway run`` brings the
+container back to ``healthy`` with the same SUPLA identity and channels.
 """
 
 from __future__ import annotations
@@ -56,6 +61,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -239,7 +245,14 @@ class Gateway:
     name: str
     secrets: Secrets
 
-    def start(self, *, email: bool, server: bool, extra: dict[str, str] | None = None) -> float:
+    def start(
+        self,
+        *,
+        email: bool,
+        server: bool,
+        extra: dict[str, str] | None = None,
+        docker_args: tuple[str, ...] = (),
+    ) -> float:
         environment = {
             "GATEWAY_TRANSPORT": "fake",
             "TEST_SIM_DEVICE_ID": self.secrets.device_id,
@@ -259,6 +272,7 @@ class Gateway:
             "-v", f"{SECRETS_DIR / 'file'}:/e2e-secrets:ro",
             "-v", f"{SECRETS_DIR / 'run'}:/run/secrets:ro",
             "--tmpfs", "/run/gateway:mode=0700,uid=10001,gid=10001",
+            *docker_args,
             IMAGE,
         )  # fmt: skip
         return started
@@ -1112,3 +1126,68 @@ def test_21_panel_start_failure_keeps_the_container_healthy(gateway: Gateway) ->
     assert not [key for key in document if "panel" in key]  # health does not know the panel
     _, exit_code = gateway.stop()
     assert exit_code == 0
+
+
+# --- U8 (lean release): labels, licence texts, restart policy -------------------------
+
+GATEWAY_RUN_KILL_SCRIPT = """
+import os, signal
+for pid in os.listdir('/proc'):
+    if not pid.isdigit():
+        continue
+    try:
+        with open(f'/proc/{pid}/cmdline', 'rb') as handle:
+            argv = handle.read().split(b'\\0')
+    except OSError:
+        continue
+    # A console script runs as: python /app/.venv/bin/gateway run
+    pairs = zip(argv, argv[1:])
+    if any(name.endswith(b'/gateway') and arg == b'run' for name, arg in pairs):
+        os.kill(int(pid), signal.SIGKILL)
+        print('killed', pid)
+        break
+else:
+    print('not found')
+"""
+
+
+def test_22_image_labels_and_licence_texts() -> None:
+    """U8 M4: OCI labels from make image and the licence texts beside the binaries."""
+    labels = json.loads(docker("image", "inspect", "--format", "{{json .Config.Labels}}", IMAGE))
+    assert labels["org.opencontainers.image.licenses"] == "MIT AND GPL-2.0-or-later"
+    version = labels["org.opencontainers.image.version"]
+    assert re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?", version)
+    assert re.fullmatch(r"[0-9a-f]{40}", labels["org.opencontainers.image.revision"])
+    assert re.fullmatch(
+        r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", labels["org.opencontainers.image.created"]
+    )
+    listing = docker(
+        "run", "--rm", "--entrypoint", "/bin/sh", IMAGE, "-c",
+        "cd /usr/share/doc/supla-tuya-gateway && ls LICENSE THIRD_PARTY_NOTICES.md LICENSES",
+    )  # fmt: skip
+    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "GPL-2.0-or-later.txt", "MIT.txt"):
+        assert name in listing.split(), listing
+
+
+def test_23_restart_policy_brings_a_killed_gateway_back(gateway: Gateway) -> None:
+    """U8 NFR8.82: ``restart: unless-stopped`` restarts after a crash; nothing on /data changes."""
+    gateway.remove()
+    started = gateway.start(email=True, server=True, docker_args=("--restart", "unless-stopped"))
+    gateway.wait_healthy(started)
+    before_identity = identity_values()
+    before_allocations = allocations()
+    assert gateway.exec_python(GATEWAY_RUN_KILL_SCRIPT).startswith("killed")
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        count = docker("inspect", "--format", "{{.RestartCount}}", gateway.name).strip()
+        if count == "1":
+            break
+        time.sleep(0.5)
+    else:
+        raise AssertionError(f"container was not restarted:\n{gateway.logs()}")
+    gateway.wait_healthy(time.monotonic(), limit=120)
+    assert identity_values() == before_identity
+    assert allocations() == before_allocations
+    _, exit_code = gateway.stop()
+    assert exit_code == 0
+    assert docker("inspect", "--format", "{{.RestartCount}}", gateway.name).strip() == "1"

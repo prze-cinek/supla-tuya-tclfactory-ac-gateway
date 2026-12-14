@@ -12,7 +12,10 @@ follow it as well. Full text: `docs/dev/rules.md`.
 
 - Answer the author in Polish.
 - Documentation is in English with a Polish twin `*.pl.md` that has the same
-  `<!-- section: id -->` markers and `##` headings in the same order.
+  `<!-- section: id -->` markers and `##` headings in the same order. For an
+  everyday change update only the English text; in the twin keep markers and
+  headings in step (`tools/check_doc_sections.py`). Refresh the Polish text
+  only when the author asks or before a release.
 - Always give the author full absolute paths of files you mention, for
   example `<repo>/.env`, never just a name.
 
@@ -49,8 +52,9 @@ follow it as well. Full text: `docs/dev/rules.md`.
   images.
 - Do not commit unless the author asks. Before a commit run `make check`, or
   at least the targeted commands from `testing-and-checks.md`.
-- After each project phase update `PROJECT_STATUS.md` and prepare the A–G
-  summary.
+- Update `PROJECT_STATUS.md` and prepare the A–G summary only at the end of
+  an AI-DLC unit, before a release, or when the author asks; never for an
+  everyday change.
 - One branch `main`; direct push until the repository is published, then
   pull requests with green CI.
 

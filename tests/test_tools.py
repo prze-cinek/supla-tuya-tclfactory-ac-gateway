@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from tools import (
     audit_vulnerabilities,
@@ -389,6 +390,79 @@ def test_helpers_check_fails_when_in_history(git_repo: Path) -> None:
     assert check_helpers_untracked.tracked_helper_files(git_repo) == []
     assert check_helpers_untracked.history_helper_files(git_repo) == ["helpers/devices.json"]
     assert check_helpers_untracked.main(["--repo", str(git_repo)]) == 1
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["config/gateway.yaml", ".env", "data-backup-20261214-120000-dev.tar.gz", "build/panel.key"],
+)
+def test_private_file_check_fails_when_staged(git_repo: Path, path: str) -> None:
+    """U8 NFR3.82: the real configuration, .env, backups and keys never enter the index."""
+    write(git_repo / path, "x\n")
+    git(git_repo, "add", "-f", path)
+    assert check_helpers_untracked.tracked_helper_files(git_repo) == [path]
+    assert check_helpers_untracked.main(["--repo", str(git_repo)]) == 1
+
+
+def test_private_file_check_fails_when_config_in_history(git_repo: Path) -> None:
+    write(git_repo / "config" / "gateway.yaml", "gateway: {}\n")
+    git(git_repo, "add", ".")
+    git(git_repo, "commit", "-q", "-m", "oops")
+    git(git_repo, "rm", "-q", "--cached", "config/gateway.yaml")
+    git(git_repo, "commit", "-q", "-m", "remove")
+    assert check_helpers_untracked.tracked_helper_files(git_repo) == []
+    assert check_helpers_untracked.history_helper_files(git_repo) == ["config/gateway.yaml"]
+    assert check_helpers_untracked.main(["--repo", str(git_repo)]) == 1
+
+
+def test_private_file_check_allows_examples(git_repo: Path) -> None:
+    """The example files that document the private ones stay allowed."""
+    write(git_repo / "config" / "gateway.example.yaml", "gateway: {}\n")
+    write(git_repo / ".env.example", "SUPLA_EMAIL=\n")
+    git(git_repo, "add", ".")
+    git(git_repo, "commit", "-q", "-m", "examples")
+    assert check_helpers_untracked.tracked_helper_files(git_repo) == []
+    assert check_helpers_untracked.main(["--repo", str(git_repo)]) == 0
+
+
+def test_repository_ignores_private_files() -> None:
+    """U8 NFR3.82, NFR3.83: git and the image build context ignore the private files."""
+    repo = Path(__file__).resolve().parent.parent
+    for path in ("config/gateway.yaml", "data-backup-20261214-120000-dev.tar.gz", ".env"):
+        result = subprocess.run(
+            ["git", "-C", str(repo), "check-ignore", "--no-index", "-q", path], check=False
+        )
+        assert result.returncode == 0, f"{path} is not ignored by git"
+    dockerignore = (repo / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    assert "config/gateway.yaml" in dockerignore
+    assert "**/data-backup-*.tar.gz" in dockerignore
+
+
+def test_compose_image_name_and_restart_policy() -> None:
+    """U8 NFR3.80, NFR8.82: image and container name from .env, restart after a crash."""
+    repo = Path(__file__).resolve().parent.parent
+    text = (repo / "docker-compose.yml").read_text(encoding="utf-8")
+    service = yaml.safe_load(text)["services"]["gateway"]
+    assert service["image"] == "${GATEWAY_IMAGE:-gateway:${GATEWAY_IMAGE_TAG:-dev}}"
+    assert service["container_name"] == "${GATEWAY_CONTAINER_NAME:-supla-tuya-gateway}"
+    assert service["restart"] == "unless-stopped"
+    assert service["network_mode"] == "host"
+
+
+def test_env_example_names_every_compose_variable() -> None:
+    """Every ${VAR} Compose substitutes is documented in .env.example; no real values."""
+    repo = Path(__file__).resolve().parent.parent
+    compose = (repo / "docker-compose.yml").read_text(encoding="utf-8")
+    active = "\n".join(line for line in compose.splitlines() if not line.lstrip().startswith("#"))
+    used = set(re.findall(r"\$\{([A-Z_][A-Z0-9_]*)", active))
+    example = (repo / ".env.example").read_text(encoding="utf-8").splitlines()
+    values = dict(line.split("=", 1) for line in example if line and not line.startswith("#"))
+    assert used <= set(values), sorted(used - set(values))
+    assert values["GATEWAY_TRANSPORT"] == "tinytuya"
+    assert values["GATEWAY_IMAGE"] == ""
+    assert values["GATEWAY_CONTAINER_NAME"] == ""
+    for key in ("SUPLA_EMAIL", "SUPLA_SERVER", "GATEWAY_PANEL_PASSWORD"):
+        assert values[key] == "", f"{key} must stay empty in the example"
 
 
 def test_version_file_parsing() -> None:

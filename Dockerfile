@@ -71,6 +71,9 @@ RUN apt-get update \
  && chmod 0700 /data /run/gateway
 COPY --from=builder-python /app /app
 COPY --from=builder-cpp /build/supla-gateway /opt/gateway/bin/supla-gateway
+# Licence texts travel with the binaries (GPL-2.0-or-later of supla-device, U8 M4).
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/supla-tuya-gateway/
+COPY LICENSES /usr/share/doc/supla-tuya-gateway/LICENSES
 ENV PATH=/app/.venv/bin:/usr/local/bin:/usr/bin:/bin \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -86,8 +89,17 @@ ENV PATH=/app/.venv/bin:/usr/local/bin:/usr/bin:/bin \
 EXPOSE 9040
 USER 10001:10001
 WORKDIR /app
+# Release metadata (U8 M4), set by make image; the defaults mark a build
+# outside make. Kept last so a new commit does not rebuild any layer.
+ARG RELEASE_VERSION=0.0.0-dev
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
 LABEL org.opencontainers.image.title="supla-tuya-gateway" \
-      org.opencontainers.image.licenses="MIT AND GPL-2.0-or-later"
+      org.opencontainers.image.description="Local SUPLA gateway for Tuya air conditioners" \
+      org.opencontainers.image.licenses="MIT AND GPL-2.0-or-later" \
+      org.opencontainers.image.version="${RELEASE_VERSION}" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}"
 # Start period 60 s as in the health evaluation (NFR8.10, gateway/observability/health.py).
 HEALTHCHECK --interval=5s --timeout=3s --retries=3 --start-period=60s CMD ["gateway", "health"]
 ENTRYPOINT ["/usr/bin/tini", "--"]

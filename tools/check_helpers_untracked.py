@@ -1,7 +1,10 @@
-"""Fail when git tracks or stages any file under ``helpers/`` (NFR3.1, BR8.1, SD9).
+"""Fail when git tracks or stages a private file (NFR3.1, BR8.1, SD9, U8 NFR3.82).
 
-``helpers/`` holds real device keys and ids on the author's machine. It must
-stay ignored and must never enter the index or history.
+``helpers/`` holds real device keys and ids on the author's machine;
+``config/gateway.yaml`` and ``.env`` hold real addresses and secrets; backups
+made by ``make backup-data`` hold the SUPLA identity and the secret store; key
+and certificate files may hold private keys. None of them may enter the index
+or the history.
 
 Usage: ``python tools/check_helpers_untracked.py [--repo DIR]``
 """
@@ -16,12 +19,21 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HELPERS_DIR = "helpers"
+# Git pathspecs of every private file (relative to the repository root).
+PRIVATE_PATHS = (
+    HELPERS_DIR,
+    ".env",
+    "config/gateway.yaml",
+    ":(glob)**/data-backup-*.tar.gz",
+    ":(glob)**/*.key",
+    ":(glob)**/*.pem",
+)
 
 
 def tracked_helper_files(repo: Path) -> list[str]:
-    """Return the paths under ``helpers/`` that are in the git index."""
+    """Return the private paths that are in the git index."""
     result = subprocess.run(
-        ["git", "-C", str(repo), "ls-files", "--cached", "--", HELPERS_DIR],
+        ["git", "-C", str(repo), "ls-files", "--cached", "--", *PRIVATE_PATHS],
         check=True,
         capture_output=True,
         text=True,
@@ -30,7 +42,7 @@ def tracked_helper_files(repo: Path) -> list[str]:
 
 
 def history_helper_files(repo: Path) -> list[str]:
-    """Return paths under ``helpers/`` that appear in any commit."""
+    """Return private paths that appear in any commit."""
     has_commits = subprocess.run(
         ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", "HEAD"],
         capture_output=True,
@@ -49,7 +61,7 @@ def history_helper_files(repo: Path) -> list[str]:
             "--name-only",
             "--pretty=format:",
             "--",
-            HELPERS_DIR,
+            *PRIVATE_PATHS,
         ],
         check=True,
         capture_output=True,
@@ -69,15 +81,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"check_helpers_untracked: error: git failed: {error}", file=sys.stderr)
         return 2
     if tracked:
-        print("check_helpers_untracked: git index contains files from helpers/:", file=sys.stderr)
+        print("check_helpers_untracked: git index contains private files:", file=sys.stderr)
         for path in tracked:
             print(f"  {path}", file=sys.stderr)
-        print("  fix: git rm --cached -r helpers/ and keep helpers/ in .gitignore", file=sys.stderr)
+        print("  fix: git rm --cached <path> and keep the path in .gitignore", file=sys.stderr)
     if in_history:
-        print("check_helpers_untracked: git history contains files from helpers/:", file=sys.stderr)
+        print("check_helpers_untracked: git history contains private files:", file=sys.stderr)
         for path in in_history:
             print(f"  {path}", file=sys.stderr)
-        print("  the history must be rewritten and the device keys rotated", file=sys.stderr)
+        print("  the history must be rewritten and the keys and secrets rotated", file=sys.stderr)
     if tracked or in_history:
         return 1
     print("check_helpers_untracked: OK")

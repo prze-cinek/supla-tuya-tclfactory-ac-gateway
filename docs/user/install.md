@@ -160,7 +160,7 @@ chmod 600 .env
 Edit `.env` and set at least:
 
 ```bash
-# real Tuya LAN transport (the example file says fake, the simulator)
+# real Tuya LAN transport (the default in .env.example)
 GATEWAY_TRANSPORT=tinytuya
 # the variables your gateway.yaml names
 TEST_AC_1_DEVICE_ID=<device_id>
@@ -219,8 +219,13 @@ device (`online`, `connecting`, `offline`, `auth_error`, `config_error`).
 Without `SUPLA_EMAIL` and `SUPLA_SERVER` the SUPLA registration is not
 configured; that is fine for now.
 
-The container has no automatic restart policy. After a host restart run
-`docker compose up -d` again in the gateway folder.
+The container starts again by itself after a crash or a host restart
+(`restart: unless-stopped`); after `docker compose stop` it stays stopped.
+Which version runs:
+
+```bash
+docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}} {{index .Config.Labels "org.opencontainers.image.revision"}}' gateway:dev
+```
 
 Next: `docs/user/device-discovery-and-capture.md` for a new model, or
 `docs/user/supla.md` when your air conditioner already has a profile.

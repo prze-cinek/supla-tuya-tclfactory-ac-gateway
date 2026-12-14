@@ -74,12 +74,15 @@ same sections.
 
 - One branch `main`; direct push until the repository is published, then
   only pull requests with green CI.
-- After each project phase update `PROJECT_STATUS.md`, prepare the A–G
-  summary and commit.
+- At the end of an AI-DLC unit or before a release update
+  `PROJECT_STATUS.md`, prepare the A–G summary and commit; not for everyday
+  changes.
 - Ask before destructive git or Docker actions (reset, force push, deleting
   data or volumes).
 - Always give the author full absolute paths of the files you talk about
   (for example `<repo>/.env`), not just a file
   name.
 - Talk to the author in Polish; documents are in English with a Polish twin
-  (`*.pl.md`) that has the same sections.
+  (`*.pl.md`) that has the same sections. Everyday changes update the English
+  text and keep the twin's sections in step; the Polish text is refreshed
+  before a release or on request.
