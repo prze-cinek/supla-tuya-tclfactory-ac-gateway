@@ -40,6 +40,24 @@ The local panel (`http://<host>:9040`) shows a tile per air conditioner,
 lets you control it, add or remove devices, look at raw data and run the
 capture wizard that helps describe a new model.
 
+<!-- section: models -->
+## Which air conditioners
+
+It should work with air conditioners that can be added to the Tuya (Smart
+Life) app and speak the Tuya local protocol, for example these Rotenso
+models: Roni, Elis, Teta, Luve, Fresh, Konsi and Kasai Pro Heat+.
+
+Each model may need its own device profile, because the same function can
+sit on a different data point. Today only **Fresh** has a working profile
+(`AC-like-Fresh`); Teta has a read-only draft. Any other model starts with
+the `diagnostic-only` profile; the capture wizard in the panel helps you
+describe it (see `docs/user/device-discovery-and-capture.md`).
+
+The brand and model names only say what this project aims to work with. No
+rights to them are claimed, and the project is not linked to their owners.
+It only builds on what Tuya's local protocol already allows today, and you
+use it at your own risk (see the disclaimer below).
+
 <!-- section: limits -->
 ## Known limitations
 

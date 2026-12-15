@@ -41,6 +41,24 @@ Lokalny panel (`http://<host>:9040`) pokazuje kafelek każdego klimatyzatora,
 pozwala nim sterować, dodawać i usuwać urządzenia, oglądać surowe dane i
 uruchomić kreator capture, który pomaga opisać nowy model.
 
+<!-- section: models -->
+## Jakie klimatyzatory
+
+Bramka powinna działać z klimatyzatorami, które da się dodać do aplikacji
+Tuya (Smart Life) i które obsługują lokalny protokół Tuya, np. z tymi
+modelami Rotenso: Roni, Elis, Teta, Luve, Fresh, Konsi i Kasai Pro Heat+.
+
+Każdy model może wymagać osobnego profilu urządzenia, bo ta sama funkcja
+może siedzieć w innym punkcie danych. Dziś działający profil ma tylko
+**Fresh** (`AC-like-Fresh`); Teta ma szkic tylko do odczytu. Każdy inny
+model startuje z profilem `diagnostic-only`; kreator capture w panelu pomaga
+go opisać (zob. `docs/user/device-discovery-and-capture.pl.md`).
+
+Nazwy marek i modeli mówią tylko, z czym projekt ma działać. Nikt nie rości
+sobie do nich żadnych praw, a projekt nie jest związany z ich właścicielami.
+Korzysta wyłącznie z tego, na co już dziś pozwala lokalny protokół Tuya, i
+używasz go na własną odpowiedzialność (zob. zastrzeżenie niżej).
+
 <!-- section: limits -->
 ## Znane ograniczenia
 
