@@ -20,7 +20,8 @@ Run from the repository root. Details:
 | Docs (`docs/`, README) | `uv run --locked python tools/check_doc_sections.py`, `make repo`, `make research-check`; README verification table: `uv run --locked pytest tests/test_profiles.py -q` |
 | Dependencies | `make deps audit` |
 | Dockerfile, image | `make image`, `make e2e` |
-| Anything before a commit | `make check` |
+| While working, any change | `make check-changed` (only the steps the changed files need; `make check-scope` shows them) |
+| Anything before a commit to `main`, a release | `make check` |
 
 C++ tests of one target (example `u6`):
 
@@ -34,8 +35,13 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src -w /src gateway-cpp-de
 
 Ten steps: repo, lint + panel-js, types, deps, secrets, audit, tests
 (cov-python, cov-cpp, panel-browser), image, e2e, resources (report only).
-About 20 minutes with a warm Docker cache (lint ~8 min, e2e ~6 min). Steps
-1–9 stop at the first failure.
+About 13 minutes with a warm Docker cache (lint ~1 min with parallel
+clang-tidy, e2e ~6 min, resources ~3 min). Steps 1–9 stop at the first
+failure.
+
+`make check-changed` is the quick gate: the same steps, only those the
+changed files need (`tools/changed_scope.py`; unknown paths run
+everything), never step 10. It is not a green `make check`.
 
 `GATEWAY_CHECK_NOT_VERIFIED="panel-js panel-browser"` skips the panel tool
 containers but makes `make check` exit 1 (`NOT VERIFIED`); it is never a

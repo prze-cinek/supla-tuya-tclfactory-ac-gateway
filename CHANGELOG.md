@@ -8,6 +8,17 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Changed
+
+- Development: clang-tidy in `make check` checks the files in parallel
+  (`CLANG_TIDY_JOBS`, default the number of CPUs); the lint step went from
+  about 9 minutes to about 1, with the same files and checks.
+- Development: `make check-changed` runs only the steps of the gate that
+  the changed files need (`tools/changed_scope.py`; an unknown path runs
+  everything) and never the resources report; `make check-scope` shows
+  them. `make lint` is split into `lint-python` and `lint-cpp`. The full
+  `make check` stays the gate before a release.
+
 ## [0.1.4] - 2026-12-17
 
 New tiles and device page, missing value texts. The data format and the

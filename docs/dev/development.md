@@ -28,8 +28,9 @@ Polish version is `docs/dev/development.pl.md` and has the same sections.
 
 `make help` lists every target. `make check` is the same gate CI runs.
 Steps 1–9 stop at the first failure; step 10 only reports. A full run takes
-about 20 minutes with a warm Docker cache (measured 1226 s on WSL; lint about
-8 min, mostly clang-tidy; end-to-end about 6 min; resources about 3 min).
+about 13 minutes with a warm Docker cache (lint about 1 min, clang-tidy runs
+the files in parallel, `CLANG_TIDY_JOBS`; tests about 2 min; end-to-end
+about 6 min; resources about 3 min).
 
 | Step | Target | What it does |
 |---|---|---|
@@ -48,6 +49,37 @@ Not in `make check`: `make test-slow` (slow C++ tests with the real clock),
 `make resources` (5-minute measurement), `make check-online` (submodule tag
 upstream), `make e2e-cloud` (manual test against SUPLA Cloud with your
 `.env`, see `docs/next-steps/supla-cloud-first-run.md`).
+
+<!-- section: quick-gate -->
+## The quick gate: `make check-changed`
+
+While you work, `make check-changed` runs the same steps as `make check`,
+but only those the changed files need, and never step 10. The changed files
+are the ones not pushed yet (against the upstream branch), the uncommitted
+ones and the untracked ones; `tools/changed_scope.py` maps each path to the
+steps it can break:
+
+| Changed | Steps that run (besides repo, Ruff and pin checks, deps, secrets) |
+|---|---|
+| only `docs/`, `*.md`, `.kiro/` | none |
+| panel files `gateway/panel/static/` | panel JS, types, Python tests, browser tests, image |
+| `tests/panel_js/`, `tests/panel_browser/` | panel JS, browser tests |
+| Python in `gateway/`, `profiles/` | types, Python tests, browser tests, image, end-to-end |
+| other tests in `tests/` | types, Python tests |
+| C++ in `supla/`, `.clang-*` | clang-format, clang-tidy, C++ tests, image, end-to-end |
+| `pyproject.toml`, `uv.lock` | types, Python tests, vulnerability scan, image, end-to-end |
+| `contracts/` | everything except the vulnerability scan |
+| anything else (`Makefile`, `tools/`, a new file) | everything, as `make check` without step 10 |
+
+```bash
+make check-scope                    # which steps, and why, without running them
+make check-changed                  # run them
+make check-changed CHECK_BASE=HEAD  # only the uncommitted changes
+make check-changed CHECK_SCOPES="panel python"  # choose the scopes by hand
+```
+
+A green `make check-changed` is not a green `make check`: run the full gate
+before a commit to `main` and before a release.
 
 <!-- section: fast-loops -->
 ## Fast loops

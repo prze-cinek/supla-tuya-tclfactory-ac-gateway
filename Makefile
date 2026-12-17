@@ -1,6 +1,9 @@
 # Local quality gate and helpers. `make check` is the same gate CI runs
 # (infrastructure-design/cicd-pipeline.md): steps 1-9 in order, first failure stops;
 # step 10 (resources) only reports and never fails the gate.
+# `make check-changed` is the quick gate while working: the same steps, only
+# those the changed files need (tools/changed_scope.py), without step 10.
+# `make check` stays the gate before a commit to main and a release.
 
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
@@ -57,7 +60,8 @@ BACKUP_IMAGE ?= $(or $(GATEWAY_IMAGE),gateway:$(GATEWAY_IMAGE_TAG))
 # Target of make diagnostics-export; the end-to-end test points it at its own directory.
 DIAGNOSTICS_EXPORT_DIR ?= build/diagnostics
 
-.PHONY: help check check-online repo research-check lint typecheck deps secrets audit test \
+.PHONY: help check check-changed check-scope check-online repo research-check lint lint-python \
+        lint-cpp typecheck deps secrets audit test \
         cov-python cov-cpp test-slow cpp-dev-image image image-export e2e e2e-cloud resources \
         resources-quick backup-data restore-data diagnostics-export panel-ci-deps panel-js \
         panel-browser
@@ -102,6 +106,39 @@ else
 	@echo "make check: OK"
 endif
 
+# Scopes of make check-changed; CHECK_BASE=<ref> compares with another ref
+# than the upstream branch, CHECK_SCOPES="..." sets them by hand.
+CHECK_BASE ?=
+CHECK_SCOPES ?= $(shell $(PY) tools/changed_scope.py $(if $(CHECK_BASE),--base $(CHECK_BASE)) 2>/dev/null || echo python cpp panel audit image e2e)
+in_scope = $(filter $(1),$(CHECK_SCOPES))
+# One step of make check-changed: skipped with a line when no changed file needs it.
+define changed_step
+@if [ -n "$(strip $(3))" ]; then \
+  start=$$(date +%s); echo "== $(1)"; $(MAKE) $(2); \
+  echo "-- $(1): $$(( $$(date +%s) - start )) s"; \
+  else echo "== $(1): skipped (no change needs it)"; fi
+endef
+
+check-scope: ## Show which make check-changed steps the changed files need
+	@$(PY) tools/changed_scope.py $(if $(CHECK_BASE),--base $(CHECK_BASE)) --explain
+
+check-changed: ## Quick gate: only the steps the changed files need, no resources step
+	@echo "check-changed: scopes: $(or $(strip $(CHECK_SCOPES)),none)"
+	$(call check_step,1/9 repository,repo)
+	$(call check_step,2a/9 lint Python and panel checks,lint-python)
+	$(call changed_step,2b/9 lint C++,lint-cpp,$(call in_scope,cpp))
+	$(call changed_step,2c/9 panel JS,panel-js,$(call in_scope,panel))
+	$(call changed_step,3/9 types,typecheck,$(call in_scope,python))
+	$(call check_step,4/9 dependencies,deps)
+	$(call check_step,5/9 secrets,secrets)
+	$(call changed_step,6/9 vulnerabilities,audit,$(call in_scope,audit))
+	$(call changed_step,7a/9 Python tests,cov-python,$(call in_scope,python))
+	$(call changed_step,7b/9 C++ tests,cov-cpp,$(call in_scope,cpp))
+	$(call changed_step,7c/9 browser tests,panel-browser,$(call in_scope,panel))
+	$(call changed_step,8/9 image,image,$(call in_scope,image e2e))
+	$(call changed_step,9/9 end-to-end,e2e,$(call in_scope,e2e))
+	@echo "make check-changed: OK (not a full make check: run it before a release)"
+
 check-online: ## Verify the supla-device tag upstream (needs network)
 	$(PY) tools/check_submodule.py --online
 
@@ -114,19 +151,30 @@ repo: ## Step 1: helpers/ untracked, no brand names in identifiers, no ids in re
 research-check: ## No device or account identifiers in docs/research/ and profiles/ (NFR3.21)
 	$(PY) tools/check_research_docs.py
 
-lint: ## Step 2: Ruff, clang-format, clang-tidy, panel HTML APIs, workflow and image pins
+lint: lint-python lint-cpp ## Step 2: Ruff, clang-format, clang-tidy, panel HTML APIs, workflow and image pins
+
+lint-python: ## Step 2 without C++: Ruff, panel HTML APIs, workflow and image pins
 	$(UV) run --locked ruff check .
 	$(UV) run --locked ruff format --check .
+	$(PY) tools/check_panel_js.py
+	$(PY) tools/check_workflow_pins.py
+	$(PY) tools/check_dockerfile_pins.py
+
+# clang-tidy checks one file at a time and took most of step 2, so the files
+# run in parallel (CLANG_TIDY_JOBS, default: the number of CPUs). The files
+# and the checks are the same and any warning still fails (WarningsAsErrors);
+# xargs ends with a non-zero code when one file fails.
+CLANG_TIDY_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
+
+lint-cpp: ## Step 2, C++ part: clang-format and clang-tidy (parallel)
 ifeq ($(strip $(CPP_SOURCES)),)
 	@echo "lint: no C++ sources yet; clang-format and clang-tidy skipped"
 else
 	@$(MAKE) cpp-dev-image
 	$(CPP_RUN) clang-format --dry-run --Werror $(CPP_SOURCES)
-	$(CPP_RUN) sh -c '$(CPP_CONFIGURE) >/dev/null && clang-tidy -p $(CPP_BUILD_DIR) --quiet $(filter %.cc,$(CPP_SOURCES))'
+	$(CPP_RUN) sh -c '$(CPP_CONFIGURE) >/dev/null && printf "%s\n" $(filter %.cc,$(CPP_SOURCES)) \
+	  | xargs -P $(CLANG_TIDY_JOBS) -n 1 clang-tidy -p $(CPP_BUILD_DIR) --quiet'
 endif
-	$(PY) tools/check_panel_js.py
-	$(PY) tools/check_workflow_pins.py
-	$(PY) tools/check_dockerfile_pins.py
 
 cpp-dev-image: ## Build the pinned C++ tool image (Dockerfile stage cpp-dev)
 	docker build --quiet --target cpp-dev --tag $(CPP_DEV_IMAGE) - < Dockerfile >/dev/null

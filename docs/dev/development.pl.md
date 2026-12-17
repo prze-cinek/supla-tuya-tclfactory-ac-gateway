@@ -30,9 +30,9 @@ angielska to `docs/dev/development.md` i ma te same sekcje.
 
 `make help` wypisuje wszystkie cele. `make check` to ta sama bramka, którą
 uruchamia CI. Kroki 1–9 zatrzymują się na pierwszym błędzie; krok 10 tylko
-raportuje. Pełny przebieg trwa ok. 20 minut przy ciepłym cache Dockera
-(zmierzono 1226 s na WSL; lint ok. 8 min, głównie clang-tidy; end-to-end ok.
-6 min; zasoby ok. 3 min).
+raportuje. Pełny przebieg trwa ok. 13 minut przy ciepłym cache Dockera
+(lint ok. 1 min, clang-tidy sprawdza pliki równolegle, `CLANG_TIDY_JOBS`;
+testy ok. 2 min; end-to-end ok. 6 min; zasoby ok. 3 min).
 
 | Krok | Cel | Co robi |
 |---|---|---|
@@ -51,6 +51,37 @@ Poza `make check`: `make test-slow` (wolne testy C++ z prawdziwym zegarem),
 `make resources` (pomiar 5-minutowy), `make check-online` (tag submodułu w
 repozytorium źródłowym), `make e2e-cloud` (ręczny test z SUPLA Cloud i Twoim
 `.env`, zob. `docs/next-steps/supla-cloud-first-run.md`).
+
+<!-- section: quick-gate -->
+## Szybka bramka: `make check-changed`
+
+W trakcie pracy `make check-changed` uruchamia te same kroki co `make check`,
+ale tylko te, których potrzebują zmienione pliki, i nigdy kroku 10. Zmienione
+pliki to te jeszcze niewypchnięte (względem gałęzi upstream), niezacommitowane
+i nieśledzone; `tools/changed_scope.py` przypisuje każdej ścieżce kroki, które
+może zepsuć:
+
+| Zmiana | Kroki, które się uruchamiają (poza repo, Ruff i przypięciami, zależnościami, sekretami) |
+|---|---|
+| tylko `docs/`, `*.md`, `.kiro/` | żadne |
+| pliki panelu `gateway/panel/static/` | panel JS, typy, testy Pythona, testy przeglądarkowe, obraz |
+| `tests/panel_js/`, `tests/panel_browser/` | panel JS, testy przeglądarkowe |
+| Python w `gateway/`, `profiles/` | typy, testy Pythona, testy przeglądarkowe, obraz, end-to-end |
+| inne testy w `tests/` | typy, testy Pythona |
+| C++ w `supla/`, `.clang-*` | clang-format, clang-tidy, testy C++, obraz, end-to-end |
+| `pyproject.toml`, `uv.lock` | typy, testy Pythona, skan podatności, obraz, end-to-end |
+| `contracts/` | wszystko poza skanem podatności |
+| cokolwiek innego (`Makefile`, `tools/`, nowy plik) | wszystko, jak `make check` bez kroku 10 |
+
+```bash
+make check-scope                    # które kroki i dlaczego, bez uruchamiania
+make check-changed                  # uruchom je
+make check-changed CHECK_BASE=HEAD  # tylko niezacommitowane zmiany
+make check-changed CHECK_SCOPES="panel python"  # zakresy wybrane ręcznie
+```
+
+Zielone `make check-changed` to nie zielone `make check`: pełną bramkę
+uruchom przed commitem do `main` i przed wydaniem.
 
 <!-- section: fast-loops -->
 ## Szybkie pętle
