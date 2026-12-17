@@ -176,6 +176,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         "verdict_already_set": "the value was already set",
         "capture_energy_summary": "energy: DP {dp} off {off} -> load {load} ({kind})",
         "capture_energy_meter": "energy meter: {kwh} kWh during the load window",
+        "capture_energy_meter_all": (
+            "energy meter: {kwh} kWh from the start to the end of the load window"
+        ),
         "capture_energy_none": "energy: no DP followed the load",
         "guide_verify_set": "Set {function} to {value}.",
         "guide_verify_on": "Turn {function} on.",
@@ -190,13 +193,18 @@ MESSAGES: dict[str, dict[str, str]] = {
             "have no meter."
         ),
         "guide_energy_off": "Turn the unit off and do not touch it until the countdown ends.",
-        "guide_energy_meter_off": "Type the meter total in kWh now.",
+        "guide_energy_meter_off": (
+            "Type the meter total in kWh now. Skip a missed reading: the scale then comes "
+            "from the first and the last one."
+        ),
         "guide_energy_load": (
             "Turn the unit on: Cool at 16 °C (Heat at 30 °C if the room is cold), fan at the "
             "highest speed. Do not touch it until the countdown ends; the compressor should "
             "run."
         ),
-        "guide_energy_meter_load": "Type the meter total in kWh now.",
+        "guide_energy_meter_load": (
+            "Type the meter total in kWh now, before you change anything on the unit."
+        ),
         "guide_energy_restore": (
             "Set the base state again: Cool, {value}, fan Auto. This step is not measured."
         ),
@@ -497,6 +505,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "verdict_already_set": "wartość już była ustawiona",
         "capture_energy_summary": "energia: DP {dp} wyłączony {off} -> obciążenie {load} ({kind})",
         "capture_energy_meter": "gniazdko: {kwh} kWh w czasie obciążenia",
+        "capture_energy_meter_all": "gniazdko: {kwh} kWh od początku do końca obciążenia",
         "capture_energy_none": "energia: żaden DP nie śledził obciążenia",
         "guide_verify_set": "Ustaw {function}: {value}.",
         "guide_verify_on": "Włącz: {function}.",
@@ -511,13 +520,18 @@ MESSAGES: dict[str, dict[str, str]] = {
             "jeśli nie masz gniazdka."
         ),
         "guide_energy_off": "Wyłącz klimatyzator i nie dotykaj go do końca odliczania.",
-        "guide_energy_meter_off": "Wpisz teraz stan licznika gniazdka w kWh.",
+        "guide_energy_meter_off": (
+            "Wpisz teraz stan licznika gniazdka w kWh. Przegapiony odczyt pomiń: skala "
+            "zostanie policzona z pierwszego i ostatniego."
+        ),
         "guide_energy_load": (
             "Włącz klimatyzator: Chłodzenie 16 °C (Grzanie 30 °C, jeśli w pokoju jest "
             "chłodno), wentylator na najwyższy bieg. Nie dotykaj go do końca odliczania; "
             "sprężarka powinna pracować."
         ),
-        "guide_energy_meter_load": "Wpisz teraz stan licznika gniazdka w kWh.",
+        "guide_energy_meter_load": (
+            "Wpisz teraz stan licznika gniazdka w kWh, zanim zmienisz cokolwiek w klimatyzatorze."
+        ),
         "guide_energy_restore": (
             "Przywróć stan bazowy: Chłodzenie, {value}, wentylator Auto. Ten krok nie jest "
             "mierzony."

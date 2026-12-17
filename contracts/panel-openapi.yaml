@@ -142,7 +142,7 @@ components:
               user_confirmed: {type: ["string", "null"], enum: [yes, no, unsure, null]}
         energy:
           type: ["object", "null"]
-          description: "energy mode, finished session: numeric DPs that followed the load (energy_counter or power) and the meter kWh"
+          description: "energy mode, finished session: numeric DPs that followed the load (energy_counter or power, each with its values in the off and load windows), the meter kWh (meter_kwh) and the windows they cover (meter_window: load, off_load or null)"
         file: {type: ["string", "null"]}
     StepAction:
       type: object

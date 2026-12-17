@@ -471,7 +471,7 @@ async def test_energy_session_reports_the_counter(
     dto = driver.dto(handle)
     assert dto["status"] == "completed" and dto["mode"] == "energy"
     energy = dto["energy"]
-    assert energy["meter_load_kwh"] == pytest.approx(0.04)
+    assert energy["meter_kwh"] == pytest.approx(0.04) and energy["meter_window"] == "load"
     assert [(c["dp"], c["kind"], c["scale"]) for c in energy["candidates"]] == [
         ("116", "energy_counter", 2)
     ]

@@ -127,7 +127,7 @@ the "Diagnostic tools" menu of screen S5.
 | `discover` (default) | the guided steps above: finds the DPs of every function | no |
 | `verify` | builds the steps from the device's profile: every value of every function, and checks each change against the profile | no |
 | `verify --write` | the gateway itself sets every writable value of the profile, and you say what the unit did | yes, through the normal command path |
-| `energy` | the unit off for 3 minutes, then under load for 5 minutes; finds the DP that follows the power use | no |
+| `energy` | the unit off for 6 minutes, then under load for 10 minutes; finds the DP that follows the power use | no |
 
 **Verify the reading** (`--mode verify`): you change each value with the
 app or the remote (`--source` as above) and the wizard compares the DPs that
@@ -154,38 +154,51 @@ a function without write evidence is refused there, nothing else is ever
 written. `--source none` checks only the writing; another source checks the
 reading first.
 
-**Energy** (`--mode energy`): the TCL family has no instantaneous power DP
-that we know of. The unit's energy counter (DP 116 `totalP` in the public
-data of the model, see `docs/research/dps-evidence-table.md`) is only a
-hypothesis. The energy mode checks it:
+**Energy** (`--mode energy`): the mode looks for the DP that follows the
+power use. In family B the first session showed that DP 116 is not a
+counter: it changes every 2 minutes with the load (see
+`docs/research/dps-evidence-table.md`). Its scale still needs a second
+session with the meter readings:
 
 1. Plug the air conditioner into a socket with an energy meter (a plug-in
    meter is enough) if you have one.
 2. The wizard asks for the meter total in kWh at the start, after the off
-   window and after the load window. Leave it empty if you have no meter:
-   then the remaining readings are skipped and the scale stays unknown.
-3. The unit stays off for 3 minutes (`--energy-off`, seconds), then works
-   under load for 5 minutes (`--energy-load`): Cool at 16 °C (Heat at
+   window and after the load window. Type every digit the meter shows (for
+   example 0.43). Leave it empty if you have no meter (in the panel: "I have
+   no meter"): then the remaining readings are skipped and the scale stays
+   unknown. Skip a missed reading after the off window: the scale then
+   comes from the reading at the start and the one after the load.
+3. The unit stays off for 6 minutes (`--energy-off`, seconds), then works
+   under load for 10 minutes (`--energy-load`): Cool at 16 °C (Heat at
    30 °C in a cold room), fan at the highest speed. Do not touch it then.
+   The windows are this long because a power DP may be refreshed only every
+   2 minutes and the compressor takes minutes to reach full speed.
 4. At the end the wizard names the DP that counted up only under load
    (`energy_counter`) or followed the power (`power`), and with the meter
-   readings the scale (for example 2 = 0.01 kWh per step).
+   readings the scale (for example 2 = 0.01 kWh per step, 1 for power =
+   0.1 W). The panel
+   report (`energy` in the API) also lists the values of each DP in both
+   windows.
 
 <!-- section: panel-capture -->
 ## Capture from the panel instead
 
-The panel has the same wizard on screen S6 ("Capture wizard"). The
-"Diagnostic tools" menu of screen S5 opens it in a chosen mode: "Capture
-wizard" (discover), "Verify the reading", "Verify the writing" and "Energy
-(with a meter plug)"; the start screen lets you change the mode, the base
-state and the source. The steps and the file format are the same. In a
+The panel has the same wizard on screen S6 ("Diagnostic wizard"). The
+"Diagnostic tools" menu of screen S5 opens it in a chosen mode: "Discover
+the functions", "Verify the reading", "Verify the writing" and "Energy
+measurement". The start screen has numbered sections: the mode, the base
+state to set, the way you change the settings and the rules. Each step is
+one card "What to do now" with the instruction, the way to change it and,
+while the wizard watches, a countdown; then only "Stop and save" is
+offered. The steps and the file format are the same. In a
 temperature step the field is filled with the asked value; change it only
 if you set another one. In "Verify the writing" each step has a "Send"
 button and then the question "Did the unit do it?" (Yes, No, Not sure). An
 energy step asks for the meter total in kWh or "I have no meter".
 
-At the end the summary shows each step with its verdict and, for energy,
-the DP found. "Compare with the profile" runs `propose-profile --base` on
+At the end the summary shows the session file, a table of the steps with
+a result badge (OK, Check, Problem, Skipped, Reading) and, for energy, the
+DP found. "Compare with the profile" runs `propose-profile --base` on
 this one session (see below): the findings and a "Download the merged
 profile" button. Nothing is written to the profiles. Capture needs a panel
 password: in the open mode without a password it is refused. See

@@ -76,7 +76,7 @@ TEST_AC_1_LOCAL_KEY=<local_key>
   0400).
 - Po zmianie `.env` uruchom `docker compose up -d`; Compose odtworzy kontener
   z nowymi wartościami.
-- Urządzenie dodane w panelu (ekran „Klimatyzatory”) trzyma klucze w
+- Urządzenie dodane w panelu (ekran „Urządzenia”) trzyma klucze w
   zaszyfrowanym magazynie w `data/secrets/` (zob. `docs/user/panel.pl.md`).
 
 Zasady:

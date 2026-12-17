@@ -8,6 +8,47 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+The data format and the SUPLA channels do not change. Rollback: the image
+of 0.1.2.
+
+### Fixed
+
+- Panel capture wizard: "Done" sent the value of the field as it was when
+  the screen was drawn, not the typed one. A meter reading in the energy
+  mode was lost, read as "no meter", and the next readings were not asked.
+  A temperature typed in the discover mode was replaced by the target of
+  the script.
+- An empty meter reading is saved as `skipped`, not as a reading of `null`.
+
+### Changed
+
+- Panel look: a one-row header with the gateway name, compact language,
+  unit and theme switches and an icon-only "Log out" on wide screens;
+  cards with soft borders; tiles show the mode by the colour of the top
+  edge and dim a unit that is off; the power button shows "on"/"off" in a
+  badge instead of capitals; diagnostic tools are cards with a
+  description; the device page is split into two cards. Screen names:
+  "Sterowanie"/"Control" (was "Kafle"/"Tiles") and "Urządzenia"/"Devices"
+  (was "Klimatyzatory"/"Air conditioners"). Polish texts that were left in
+  English are translated ("połączony", "Wachlowanie", "Klucz lokalny").
+  On a phone the caption of a table no longer breaks into single letters.
+- Capture wizard in the panel: the title names the mode and the subtitle
+  the air conditioner; the start screen has numbered sections (mode,
+  base state, how you change the settings, rules); each step is one card
+  "What to do now" with a large instruction, the way to make the change and
+  a clear countdown, and while the wizard watches only "Stop and save" is
+  offered; the summary has a table of steps with result badges and the
+  session file name.
+- Energy mode: the default windows are 6 minutes off and 10 minutes under
+  load (before: 3 and 5), because a power DP may be refreshed only every 2
+  minutes. Without the reading after the off window the scale comes from
+  the readings at the start and after the load. The report lists the
+  values of each DP in both windows; the API field `meter_load_kwh` is now
+  `meter_kwh` with `meter_window` (`load` or `off_load`).
+- `docs/research/dps-evidence-table.md`: the first energy session shows that
+  DP 116 of family B is not an energy counter. It changes every 2 minutes
+  with the load. The hypothesis is power in 0.1 W.
+
 ## [0.1.2] - 2026-12-17
 
 Diagnostic tools: a guided capture wizard, profile verification, an energy

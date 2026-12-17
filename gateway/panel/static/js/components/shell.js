@@ -94,7 +94,8 @@ function createPrefSwitch(ctx, name, options) {
         onclick: () => ctx.setPref(name, option.value),
       },
       option.icon ? icon(option.icon) : null,
-      h("span", { text: option.text }),
+      // With an icon the text is for screen readers only (a compact switch).
+      h("span", { class: option.icon ? "sr-only" : undefined, text: option.text }),
     ),
   );
   const el = h(
@@ -206,7 +207,8 @@ export function createShell(ctx) {
     "button",
     {
       type: "button",
-      class: "btn btn-quiet",
+      class: "btn btn-quiet logout-button",
+      title: i18n.t("action.logout"),
       "data-testid": "logout-button",
       onclick: async () => {
         logout.disabled = true;
@@ -215,7 +217,8 @@ export function createShell(ctx) {
       },
     },
     icon("logout"),
-    h("span", { text: i18n.t("action.logout") }),
+    // On wide screens only the icon is shown (the text stays for screen readers).
+    h("span", { class: "logout-text", text: i18n.t("action.logout") }),
   );
   const prefsId = uid("prefs");
   const prefs = h("div", { id: prefsId, class: "prefs" }, lang.el, unit.el, theme.el, logout);

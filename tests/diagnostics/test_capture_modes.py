@@ -262,7 +262,7 @@ def test_energy_session_names_the_counter_with_meter_readings(tmp_path: Path) ->
     report = analyze(data["steps"], ignore={"1", "2"})
     assert report is not None and report.counter is not None
     assert (report.counter.dp, report.counter.scale) == ("116", 2)  # 0.01 kWh per step
-    assert report.meter_load_kwh == pytest.approx(0.04)
+    assert report.meter_kwh == pytest.approx(0.04) and report.meter_window == "load"
     assert "DP 116" in out(ctx)
     with pytest.raises(UsageError):
         build_options(ctx, DEVICE, mode="energy", energy_off_s=10)
@@ -282,9 +282,10 @@ def test_energy_without_a_meter_skips_the_other_readings(tmp_path: Path) -> None
     assert run_capture(ctx, options) == 0
     data = document(tmp_path)
     assert [s["kind"] for s in data["steps"]] == ["meter", "observe", "observe"]
+    assert data["steps"][0]["status"] == "skipped"  # "no meter", not a reading of null
     assert data["complete"] is True
     report = analyze(data["steps"])
-    assert report is not None and report.meter_load_kwh is None
+    assert report is not None and report.meter_kwh is None and report.meter_window is None
     assert report.counter is not None and report.counter.scale is None
 
 
@@ -303,6 +304,47 @@ def test_energy_classification() -> None:
         {"instruction": "energy_load", "status": "single_dp"},
     ]
     assert analyze(skipped) is None
+
+
+def _window(instruction: str, values: list[int], seconds: float) -> dict[str, Any]:
+    return {
+        "instruction": instruction,
+        "status": "single_dp",
+        "window_s": seconds,
+        "before": {"dps": {"116": values[0]}},
+        "events": [{"changed": {"116": value}} for value in values[1:]],
+        "after": {"dps": {"116": values[-1]}},
+    }
+
+
+def _reading(instruction: str, kwh: float | None) -> dict[str, Any]:
+    status = "skipped" if kwh is None else "meter_reading"
+    return {"instruction": instruction, "status": status, "target_value": kwh, "events": []}
+
+
+def test_energy_power_refreshed_every_two_minutes_with_the_first_and_last_reading() -> None:
+    # The shape of a real session: the DP changes once per 2 minutes, goes
+    # down when the unit is off, and the middle meter reading was skipped.
+    steps = [
+        _reading("energy_meter_start", 0.3),
+        _window("energy_off", [283, 6562, 73], 180),
+        _reading("energy_meter_off", None),
+        _window("energy_load", [73, 795, 16166, 33048], 300),
+        _reading("energy_meter_load", 0.43),
+    ]
+    report = analyze(steps)
+    assert report is not None and report.counter is None
+    assert report.meter_window == "off_load" and report.meter_kwh == pytest.approx(0.13)
+    power = report.power
+    assert power is not None and (power.dp, power.scale) == ("116", 1)  # 0.1 W
+    assert report.to_dict()["candidates"][0]["load"]["values"] == [73, 795, 16166, 33048]
+    # The middle reading wins when it is there; a meter that went back is no reading.
+    steps[2] = _reading("energy_meter_off", 0.33)
+    assert analyze(steps).meter_window == "load"  # type: ignore[union-attr]
+    steps[4] = _reading("energy_meter_load", 0.2)
+    broken = analyze(steps)
+    assert broken is not None and broken.meter_kwh is None and broken.power is not None
+    assert broken.power.scale is None
 
 
 def test_energy_items_and_meter_parsing() -> None:

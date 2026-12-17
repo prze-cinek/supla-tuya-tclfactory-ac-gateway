@@ -60,17 +60,17 @@ of the gateway keeps running. On Windows with WSL see section 8 of
 | Screen | What you do there |
 |---|---|
 | S1 Login | type the panel password |
-| S2 Tiles | one tile per air conditioner: state, room temperature, power button and −/+ for the target temperature |
+| S2 Control | one tile per air conditioner: connection state, room temperature, −/+ for the target temperature and the power button; a unit that is off is dimmed and the colour of the top edge shows the mode |
 | S3 Device | full control: power, mode, target temperature, fan speed, swing and other functions the profile allows; values that are not confirmed are marked |
 | S4 Status | panel security, SUPLA Cloud connection, devices with notes, recent errors |
-| S5 Diagnostics | raw data points of one device, live, read only; the "Diagnostic tools" menu opens the capture wizard as discover, verify the reading, verify the writing or energy |
-| S6 Capture wizard | the capture wizard, the same as `gateway capture` with its modes; at the end "Compare with the profile" (see `docs/user/device-discovery-and-capture.md`) |
-| S7 Air conditioners | list of devices, add a device (address, profile, protocol, `device_id`, `local_key`), remove a device added in the panel |
+| S5 Diagnostics | raw data points of one device, live, read only; the "Diagnostic tools" cards open the wizard as discover the functions, verify the reading, verify the writing or energy measurement |
+| S6 Diagnostic wizard | the capture wizard, the same as `gateway capture` with its modes; at the end "Compare with the profile" (see `docs/user/device-discovery-and-capture.md`) |
+| S7 Devices | list of devices, add a device (address, profile, protocol, `device_id`, `local_key`), remove a device added in the panel |
 
 Bars at the top tell you about a missing password, a lost connection to the
 gateway or a warning. The panel has help pages (password, keys, YAML, SUPLA
 registration) that work without internet, a Polish/English switch, °C/°F and
-light and dark themes.
+light and dark themes (in the header; on a phone under "More").
 
 Good to know:
 

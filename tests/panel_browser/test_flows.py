@@ -86,7 +86,7 @@ async def test_temperature_tap_is_pending_then_confirmed(
         now = "false" if was == "true" else "true"
         await power.click()
         await expect(power).to_have_attribute("aria-pressed", now)
-        await expect(power).to_contain_text("WYŁĄCZONY" if now == "false" else "WŁĄCZONY")
+        await expect(power).to_contain_text("wyłączone" if now == "false" else "włączone")
         await expect(power).not_to_have_class(re.compile("is-pending"), timeout=10_000)
         await expect(power).to_have_attribute("aria-pressed", now)
     finally:
@@ -187,13 +187,13 @@ async def test_capture_wizard_starts_and_stops_with_a_summary(
         await page.get_by_test_id("capture-start").click()
         counter = page.get_by_test_id("capture-step-counter")
         await expect(counter).to_have_text("Krok 0 z 41")
-        await expect(page.get_by_test_id("capture-done")).to_be_disabled()
+        # While the wizard watches the background only "Stop and save" is offered.
+        await expect(page.get_by_test_id("capture-watching")).to_be_visible()
+        await expect(page.get_by_test_id("capture-done")).to_have_count(0)
         await page.get_by_test_id("capture-abort").click()
         await page.get_by_test_id("capture-abort-dialog-confirm").click()
         await expect(page.get_by_test_id("capture-summary")).to_be_attached(timeout=10_000)
-        await expect(
-            page.get_by_text("Sesja przerwana, zapisano dotychczasowe kroki").first
-        ).to_be_visible()
+        await expect(page.get_by_text("Sesja przerwana").first).to_be_visible()
         await expect(page.get_by_test_id("capture-download")).to_be_visible()
     finally:
         await context.close()

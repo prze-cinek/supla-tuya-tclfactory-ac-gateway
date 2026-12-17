@@ -76,7 +76,7 @@ TEST_AC_1_LOCAL_KEY=<local_key>
   `docker-compose.yml`; the file must belong to 10001 with mode 0400).
 - After a change in `.env` run `docker compose up -d`; Compose recreates the
   container with the new values.
-- A device you add in the panel (screen "Air conditioners") keeps its keys in the
+- A device you add in the panel (screen "Devices") keeps its keys in the
   encrypted store in `data/secrets/` instead (see `docs/user/panel.md`).
 
 The rules:

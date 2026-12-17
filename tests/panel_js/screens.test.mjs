@@ -16,9 +16,11 @@ import {
 import {
   BASE_STATE,
   captureValue,
+  doneValue,
   guideText,
   meterValue,
   MODES,
+  resultTone,
   startBody,
 } from "../../gateway/panel/static/js/screens/capture.js";
 import { mergeRawDps } from "../../gateway/panel/static/js/screens/diagnostics.js";
@@ -155,6 +157,27 @@ test("start requests of the modes and meter readings", () => {
   assert.equal(meterValue("-1"), null);
   assert.equal(meterValue("dużo"), null);
   assert.equal(captureValue("meter", "3.5", "C"), 3.5);
+});
+
+test("a step result has a tone for its badge; a mismatch or a no is a problem", () => {
+  assert.equal(resultTone({ status: "single_dp", verdict: "match" }), "ok");
+  assert.equal(resultTone({ status: "multiple_dps" }), "ok");
+  assert.equal(resultTone({ status: "skipped", verdict: "mismatch" }), "muted");
+  assert.equal(resultTone({ status: "meter_reading" }), "info");
+  assert.equal(resultTone({ status: "single_dp", verdict: "mismatch" }), "danger");
+  assert.equal(resultTone({ status: "single_dp", user_confirmed: "no" }), "danger");
+  assert.equal(resultTone({ status: "not_visible_locally" }), "warn");
+  assert.equal(resultTone({ status: "single_dp", user_confirmed: "unsure" }), "warn");
+});
+
+test("the done value is the typed meter reading, not the one of the first drawing", () => {
+  // The screen is drawn with an empty field; the user types 0,3 and clicks.
+  assert.equal(doneValue("meter", "", false, "C"), null);
+  assert.equal(doneValue("meter", "0,3", true, "C"), 0.3);
+  assert.equal(doneValue("meter", "0.43", false, "C"), 0.43);
+  assert.equal(doneValue("temperature", "", false, "C"), "");
+  assert.equal(doneValue("temperature", "77", true, "F"), 25);
+  assert.equal(doneValue("temperature", "x", true, "C"), null);
 });
 
 test("raw DPS rows follow changes and new DPs are unknown", () => {

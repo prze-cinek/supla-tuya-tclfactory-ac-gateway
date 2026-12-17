@@ -461,7 +461,8 @@ class CaptureEngine:
         if prompt.kind == METER:
             reading = parse_number(action.value)
             self._no_meter = reading is None
-            self._record(prompt, None, {}, reading, "meter_reading", [])
+            status = SKIPPED if reading is None else "meter_reading"
+            self._record(prompt, None, {}, reading, status, [])
             return self._checkpoint(self._advance(save=True))
         self._target = None if prompt.kind == OBSERVE else self._target_of(prompt, action.value)
         self.state = COLLECTING

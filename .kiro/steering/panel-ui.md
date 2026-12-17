@@ -25,6 +25,20 @@ User guide: `docs/user/panel.md`; technical: `docs/panel.md`; API:
   information by colour only, `aria-live` only for meaningful changes. axe-core
   in `tests/panel_browser/test_accessibility.py` must find zero
   `critical`/`serious` issues.
+- Look: colours, spacing and radii only from the tokens at the top of
+  `css/app.css` (`--surface`, `--border-soft`, `--surface-selected`, ...),
+  in both themes. A screen section is a `.card`; a state is a badge with a
+  text, never a colour alone (`.badge-ok`, `-warn`, `-danger`, `-info`,
+  `-muted`). One primary button per view; a destructive action is
+  `.btn-outline-danger`, kept apart.
+- Texts: sentence case (no all-caps states), Polish texts fully Polish
+  (English only for proper names and Tuya terms in brackets, e.g. "Klucz
+  lokalny (local key)"); a new key in both dictionaries. Screen names:
+  Sterowanie / Control, Status, Urządzenia / Devices, Diagnostyka /
+  Diagnostics.
+- The capture wizard: one card "Co teraz zrobić" per step with one big
+  instruction; while it watches (baseline, a window) only "Przerwij i
+  zapisz" is offered; the "Done" value is read when clicked (`doneValue`).
 - Keys typed in the add-device wizard stay masked and in the closure only;
   never store them in `localStorage` or logs.
 

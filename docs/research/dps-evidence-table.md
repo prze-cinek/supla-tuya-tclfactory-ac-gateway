@@ -45,7 +45,7 @@ przypuszczenie.
 | B | 110 | — | int (inferred) | — | `21107327` | HYPOTHESIS (tuya-local): `markbit`, mapa bitowa funkcji urządzenia; bit 11 „statystyka mocy” = 0 w tym urządzeniu | `device_read` |
 | B | 113 | — | string (inferred) | — | `"0"` | swing poziomy; sesja P1 i sprawdzenie autora: `"1"` = włączony, `"0"` = wyłączony | `device_read` |
 | B | 114 | — | string (inferred) | — | `"0"` | swing pionowy; sesja P1 i sprawdzenie autora: `"1"` = włączony, `"0"` = wyłączony | `device_read` |
-| B | 116 | — | int (inferred) | — | `5316` | HYPOTHESIS (tuya-local): `totalP`, część dziesiętna licznika energii; rośnie sam (sesja P1); sprawdza go tryb `capture --mode energy` | `device_read` |
+| B | 116 | — | int (inferred) | — | `5316` | FACT (sesja energii 2026-12-17): zmienia się co 2 minuty, spada i rośnie, śledzi obciążenie (73 wyłączony, 33048 grzanie); to nie licznik narastający. HYPOTHESIS: moc w 0,1 W, być może średnia z poprzednich 2 minut | `device_read` |
 | B | 119 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
 | B | 120 | — | string (inferred) | — | `"off"` | inna funkcja (HYPOTHESIS) | `device_read` |
 | B | 123 | — | string (inferred) | — | `"0089"` | UNVERIFIED | `device_read` |
@@ -80,8 +80,9 @@ przypuszczenie.
 - `FACT` (sesja P1): Fresh nie ma osobnego włącznika. DP 102 = `off` to Fresh
   wyłączony, każda inna wartość to Fresh włączony z tą prędkością (Smart Life
   „fresh off” ustawił `off`, pilot `auto` włączył go ponownie).
-- `FACT`: DP 116 i DP 134 zmieniają się same (licznik i zegar); DP 3 zmienia
-  się z temperaturą w pomieszczeniu, a DP 135 razem z zasilaniem.
+- `FACT`: DP 116 i DP 134 zmieniają się same (DP 116 co 2 minuty, DP 134
+  co około 3 s); DP 3 zmienia się z temperaturą w pomieszczeniu, a DP 135
+  razem z zasilaniem.
 - `FACT` (sesja P1 i sprawdzenie autora): swing poziomy to DP 113, swing
   pionowy to DP 114 (`"0"`/`"1"`); DP 133 to wspólny stan (0/1/2), którego
   bramka nie zapisuje. Turbo to prędkość wentylatora `strong`, a quiet to
@@ -128,11 +129,39 @@ poniżej to `HYPOTHESIS`, dopóki nie potwierdzi ich sesja `capture`.
   brudny filtr, DP 132 = nawiew ciepły/zimny.
 - `FACT` (tuya-local #5916): nowszy model (Roni R35X) ma kWh w DP 127
   (`scale` 2), więc numery DP energii nie przenoszą się między modelami.
+- Sesja energii z 2026-12-17 obala dla tego urządzenia hipotezę o liczniku
+  (zob. niżej).
 - Jak to sprawdzić: `gateway capture --mode energy` z gniazdkiem z pomiarem
   (zob. `docs/user/device-discovery-and-capture.pl.md`). DP, który rośnie
   tylko pod obciążeniem, trafia do profilu jako funkcja ukryta
   `features.energy_total` (`hidden: true`, `unit: kWh`); skala wynika z
   odczytów gniazdka.
+
+### Sesja energii (2026-12-17)
+
+Pierwsza sesja `capture --mode energy` z panelu, rodzina B: okna 3 i 5 minut
+(przed zmianą domyślnych na 6 i 10), chłodzenie 24 °C, potem wyłączenie,
+potem grzanie 30 °C z wentylatorem `strong`.
+
+- `FACT`: DP 116 zmienia się dokładnie co 2 minuty (wartości w kolejności:
+  2536, 283, 6562, 73, 795, 16166, 33048). Spada i rośnie, więc to nie
+  licznik narastający; hipoteza tuya-local (`totalP`, część dziesiętna
+  licznika) nie pasuje do tego urządzenia.
+- `FACT`: przy wyłączonym klimatyzatorze DP 116 ma 73, przy grzaniu rośnie
+  do 33048, gdy sprężarka się rozpędza. Analiza trybu energii klasyfikuje go
+  jako `power`.
+- `FACT`: DP 1 zmienił się na `false` i z powrotem na `true`, a DP 135
+  został 1. DP 110 (`21107327`) nie zmienił się.
+- `HYPOTHESIS`: DP 116 to moc w 0,1 W (33048 = ok. 3,3 kW przy starcie
+  grzania), możliwe, że średnia z poprzednich 2 minut (6562 przyszło już po
+  wyłączeniu chłodzenia). Autor odczytał z gniazdka 0,30 kWh na starcie i
+  0,43 kWh na końcu (ok. 10 minut, średnio ok. 0,8 kW); ten rząd wielkości
+  zgadza się ze skalą 0,1 W. Odczyty gniazdka nie trafiły do pliku sesji
+  (błąd panelu, poprawiony po 0.1.2), więc skala to tylko szacunek.
+- Do potwierdzenia: druga sesja z domyślnymi oknami (6 i 10 minut) i
+  wszystkimi odczytami gniazdka. Dwie sesje z tą samą skalą dają
+  `features.power_current` (`hidden: true`, `unit: W`) z poziomem
+  `device_read`.
 
 ## Rodzina A (profil `AC-like-Teta`)
 

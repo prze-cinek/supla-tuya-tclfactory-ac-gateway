@@ -42,10 +42,24 @@ export function createDiagnosticsScreen(ctx) {
   const { i18n } = ctx;
   const selectId = uid("diag-device");
   const select = h("select", { id: selectId, class: "input", "data-testid": "diagnostics-device-select" });
-  const wizard = h("a", { class: "btn", "data-testid": "diagnostics-capture-link", text: i18n.t("diag.wizard") });
-  const tools = TOOLS.slice(1).map((mode) =>
-    h("a", { class: "btn", "data-testid": `diagnostics-tool-${mode}`, "data-mode": mode, text: i18n.t(`diag.tool.${mode}`) }),
-  );
+  /** @type {Record<string, string>} */
+  const toolIcons = { discover: "stethoscope", verify: "eye", verify_write: "refresh", energy: "activity" };
+  /**
+   * One tool of the menu: a link card with an icon, a title and what it does.
+   * @param {string} mode
+   * @param {string} testid
+   * @param {string} titleKey
+   */
+  const toolCard = (mode, testid, titleKey) =>
+    h(
+      "a",
+      { class: "tool-card", "data-testid": testid, "data-mode": mode },
+      icon(toolIcons[mode] ?? "stethoscope"),
+      h("span", { class: "tool-title", text: i18n.t(titleKey) }),
+      h("span", { class: "tool-desc", text: i18n.t(`diag.tool_desc.${mode}`) }),
+    );
+  const wizard = toolCard("discover", "diagnostics-capture-link", "diag.wizard");
+  const tools = TOOLS.slice(1).map((mode) => toolCard(mode, `diagnostics-tool-${mode}`, `diag.tool.${mode}`));
   const toolsId = uid("diag-tools");
   const tableArea = h("div", { class: "dps-area", "data-testid": "dps-area" });
   const el = h(
@@ -63,8 +77,8 @@ export function createDiagnosticsScreen(ctx) {
       "nav",
       { class: "diag-tools", "aria-labelledby": toolsId, "data-testid": "diagnostics-tools" },
       h("h2", { id: toolsId, text: i18n.t("diag.tools") }),
-      h("p", { class: "hint", text: i18n.t("diag.tools_hint") }),
-      h("div", { class: "toolbar" }, wizard, ...tools),
+      h("p", { class: "section-lead", text: i18n.t("diag.tools_hint") }),
+      h("div", { class: "tool-grid" }, wizard, ...tools),
     ),
     tableArea,
   );

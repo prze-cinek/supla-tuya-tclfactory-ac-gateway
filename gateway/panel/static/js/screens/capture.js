@@ -29,7 +29,7 @@ import { formatTemperature, temperatureText, toCelsius, unitSymbol } from "../se
  *   complete: boolean, size_limit_reached: boolean,
  *   results: { function: string, source: string, status: string, changed_dps: string[], target?: unknown,
  *     verdict?: string | null, user_confirmed?: string | null }[],
- *   energy?: { meter_load_kwh: number | null, load_s: number,
+ *   energy?: { meter_kwh: number | null, meter_window: "load" | "off_load" | null, load_s: number,
  *     candidates: { dp: string, kind: string, scale: number | null, load: { rise: number } }[] } | null,
  *   file: string | null
  * }} CaptureSession
@@ -52,6 +52,39 @@ export const CONFIRM_ANSWERS = ["yes", "no", "unsure"];
 const VALUE_GROUPS = { mode: "mode", fan_speed: "fan", "features.fresh_fan": "fan", swing: "swing" };
 export const BASE_STATE = ["base_power", "base_mode", "base_temperature", "base_fan", "base_swing", "base_extras", "base_fresh"];
 const FINISHED = new Set(["completed", "aborted"]);
+/** @type {Record<string, string>} */
+const FINDING_TONES = {
+  mismatch: "danger",
+  write_not_seen: "warn",
+  write_confirmed: "ok",
+  read_confirmed: "ok",
+  other_dp: "warn",
+  new_function: "info",
+  energy: "info",
+  not_checked: "muted",
+};
+
+/**
+ * The tone of one step result for its badge (the badge also has a text,
+ * never colour only): ok, warn, danger, muted (skipped) or info (a meter reading).
+ * @param {{ status: string, verdict?: string | null, user_confirmed?: string | null }} result
+ * @returns {"ok" | "warn" | "danger" | "muted" | "info"}
+ */
+export function resultTone(result) {
+  if (result.status === "skipped") {
+    return "muted";
+  }
+  if (result.status === "meter_reading") {
+    return "info";
+  }
+  if (result.verdict === "mismatch" || result.user_confirmed === "no") {
+    return "danger";
+  }
+  if (result.user_confirmed === "unsure" || result.verdict === "not_visible" || result.status === "not_visible_locally") {
+    return "warn";
+  }
+  return "ok";
+}
 
 /**
  * The start request of one mode: verify_write is verify with `write`; a
@@ -70,6 +103,21 @@ export function startBody(mode, source, readToo, lang) {
     return { language: lang, mode: "verify", write: true, source: readToo ? source : "none" };
   }
   return { language: lang, mode, source };
+}
+
+/**
+ * The value of the "Done" button, read when it is clicked (not when the
+ * screen was drawn, so a value typed meanwhile is sent): a meter reading
+ * always, a temperature only when edited, otherwise `""` (the target of the
+ * script); `null` when the input is not usable.
+ * @param {string} kind
+ * @param {string} typed
+ * @param {boolean} edited
+ * @param {"C" | "F"} unit
+ * @returns {string | number | null}
+ */
+export function doneValue(kind, typed, edited, unit) {
+  return edited || kind === "meter" ? captureValue(kind, typed, unit) : "";
 }
 
 /**
@@ -148,8 +196,9 @@ export function createCaptureScreen(ctx, params) {
   let mode = MODES.includes(params[1] ?? "") ? String(params[1]) : "discover";
   let readToo = false;
   const heading = h("h1", { tabindex: "-1", text: i18n.t("capture.title") });
+  const subtitle = h("p", { class: "screen-subtitle", "data-testid": "capture-device" });
   const content = h("div", { class: "capture-content", "data-testid": "capture-content" });
-  const el = h("section", { class: "screen capture-screen" }, heading, content);
+  const el = h("section", { class: "screen capture-screen" }, h("header", { class: "screen-intro" }, heading, subtitle), content);
   /** @type {CaptureSession | null} */
   let session = null;
   /** @type {string | null} */
@@ -244,6 +293,12 @@ export function createCaptureScreen(ctx, params) {
     return parts.join("; ");
   }
 
+  /** @param {CaptureSession["results"][number]} result */
+  function resultLine(result) {
+    const how = i18n.t(`capture.with.${result.source}`);
+    return `${i18n.value("function", result.function)} · ${how}: ${resultText(result)}`;
+  }
+
   /**
    * @param {string} action
    * @param {string | number} [value]
@@ -300,22 +355,56 @@ export function createCaptureScreen(ctx, params) {
     });
   }
 
+  /**
+   * The mode of a session as one of MODES (verify with the gateway source is verify_write).
+   * @param {CaptureSession | null} current
+   * @returns {string}
+   */
+  function sessionMode(current) {
+    if (!current) {
+      return mode;
+    }
+    if (current.mode === "verify" && (current.sources ?? []).includes("gateway")) {
+      return "verify_write";
+    }
+    return MODES.includes(current.mode ?? "") ? String(current.mode) : "discover";
+  }
+
+  /**
+   * A numbered section of the start view.
+   * @param {number} n
+   * @param {string} title
+   * @param {(HTMLElement | null)[]} children
+   * @returns {HTMLElement}
+   */
+  function section(n, title, children) {
+    const titleId = uid("capture-section");
+    return h(
+      "section",
+      { class: "card capture-section", "aria-labelledby": titleId },
+      h("h2", { id: titleId, class: "section-title" }, h("span", { class: "section-number", text: String(n) }), h("span", { text: title })),
+      ...children,
+    );
+  }
+
   /** @returns {HTMLElement} */
   function modeView() {
     const modeId = uid("capture-mode");
     const profile = findDevice(ctx.store.get(), deviceId)?.profile_id ?? "-";
     return h(
       "fieldset",
-      { class: "capture-mode", "aria-labelledby": modeId },
-      h("legend", { id: modeId, text: i18n.t("capture.mode_label") }),
+      { class: "choice-list capture-mode", "aria-labelledby": modeId },
+      h("legend", { id: modeId, class: "sr-only", text: i18n.t("capture.section.mode") }),
       MODES.map((choice) => {
         const id = uid(`capture-mode-${choice}`);
+        const descId = uid(`capture-mode-desc-${choice}`);
         const input = h("input", {
           id,
           type: "radio",
           name: "capture-mode",
           value: choice,
           checked: choice === mode,
+          "aria-describedby": descId,
           "data-testid": `capture-mode-${choice}`,
         });
         input.addEventListener("change", () => {
@@ -324,17 +413,62 @@ export function createCaptureScreen(ctx, params) {
         });
         return h(
           "div",
-          { class: "radio" },
+          { class: "choice" },
           input,
-          h("label", { for: id, text: i18n.t(`capture.mode.${choice}`, { profile }) }),
+          h(
+            "label",
+            { for: id, class: "choice-label" },
+            h("span", { class: "choice-title", text: i18n.t(`capture.mode.${choice}`) }),
+            h("span", { id: descId, class: "choice-desc", text: i18n.t(`capture.mode_desc.${choice}`, { profile }) }),
+          ),
         );
       }),
     );
   }
 
+  /** @returns {HTMLElement | null} */
+  function sourceView() {
+    const sourceId = uid("capture-source");
+    return h(
+      "fieldset",
+      { class: "choice-list capture-source", "aria-labelledby": sourceId },
+      h("legend", { id: sourceId, class: "sr-only", text: i18n.t("capture.section.source") }),
+      SOURCE_CHOICES.map((choice) => {
+        const id = uid(`capture-source-${choice}`);
+        const input = h("input", {
+          id,
+          type: "radio",
+          name: "capture-source",
+          value: choice,
+          checked: choice === source,
+          "data-testid": `capture-source-${choice}`,
+        });
+        input.addEventListener("change", () => {
+          source = choice;
+        });
+        return h(
+          "div",
+          { class: "choice" },
+          input,
+          h("label", { for: id, class: "choice-label" }, h("span", { class: "choice-title", text: i18n.t(`capture.source.${choice}`) })),
+        );
+      }),
+    );
+  }
+
+  /** @returns {string[]} */
+  function rules() {
+    if (mode === "verify_write") {
+      return ["capture.rule.send", "capture.rule.watch", "capture.rule.writable"];
+    }
+    if (mode === "energy") {
+      return ["capture.rule.meter", "capture.rule.still", "capture.rule.nothing_sent"];
+    }
+    return ["capture.rule.one", "capture.rule.beep", "capture.rule.base", "capture.rule.nothing_sent"];
+  }
+
   /** @returns {(HTMLElement | null)[]} */
   function startView() {
-    const sourceId = uid("capture-source");
     const readId = uid("capture-read-too");
     const readInput = h("input", {
       id: readId,
@@ -347,51 +481,47 @@ export function createCaptureScreen(ctx, params) {
       draw();
     });
     const showSource = mode === "discover" || mode === "verify" || (mode === "verify_write" && readToo);
+    let n = 2;
     return [
-      h("p", { text: i18n.t("capture.intro", { name: deviceName() }) }),
-      modeView(),
-      h("p", { text: i18n.t(mode === "energy" ? "capture.intro_energy" : "capture.intro_time", { baseline: BASELINE_S, window: WINDOW_S }) }),
-      h("h2", { text: i18n.t("capture.prepare") }),
-      h(
-        "ul",
-        { class: "base-state", "data-testid": "capture-base-state" },
-        BASE_STATE.map((key) => h("li", { text: guide(key, BASE_TEMPERATURE) })),
-      ),
-      h("p", { text: i18n.t(mode === "verify_write" ? "capture.rules_write" : "capture.rules") }),
+      section(1, i18n.t("capture.section.mode"), [modeView()]),
+      section(n, i18n.t("capture.section.prepare"), [
+        h("p", { class: "section-lead", text: i18n.t("capture.prepare") }),
+        h(
+          "ul",
+          { class: "checklist", "data-testid": "capture-base-state" },
+          BASE_STATE.map((key) => h("li", {}, icon("circle-check"), h("span", { text: guide(key, BASE_TEMPERATURE) }))),
+        ),
+      ]),
       mode === "verify_write"
-        ? h("div", { class: "checkbox" }, readInput, h("label", { for: readId, text: i18n.t("capture.read_too") }))
+        ? section(++n, i18n.t("capture.section.read_too"), [
+            h("div", { class: "checkbox" }, readInput, h("label", { for: readId, text: i18n.t("capture.read_too") })),
+          ])
         : null,
-      showSource
-        ? h(
-        "fieldset",
-        { class: "capture-source", "aria-labelledby": sourceId },
-        h("legend", { id: sourceId, text: i18n.t("capture.source_label") }),
-        SOURCE_CHOICES.map((choice) => {
-          const id = uid(`capture-source-${choice}`);
-          const input = h("input", {
-            id,
-            type: "radio",
-            name: "capture-source",
-            value: choice,
-            checked: choice === source,
-            "data-testid": `capture-source-${choice}`,
-          });
-          input.addEventListener("change", () => {
-            source = choice;
-          });
-          return h("div", { class: "radio" }, input, h("label", { for: id, text: i18n.t(`capture.source.${choice}`) }));
+      showSource ? section(++n, i18n.t("capture.section.source"), [sourceView()]) : null,
+      section(++n, i18n.t("capture.section.start"), [
+        h(
+          "ul",
+          { class: "rule-list" },
+          rules().map((key) => h("li", { text: i18n.t(key) })),
+        ),
+        h(
+          "p",
+          { class: "capture-duration" },
+          icon("info-circle"),
+          h("span", {
+            text: i18n.t(mode === "energy" ? "capture.intro_energy" : "capture.intro_time", { baseline: BASELINE_S, window: WINDOW_S }),
+          }),
+        ),
+        h("button", {
+          type: "button",
+          class: "btn btn-primary btn-large",
+          "data-key": "capture-start",
+          "data-testid": "capture-start",
+          disabled: busy,
+          text: i18n.t("capture.start"),
+          onclick: () => void start(),
         }),
-      )
-        : null,
-      h("button", {
-        type: "button",
-        class: "btn btn-primary",
-        "data-key": "capture-start",
-        "data-testid": "capture-start",
-        disabled: busy,
-        text: i18n.t("capture.start"),
-        onclick: () => void start(),
-      }),
+      ]),
     ];
   }
 
@@ -401,20 +531,54 @@ export function createCaptureScreen(ctx, params) {
    */
   function progressView(current) {
     const progressId = uid("capture-progress");
+    const prompt = current.current;
     return h(
       "div",
       { class: "capture-progress" },
-      h("p", {
-        id: progressId,
-        class: "step-counter",
-        "data-testid": "capture-step-counter",
-        text: i18n.t("capture.step_of", { n: Math.max(current.step, 0), m: current.total_steps }),
-      }),
+      h(
+        "div",
+        { class: "progress-line" },
+        h("p", {
+          id: progressId,
+          class: "step-counter",
+          "data-testid": "capture-step-counter",
+          text: i18n.t("capture.step_of", { n: Math.max(current.step, 0), m: current.total_steps }),
+        }),
+        prompt ? h("span", { class: "badge badge-function", text: i18n.value("function", prompt.function) }) : null,
+      ),
       h("progress", {
         max: String(Math.max(current.total_steps, 1)),
         value: String(Math.max(current.step, 0)),
         "aria-labelledby": progressId,
       }),
+    );
+  }
+
+  /**
+   * The countdown of the baseline or of a sub-step window.
+   * @param {string} title
+   * @param {string} hint
+   * @param {number} left
+   * @param {number} total
+   * @returns {HTMLElement}
+   */
+  function countdownView(title, hint, left, total) {
+    return h(
+      "div",
+      { class: "watch-box", "data-testid": "capture-watching" },
+      h("span", { class: "spinner" }, icon("loader-2")),
+      h(
+        "div",
+        { class: "watch-text" },
+        h("p", { class: "watch-title", text: title }),
+        h("p", { class: "watch-hint", text: hint }),
+      ),
+      h(
+        "div",
+        { class: "watch-time" },
+        h("span", { class: "countdown", text: i18n.t("capture.seconds_left", { s: left }) }),
+        h("progress", { class: "watch-progress", max: String(Math.max(total, 1)), value: String(Math.max(total - left, 0)), "aria-hidden": "true" }),
+      ),
     );
   }
 
@@ -426,77 +590,59 @@ export function createCaptureScreen(ctx, params) {
     const prompt = current.current;
     const waiting = current.status === "waiting_for_user";
     const confirming = current.status === "confirming";
-    const timed = current.status === "baseline" || current.status === "collecting";
     const windowS = current.status === "baseline" ? BASELINE_S : (prompt?.wait_s ?? WINDOW_S);
     const left = Math.max(0, windowS - Math.floor((ctx.timers.now() - phaseStartedAt) / 1000));
     const prefs = ctx.store.get().prefs;
     const unit = prefs.unit;
     /** @type {(HTMLElement | null)[]} */
-    const parts = [];
+    const card = [];
     if (current.status === "baseline") {
-      parts.push(h("p", { class: "notice", text: i18n.t("capture.baseline") }));
-    }
-    if (prompt) {
-      const functionLabel = i18n.value("function", prompt.function);
-      const sourceLabel = i18n.value("capture_source", prompt.source);
-      parts.push(
-        prompt.before_at
-          ? h("p", { text: i18n.t("capture.before", { time: timeText(prompt.before_at, i18n.lang, true) ?? "" }) })
-          : null,
-        h("h2", { text: i18n.t("capture.function", { name: functionLabel }) }),
-        prompt.kind === "setup" || prompt.restore
-          ? h("p", { class: "tag", text: i18n.t(prompt.kind === "setup" ? "capture.setup" : "capture.restore") })
-          : null,
-        prompt.kind === "setup" || prompt.kind === "meter" || prompt.kind === "observe"
-          ? null
-          : h("p", { text: i18n.t("capture.now_with", { source: sourceLabel }) }),
+      card.push(
+        h("p", { class: "eyebrow", text: i18n.t("capture.baseline_eyebrow") }),
+        h("p", { class: "instruction", "data-testid": "capture-instruction", text: i18n.t("capture.baseline_title") }),
+        countdownView(i18n.t("capture.baseline_watch"), i18n.t("capture.baseline"), left, windowS),
+      );
+    } else if (prompt) {
+      const tag =
+        prompt.kind === "setup" && !prompt.restore ? "capture.setup" : prompt.restore ? "capture.restore" : null;
+      const how = prompt.write ? "gateway" : prompt.kind === "meter" ? "meter" : prompt.source;
+      card.push(
+        h(
+          "div",
+          { class: "eyebrow-line" },
+          h("p", { class: "eyebrow", text: i18n.t("capture.what_now") }),
+          tag ? h("span", { class: "badge badge-muted", text: i18n.t(tag) }) : null,
+        ),
         h("p", {
           class: "instruction",
           "data-testid": "capture-instruction",
           text: guide(prompt.instruction ?? "", prompt.target, prompt.function),
         }),
+        prompt.kind === "setup" || current.mode === "energy"
+          ? null
+          : h("p", { class: "how" }, icon(how === "gateway" ? "refresh" : "info-circle"), h("span", { text: i18n.t(`capture.with.${how}`) })),
       );
-      if (prompt.kind === "temperature" && waiting && !prompt.write) {
-        parts.push(valueInput(prompt.kind, unit));
-      }
-      if (prompt.kind === "meter" && waiting) {
-        parts.push(valueInput(prompt.kind, unit));
+      if ((prompt.kind === "temperature" && waiting && !prompt.write) || (prompt.kind === "meter" && waiting)) {
+        card.push(valueInput(prompt.kind, unit));
       }
       if (prompt.command_status && (confirming || current.status === "collecting")) {
-        parts.push(
+        card.push(
           h("p", {
+            class: "how",
             "data-testid": "capture-command-status",
             text: i18n.t("capture.command_status", { status: prompt.command_status }),
           }),
         );
       }
-    }
-    if (confirming) {
-      parts.push(
-        h("p", { class: "notice", text: i18n.t("capture.confirm_question") }),
-        h(
-          "div",
-          { class: "step-actions", role: "group", "aria-label": i18n.t("capture.confirm_question") },
-          CONFIRM_ANSWERS.map((answer) =>
-            h("button", {
-              type: "button",
-              class: answer === "yes" ? "btn btn-primary" : "btn",
-              "data-key": `capture-confirm-${answer}`,
-              "data-testid": `capture-confirm-${answer}`,
-              disabled: busy,
-              text: i18n.t(`capture.confirm.${answer}`),
-              onclick: () => void act("confirm", answer),
-            }),
-          ),
-        ),
-      );
-    }
-    if (timed) {
-      parts.push(h("p", { class: "countdown", text: i18n.t("capture.seconds_left", { s: left }) }));
+      if (current.status === "collecting") {
+        card.push(countdownView(i18n.t("capture.watching"), i18n.t("capture.watching_hint"), left, windowS));
+      } else if (waiting && prompt.kind !== "meter") {
+        card.push(h("p", { class: "next-hint", text: i18n.t(prompt.write ? "capture.hint_send" : prompt.kind === "setup" ? "capture.hint_setup" : "capture.hint_done") }));
+      }
     }
     if (current.status === "paused_offline") {
-      parts.push(
-        h("p", { class: "cmd-message" }, icon("wifi-off"), h("span", { text: i18n.t("capture.paused") })),
+      card.push(
+        h("p", { class: "notice" }, icon("wifi-off"), h("span", { text: i18n.t("capture.paused") })),
         h("button", {
           type: "button",
           class: "btn btn-primary",
@@ -508,23 +654,57 @@ export function createCaptureScreen(ctx, params) {
         }),
       );
     }
+    if (confirming) {
+      card.push(
+        h(
+          "div",
+          { class: "confirm-box" },
+          h("p", { class: "confirm-question", text: i18n.t("capture.confirm_question") }),
+          h(
+            "div",
+            { class: "step-actions", role: "group", "aria-label": i18n.t("capture.confirm_question") },
+            CONFIRM_ANSWERS.map((answer) =>
+              h("button", {
+                type: "button",
+                class: answer === "yes" ? "btn btn-primary" : "btn",
+                "data-key": `capture-confirm-${answer}`,
+                "data-testid": `capture-confirm-${answer}`,
+                disabled: busy,
+                text: i18n.t(`capture.confirm.${answer}`),
+                onclick: () => void act("confirm", answer),
+              }),
+            ),
+          ),
+        ),
+      );
+    }
     const meter = prompt?.kind === "meter";
-    const value = prompt ? (edited || meter ? captureValue(prompt.kind, typed, unit) : "") : null;
+    const value = prompt ? doneValue(prompt.kind, typed, edited, unit) : null;
     const disabledStep = !waiting || busy;
-    parts.push(
+    // While the wizard watches (baseline, a window) only "Stop and save" is offered.
+    const watching = current.status === "baseline" || current.status === "collecting";
+    const stepButtons = !confirming && !watching;
+    card.push(
       h(
         "div",
         { class: "step-actions" },
-        h("button", {
-          type: "button",
-          class: "btn btn-primary",
-          "data-key": "capture-done",
-          "data-testid": "capture-done",
-          disabled: disabledStep || value === null,
-          text: i18n.t(prompt?.write ? "capture.send" : "capture.done"),
-          onclick: () => void act("done", value === null || value === "" ? undefined : value),
-        }),
-        meter
+        !stepButtons
+          ? null
+          : h("button", {
+              type: "button",
+              class: "btn btn-primary btn-large",
+              "data-key": "capture-done",
+              "data-testid": "capture-done",
+              disabled: disabledStep || value === null,
+              text: i18n.t(prompt?.write ? "capture.send" : "capture.done"),
+              onclick: () => {
+                const now = prompt ? doneValue(prompt.kind, typed, edited, unit) : null;
+                if (now !== null) {
+                  void act("done", now === "" ? undefined : now);
+                }
+              },
+            }),
+        meter && stepButtons
           ? h("button", {
               type: "button",
               class: "btn",
@@ -535,19 +715,21 @@ export function createCaptureScreen(ctx, params) {
               onclick: () => void act("done"),
             })
           : null,
-        h("button", {
-          type: "button",
-          class: "btn",
-          "data-key": "capture-skip",
-          "data-testid": "capture-skip",
-          disabled: disabledStep,
-          text: i18n.t("capture.skip"),
-          onclick: () => void act("skip"),
-        }),
-        prompt && prompt.kind !== "setup" && !meter && current.mode !== "energy"
-          ? h("button", {
+        !stepButtons
+          ? null
+          : h("button", {
               type: "button",
               class: "btn",
+              "data-key": "capture-skip",
+              "data-testid": "capture-skip",
+              disabled: disabledStep,
+              text: i18n.t("capture.skip"),
+              onclick: () => void act("skip"),
+            }),
+        prompt && prompt.kind !== "setup" && !meter && current.mode !== "energy" && stepButtons
+          ? h("button", {
+              type: "button",
+              class: "btn btn-quiet",
               "data-key": "capture-finish",
               "data-testid": "capture-finish-function",
               disabled: disabledStep,
@@ -557,7 +739,7 @@ export function createCaptureScreen(ctx, params) {
           : null,
         h("button", {
           type: "button",
-          class: "btn btn-danger",
+          class: "btn btn-outline-danger push-end",
           "data-key": "capture-abort",
           "data-testid": "capture-abort",
           disabled: busy,
@@ -566,16 +748,26 @@ export function createCaptureScreen(ctx, params) {
         }),
       ),
     );
-    const last = current.results[current.results.length - 1];
-    if (last) {
-      parts.push(h("p", { class: "step-result", "data-testid": "capture-last-result", text: resultText(last) }));
+    if (prompt?.before_at && !confirming) {
+      card.push(h("p", { class: "fine-print", text: i18n.t("capture.before", { time: timeText(prompt.before_at, i18n.lang, true) ?? "" }) }));
     }
-    return parts;
+    const last = current.results[current.results.length - 1];
+    return [
+      h("div", { class: "card step-card", "data-status": current.status }, ...card),
+      last
+        ? h(
+            "div",
+            { class: "previous-step" },
+            h("p", { class: "eyebrow", text: i18n.t("capture.previous") }),
+            h("p", { class: "step-result", "data-testid": "capture-last-result" }, resultBadge(last), h("span", { text: resultLine(last) })),
+          )
+        : null,
+    ];
   }
 
   /**
    * The temperature the user set, prefilled with the target of the script;
-   * only an edited value is sent.
+   * only an edited value is sent. The meter reading in kWh.
    * @param {string} kind
    * @param {"C" | "F"} unit
    * @returns {HTMLElement}
@@ -611,38 +803,97 @@ export function createCaptureScreen(ctx, params) {
   }
 
   /**
+   * @param {CaptureSession["results"][number]} result
+   * @returns {HTMLElement}
+   */
+  function resultBadge(result) {
+    const tone = resultTone(result);
+    return h("span", { class: `badge badge-${tone}`, text: i18n.t(`capture.tone.${tone}`) });
+  }
+
+  /**
    * @param {CaptureSession} current
    * @returns {(HTMLElement | null)[]}
    */
   function summaryView(current) {
-    const incomplete = !current.complete;
+    const aborted = current.status === "aborted";
+    const fileName = current.file ? current.file.split("/").pop() ?? current.file : null;
+    const tableId = uid("capture-results");
     return [
-      h("h2", { text: i18n.t(`capture.finished_${current.status === "aborted" ? "aborted" : "completed"}`) }),
-      incomplete
-        ? h("p", { class: "notice", text: i18n.t(current.size_limit_reached ? "capture.size_limit" : "capture.incomplete") })
-        : null,
       h(
-        "ul",
-        { class: "result-list", "data-testid": "capture-summary" },
-        current.results.map((result) =>
-          h("li", {
-            text: `${i18n.value("function", result.function)} (${i18n.value("capture_source", result.source)}): ${resultText(result)}`,
-          }),
+        "div",
+        { class: `card summary-card ${aborted ? "is-aborted" : "is-done"}` },
+        h(
+          "div",
+          { class: "summary-head" },
+          icon(aborted ? "alert-triangle" : "circle-check"),
+          h(
+            "div",
+            {},
+            h("h2", { text: i18n.t(`capture.finished_${aborted ? "aborted" : "completed"}`) }),
+            h("p", {
+              class: "section-lead",
+              text: i18n.t(
+                current.size_limit_reached ? "capture.size_limit" : current.complete ? "capture.complete_lead" : "capture.incomplete",
+                { count: current.results.length },
+              ),
+            }),
+          ),
+        ),
+        fileName ? h("p", { class: "file-line" }, h("span", { text: i18n.t("capture.file", { name: fileName }) })) : null,
+        current.file ? h("p", { class: "fine-print", text: i18n.t("capture.file_where", { path: current.file }) }) : null,
+        h(
+          "a",
+          {
+            class: "btn btn-primary",
+            href: `/api/v1/diagnostics/capture/${segment(current.capture_id)}/result`,
+            download: true,
+            "data-key": "capture-download",
+            "data-testid": "capture-download",
+          },
+          icon("download"),
+          h("span", { text: i18n.t("capture.download") }),
         ),
       ),
       current.energy ? energyView(current.energy) : null,
-      current.file ? h("p", { text: i18n.t("capture.file", { path: current.file }) }) : null,
       h(
-        "a",
-        {
-          class: "btn btn-primary",
-          href: `/api/v1/diagnostics/capture/${segment(current.capture_id)}/result`,
-          download: true,
-          "data-key": "capture-download",
-          "data-testid": "capture-download",
-        },
-        icon("download"),
-        h("span", { text: i18n.t("capture.download") }),
+        "section",
+        { class: "card", "aria-labelledby": tableId },
+        h("h2", { id: tableId, text: i18n.t("capture.results_title") }),
+        current.results.length === 0
+          ? h("p", { class: "empty-text", "data-testid": "capture-summary", text: i18n.t("capture.no_results") })
+          : h(
+              "div",
+              { class: "table-wrap" },
+              h(
+                "table",
+                { class: "data-table", "data-testid": "capture-summary" },
+                h(
+                  "thead",
+                  {},
+                  h(
+                    "tr",
+                    {},
+                    h("th", { scope: "col", text: i18n.t("capture.col.function") }),
+                    h("th", { scope: "col", text: i18n.t("capture.col.source") }),
+                    h("th", { scope: "col", text: i18n.t("capture.col.result") }),
+                  ),
+                ),
+                h(
+                  "tbody",
+                  {},
+                  current.results.map((result) =>
+                    h(
+                      "tr",
+                      {},
+                      h("td", { text: i18n.value("function", result.function) }),
+                      h("td", { text: i18n.t(`capture.with.${result.source === "gateway" ? "gateway" : result.source}`) }),
+                      h("td", {}, h("span", { class: "result-cell" }, resultBadge(result), h("span", { text: resultText(result) }))),
+                    ),
+                  ),
+                ),
+              ),
+            ),
       ),
       ...(current.file ? proposalView(current) : []),
     ];
@@ -671,55 +922,71 @@ export function createCaptureScreen(ctx, params) {
    * @returns {(HTMLElement | null)[]}
    */
   function proposalView(current) {
+    const titleId = uid("capture-compare");
     if (!proposal) {
       return [
-        h("button", {
-          type: "button",
-          class: "btn",
-          "data-key": "capture-compare",
-          "data-testid": "capture-compare",
-          disabled: busy,
-          text: i18n.t("capture.compare.button"),
-          onclick: () => void compareWithProfile(),
-        }),
+        h(
+          "section",
+          { class: "card", "aria-labelledby": titleId },
+          h("h2", { id: titleId, text: i18n.t("capture.compare.next") }),
+          h("p", { class: "section-lead", text: i18n.t("capture.compare.lead") }),
+          h("button", {
+            type: "button",
+            class: "btn",
+            "data-key": "capture-compare",
+            "data-testid": "capture-compare",
+            disabled: busy,
+            text: i18n.t("capture.compare.button"),
+            onclick: () => void compareWithProfile(),
+          }),
+        ),
       ];
     }
     const title = proposal.base_profile_id
       ? i18n.t("capture.compare.title", { profile: proposal.base_profile_id })
       : i18n.t("capture.compare.title_new");
     return [
-      h("h3", { text: title }),
-      proposal.findings.length === 0
-        ? h("p", { text: i18n.t("capture.compare.none") })
-        : h(
-            "ul",
-            { class: "result-list", "data-testid": "capture-findings" },
-            proposal.findings.map((finding) =>
-              h("li", {
-                "data-kind": finding.kind,
-                text: i18n.t(`capture.compare.${finding.kind}`, {
-                  function: i18n.value("function", finding.function),
-                  values: finding.values.join(", ") || "-",
-                  detail: finding.detail || "-",
-                }),
+      h(
+        "section",
+        { class: "card", "aria-labelledby": titleId },
+        h("h2", { id: titleId, text: title }),
+        proposal.findings.length === 0
+          ? h("p", { text: i18n.t("capture.compare.none") })
+          : h(
+              "ul",
+              { class: "finding-list", "data-testid": "capture-findings" },
+              proposal.findings.map((finding) => {
+                const tone = FINDING_TONES[finding.kind] ?? "muted";
+                return h(
+                  "li",
+                  { "data-kind": finding.kind },
+                  h("span", { class: `badge badge-${tone}`, text: i18n.t(`capture.finding.${finding.kind}`) }),
+                  h("span", {
+                    text: i18n.t(`capture.compare.${finding.kind}`, {
+                      function: i18n.value("function", finding.function),
+                      values: finding.values.join(", ") || "-",
+                      detail: finding.detail || "-",
+                    }),
+                  }),
+                );
               }),
             ),
-          ),
-      proposal.issues.length > 0
-        ? h("p", { class: "notice", text: i18n.t("capture.compare.issues", { issues: proposal.issues.join("; ") }) })
-        : null,
-      h("p", { class: "hint", text: i18n.t("capture.compare.hint") }),
-      h(
-        "a",
-        {
-          class: "btn",
-          href: `/api/v1/diagnostics/capture/${segment(current.capture_id)}/proposal?format=yaml`,
-          download: true,
-          "data-key": "capture-proposal-download",
-          "data-testid": "capture-proposal-download",
-        },
-        icon("download"),
-        h("span", { text: i18n.t("capture.compare.download") }),
+        proposal.issues.length > 0
+          ? h("p", { class: "notice" }, icon("alert-triangle"), h("span", { text: i18n.t("capture.compare.issues", { issues: proposal.issues.join("; ") }) }))
+          : null,
+        h("p", { class: "fine-print", text: i18n.t("capture.compare.hint") }),
+        h(
+          "a",
+          {
+            class: "btn",
+            href: `/api/v1/diagnostics/capture/${segment(current.capture_id)}/proposal?format=yaml`,
+            download: true,
+            "data-key": "capture-proposal-download",
+            "data-testid": "capture-proposal-download",
+          },
+          icon("download"),
+          h("span", { text: i18n.t("capture.compare.download") }),
+        ),
       ),
     ];
   }
@@ -729,6 +996,7 @@ export function createCaptureScreen(ctx, params) {
    * @returns {HTMLElement}
    */
   function energyView(energy) {
+    const titleId = uid("capture-energy");
     const lines = energy.candidates.map((candidate) =>
       h("li", {
         text: i18n.t(`capture.energy.${candidate.kind}`, {
@@ -739,25 +1007,40 @@ export function createCaptureScreen(ctx, params) {
       }),
     );
     return h(
-      "div",
-      { class: "energy-report", "data-testid": "capture-energy" },
-      h("h3", { text: i18n.t("capture.energy.title") }),
-      energy.meter_load_kwh === null
+      "section",
+      { class: "card energy-report", "data-testid": "capture-energy", "aria-labelledby": titleId },
+      h("h2", { id: titleId, text: i18n.t("capture.energy.title") }),
+      energy.meter_kwh === null
         ? h("p", { text: i18n.t("capture.energy.no_meter") })
-        : h("p", { text: i18n.t("capture.energy.meter", { kwh: energy.meter_load_kwh }) }),
-      lines.length > 0 ? h("ul", {}, lines) : h("p", { text: i18n.t("capture.energy.none") }),
-      h("p", { class: "hint", text: i18n.t("capture.energy.next") }),
+        : h("p", {
+            text: i18n.t(energy.meter_window === "load" ? "capture.energy.meter" : "capture.energy.meter_all", {
+              kwh: energy.meter_kwh,
+            }),
+          }),
+      lines.length > 0 ? h("ul", { class: "rule-list" }, lines) : h("p", { text: i18n.t("capture.energy.none") }),
+      h("p", { class: "fine-print", text: i18n.t("capture.energy.next") }),
     );
   }
 
   function draw() {
     const current = session;
+    const activeMode = sessionMode(current);
+    const profile = current?.profile_id ?? findDevice(ctx.store.get(), deviceId)?.profile_id ?? null;
+    heading.textContent = i18n.t(`capture.title.${activeMode}`);
+    render(subtitle, () => [
+      icon("air-conditioning"),
+      h("span", { class: "capture-device", text: i18n.t("capture.device", { name: deviceName() }) }),
+      profile ? h("span", { class: "badge badge-muted", text: i18n.t("capture.profile", { profile }) }) : null,
+    ]);
     render(content, () => [
-      h("p", { class: "capture-device", text: deviceName() }),
-      notice ? h("p", { class: "cmd-message", role: "alert", "data-testid": "capture-notice", text: notice }) : null,
+      notice
+        ? h("p", { class: "notice notice-danger", role: "alert", "data-testid": "capture-notice" }, icon("alert-triangle"), h("span", { text: notice }))
+        : null,
       ...(current === null
         ? startView()
-        : [progressView(current), ...(FINISHED.has(current.status) ? summaryView(current) : stepView(current))]),
+        : FINISHED.has(current.status)
+          ? summaryView(current)
+          : [progressView(current), ...stepView(current)]),
     ]);
     ctx.timers.clearTimeout(tickTimer);
     if (current && (current.status === "baseline" || current.status === "collecting")) {

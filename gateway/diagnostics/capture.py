@@ -460,8 +460,10 @@ class CaptureWizard:
         report = analyze(engine.steps)
         if report is None:
             return
-        if report.meter_load_kwh is not None:
-            self.ctx.say("capture_energy_meter", kwh=f"{report.meter_load_kwh:g}")
+        if report.meter_kwh is not None:
+            load = report.meter_window == "load"
+            key = "capture_energy_meter" if load else "capture_energy_meter_all"
+            self.ctx.say(key, kwh=f"{report.meter_kwh:g}")
         found = [c for c in report.candidates if c.kind != "none"]
         if not found:
             self.ctx.say("capture_energy_none")

@@ -1554,8 +1554,31 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - Weryfikacja odczytu i zapisu profilu `AC-like-Fresh` na klimatyzatorze
   Fresh (podniesie DP 2, 4, 5, 102, 113, 114 do `device_confirmed_change`,
   jeśli zapis zadziała).
-- Sesja energii z gniazdkiem z pomiarem (czy DP 116 to licznik energii i
-  jaka jest skala).
+- Druga sesja energii z gniazdkiem z pomiarem, z domyślnymi oknami 6 i
+  10 minut i wszystkimi odczytami (skala DP 116; hipoteza 0,1 W).
+
+### Pierwsza sesja energii i poprawki (2026-12-17, po 0.1.2)
+
+- Sesja z panelu: DP 116 nie jest licznikiem, zmienia się co 2 minuty z
+  obciążeniem (73 wyłączony, 33048 grzanie); wpis w
+  `docs/research/dps-evidence-table.md`.
+- Błąd panelu: „Gotowe” wysyłało wartość pola z chwili narysowania ekranu,
+  więc odczyt gniazdka zginął, a kolejnych nie było. Poprawione
+  (`doneValue` w `gateway/panel/static/js/screens/capture.js`); pusty
+  odczyt zapisuje się jako `skipped`.
+- Domyślne okna 6 i 10 minut; skala z odczytów na starcie i po obciążeniu,
+  gdy brak środkowego (`meter_window` `off_load`); raport z wartościami DP.
+
+### Nowy wygląd panelu i kreatora (2026-12-17, po 0.1.2)
+
+- Kreator capture: tytuł z nazwą trybu, podtytuł z nazwą klimatyzatora,
+  ponumerowane sekcje ekranu startowego, karta „Co teraz zrobić” w każdym
+  kroku, wyraźne odliczanie, podsumowanie z tabelą i oznaczeniami wyniku.
+- Cały panel: nagłówek w jednym rzędzie, kompaktowe przełączniki, karty,
+  kafle z kolorem trybu i przygaszeniem wyłączonego klimatyzatora, karty
+  narzędzi diagnostycznych, nazwy ekranów „Sterowanie” i „Urządzenia”,
+  uzupełnione polskie tłumaczenia, poprawiony podpis tabeli na telefonie.
+- Zasady wyglądu: `.kiro/steering/panel-ui.md`.
 
 ---
 

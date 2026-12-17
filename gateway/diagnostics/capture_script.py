@@ -55,8 +55,10 @@ MODES = (DISCOVER, VERIFY, ENERGY)
 SOURCES = ("remote", "smart_life")
 GATEWAY = "gateway"
 ALL_SOURCES = (*SOURCES, GATEWAY)
-DEFAULT_ENERGY_OFF_S = 180.0
-DEFAULT_ENERGY_LOAD_S = 300.0
+# A DP of power may be refreshed only every 2 minutes: the windows hold
+# several of its readings and let the compressor reach full speed.
+DEFAULT_ENERGY_OFF_S = 360.0
+DEFAULT_ENERGY_LOAD_S = 600.0
 DEFAULT_SOURCES = ("smart_life",)
 SOURCE_CHOICES = {"smart_life": ("smart_life",), "remote": ("remote",), "both": SOURCES}
 

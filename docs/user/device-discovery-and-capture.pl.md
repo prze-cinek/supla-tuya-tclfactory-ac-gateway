@@ -130,7 +130,7 @@ wartość, o którą prosił kreator (`target_value`), i identyfikator polecenia
 | `discover` (domyślny) | kroki opisane wyżej: znajduje DP każdej funkcji | nie |
 | `verify` | buduje kroki z profilu urządzenia: każda wartość każdej funkcji; każdą zmianę porównuje z profilem | nie |
 | `verify --write` | bramka sama ustawia każdą zapisywalną wartość profilu, a Ty mówisz, co zrobił klimatyzator | tak, zwykłą ścieżką komend |
-| `energy` | klimatyzator wyłączony przez 3 minuty, potem pod obciążeniem przez 5 minut; znajduje DP, który śledzi pobór | nie |
+| `energy` | klimatyzator wyłączony przez 6 minut, potem pod obciążeniem przez 10 minut; znajduje DP, który śledzi pobór | nie |
 
 **Weryfikacja odczytu** (`--mode verify`): każdą wartość zmieniasz w
 aplikacji albo pilotem (`--source` jak wyżej), a kreator porównuje DP, które
@@ -157,38 +157,48 @@ SUPLA: funkcja bez dowodów zapisu jest tam odrzucana, nic innego nie jest
 zapisywane. `--source none` sprawdza tylko zapis; inne źródło najpierw
 sprawdza odczyt.
 
-**Energia** (`--mode energy`): w rodzinie TCL nie znamy DP chwilowej mocy.
-Licznik energii urządzenia (DP 116 `totalP` w publicznych danych modelu, zob.
-`docs/research/dps-evidence-table.md`) to tylko hipoteza. Tryb energii ją
-sprawdza:
+**Energia** (`--mode energy`): tryb szuka DP, który śledzi pobór energii.
+W rodzinie B pierwsza sesja pokazała, że DP 116 nie jest licznikiem, tylko
+zmienia się co 2 minuty razem z obciążeniem (zob.
+`docs/research/dps-evidence-table.md`). Skalę trzeba jeszcze potwierdzić
+drugą sesją z odczytami gniazdka:
 
 1. Jeśli masz gniazdko z pomiarem energii, podłącz przez nie klimatyzator.
 2. Kreator prosi o stan licznika gniazdka w kWh na starcie, po oknie
-   wyłączenia i po oknie obciążenia. Bez gniazdka zostaw pole puste: kolejne
-   odczyty zostaną pominięte, a skala zostanie nieznana.
-3. Klimatyzator stoi wyłączony 3 minuty (`--energy-off`, w sekundach), potem
-   pracuje pod obciążeniem 5 minut (`--energy-load`): Chłodzenie 16 °C
+   wyłączenia i po oknie obciążenia. Wpisuj wszystkie cyfry, które pokazuje
+   gniazdko (np. 0,43). Bez gniazdka zostaw pole puste (w panelu przycisk
+   „Nie mam gniazdka”): kolejne odczyty zostaną pominięte, a skala zostanie
+   nieznana. Przegapiony odczyt po oknie wyłączenia pomiń: skala zostanie
+   policzona z odczytu na starcie i po obciążeniu.
+3. Klimatyzator stoi wyłączony 6 minut (`--energy-off`, w sekundach), potem
+   pracuje pod obciążeniem 10 minut (`--energy-load`): Chłodzenie 16 °C
    (Grzanie 30 °C w chłodnym pokoju), wentylator na najwyższy bieg. W tym
-   czasie go nie dotykaj.
+   czasie go nie dotykaj. Okna są takie długie, bo DP mocy może się
+   odświeżać tylko co 2 minuty, a sprężarka rozpędza się kilka minut.
 4. Na końcu kreator podaje DP, który rósł tylko pod obciążeniem
    (`energy_counter`) albo śledził moc (`power`), a z odczytami gniazdka
-   także skalę (np. 2 = 0,01 kWh na krok).
+   także skalę (np. 2 = 0,01 kWh na krok, 1 przy mocy = 0,1 W). Raport w
+   panelu (`energy` w API) podaje też wartości każdego DP w obu oknach.
 
 <!-- section: panel-capture -->
 ## Capture z panelu
 
-Panel ma ten sam kreator na ekranie S6 („Kreator capture”). Menu „Narzędzia
-diagnostyczne” na ekranie S5 otwiera go w wybranym trybie: „Kreator capture”
-(odkrywanie), „Weryfikacja odczytu”, „Weryfikacja zapisu” i „Energia (z
-gniazdkiem z pomiarem)”; na ekranie startowym można zmienić tryb, stan
-bazowy i źródło. Kroki i format pliku są te same. W kroku temperatury pole
+Panel ma ten sam kreator na ekranie S6 („Kreator diagnostyczny”). Menu
+„Narzędzia diagnostyczne” na ekranie S5 otwiera go w wybranym trybie:
+„Odkrywanie funkcji”, „Weryfikacja odczytu”, „Weryfikacja zapisu” i „Pomiar
+energii”. Ekran startowy ma ponumerowane sekcje: tryb, stan bazowy do
+ustawienia, sposób zmiany ustawień i zasady. Każdy krok to jedna karta „Co
+teraz zrobić” z poleceniem, sposobem zmiany i, gdy kreator obserwuje,
+odliczaniem; wtedy dostępne jest tylko „Przerwij i zapisz”. Kroki i format
+pliku są te same. W kroku temperatury pole
 jest wypełnione wartością z polecenia; zmień ją tylko, gdy ustawiłeś inną.
 W „Weryfikacji zapisu” każdy krok ma przycisk „Wyślij”, a potem pytanie
 „Czy klimatyzator to zrobił?” (Tak, Nie, Nie wiem). Krok energii prosi o
 stan licznika w kWh albo „Nie mam gniazdka”.
 
-Na końcu podsumowanie pokazuje każdy krok z werdyktem, a dla energii
-znaleziony DP. „Porównaj z profilem” uruchamia `propose-profile --base` na
+Na końcu podsumowanie pokazuje plik sesji, tabelę kroków z oznaczeniem
+wyniku (OK, Sprawdź, Problem, Pominięty, Odczyt), a dla energii znaleziony
+DP. „Porównaj z profilem” uruchamia `propose-profile --base` na
 tej jednej sesji (zob. niżej): ustalenia i przycisk „Pobierz scalony
 profil”. Nic nie jest zapisywane w profilach. Capture wymaga hasła panelu:
 w trybie otwartym bez hasła jest odrzucane. Zob. `docs/user/panel.pl.md`.

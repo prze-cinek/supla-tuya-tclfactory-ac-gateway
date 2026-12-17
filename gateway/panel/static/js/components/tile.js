@@ -156,6 +156,8 @@ export function createDeviceTile(ctx, device) {
       const powerCap = caps.power;
       const powerValue = shownValue(state, next, "power");
       toggleAttr(power.el, "hidden", !powerCap || powerCap.access === "hidden" || !!next.config_error);
+      el.dataset.power = powerValue.value === true ? "on" : "off";
+      el.dataset.accent = accentFor(mode.value);
       power.update({
         pressed: powerValue.value === true,
         pending: powerValue.pending,

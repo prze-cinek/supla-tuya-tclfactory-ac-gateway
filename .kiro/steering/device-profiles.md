@@ -87,9 +87,11 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
 - DP 133 is a combined swing state (0/1/2), not written.
 - Eco: `UNVERIFIED` (DP 123 `"0088"`/`"0089"`, probably a bit field); left
   out. I Feel: remote only, not visible locally; not supported.
-- DP 116 and DP 134 change by themselves (counter, clock). Public data of
-  the model (tuya-local) names DP 116 `totalP`, the decimal part of an energy
-  counter (`HYPOTHESIS`); `capture --mode energy` checks it.
+- DP 116 and DP 134 change by themselves (DP 116 every 2 minutes, DP 134
+  every ~3 s). tuya-local names DP 116 `totalP`, an energy counter, but the
+  first energy session (2026-12-17) showed it goes up and down with the
+  load: not a counter. `HYPOTHESIS`: power in 0.1 W; a second session with
+  meter readings must confirm the scale before it enters the profile.
 - On protocol 3.3 a status read can be partial; capture merges reads with
   the last known values.
 - `dry` and `fan` modes show as `OFF` in SUPLA (library limitation 1B).

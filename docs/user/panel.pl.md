@@ -59,17 +59,17 @@ WSL: zob. punkt 8 w `docs/user/install.pl.md`.
 | Ekran | Co tam robisz |
 |---|---|
 | S1 Logowanie | wpisujesz hasło panelu |
-| S2 Kafle | jeden kafel na klimatyzator: stan, temperatura w pomieszczeniu, przycisk zasilania i −/+ dla temperatury zadanej |
+| S2 Sterowanie | jeden kafel na klimatyzator: stan połączenia, temperatura w pomieszczeniu, −/+ dla temperatury zadanej i przycisk zasilania; wyłączony klimatyzator jest przygaszony, a kolor górnej krawędzi pokazuje tryb |
 | S3 Urządzenie | pełne sterowanie: zasilanie, tryb, temperatura zadana, wentylator, swing i inne funkcje, na które pozwala profil; wartości niepotwierdzone są oznaczone |
 | S4 Status | bezpieczeństwo panelu, połączenie z SUPLA Cloud, urządzenia z uwagami, ostatnie błędy |
-| S5 Diagnostyka | surowe punkty danych jednego urządzenia na żywo, tylko odczyt; menu „Narzędzia diagnostyczne” otwiera kreator capture jako odkrywanie, weryfikację odczytu, weryfikację zapisu albo energię |
-| S6 Kreator capture | kreator capture, ten sam co `gateway capture`, z trybami; na końcu „Porównaj z profilem” (zob. `docs/user/device-discovery-and-capture.pl.md`) |
-| S7 Klimatyzatory | lista urządzeń, dodanie urządzenia (adres, profil, protokół, `device_id`, `local_key`), usunięcie urządzenia dodanego w panelu |
+| S5 Diagnostyka | surowe punkty danych jednego urządzenia na żywo, tylko odczyt; karty „Narzędzia diagnostyczne” otwierają kreator jako odkrywanie funkcji, weryfikację odczytu, weryfikację zapisu albo pomiar energii |
+| S6 Kreator diagnostyczny | kreator capture, ten sam co `gateway capture`, z trybami; na końcu „Porównaj z profilem” (zob. `docs/user/device-discovery-and-capture.pl.md`) |
+| S7 Urządzenia | lista urządzeń, dodanie urządzenia (adres, profil, protokół, `device_id`, `local_key`), usunięcie urządzenia dodanego w panelu |
 
 Paski na górze informują o braku hasła, utracie połączenia z bramką albo o
 ostrzeżeniu. Panel ma strony pomocy (hasło, klucze, YAML, rejestracja w
 SUPLI), które działają bez internetu, przełącznik polski/angielski, °C/°F
-oraz motyw jasny i ciemny.
+oraz motyw jasny i ciemny (w nagłówku; na telefonie pod „Więcej”).
 
 Warto wiedzieć:
 
