@@ -8,6 +8,16 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-17
+
+Temperature history, the "New device" wizard and a quick start for SUPLA
+users. The data folder gets two new entries (`history.sqlite3` and, when a
+profile is saved from the panel, `profiles/`); `channels.json`, the SUPLA
+identity and the existing channels do not change. Rollback: the image of
+0.1.5 (it ignores `history.sqlite3` and `data/profiles/`; a device switched
+to a saved profile needs that profile, so switch it back to
+`diagnostic-only` first or keep the file).
+
 ### Added
 
 - Panel: temperature history in the device details. A chart of the room

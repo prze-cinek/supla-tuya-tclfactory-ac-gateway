@@ -36,6 +36,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Poprawki trybu energii i nowy wygląd panelu (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 909, 94 %; C++ 161/161; panel JS 53; przeglądarka 18; e2e 23) | wydanie 0.1.3 (v0.1.3) |
 | Nowe kafle i widok szczegółów, tłumaczenia wartości (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 909; C++ 161/161; panel JS 56; przeglądarka 18; e2e 23) | wydanie 0.1.4 (v0.1.4) |
 | Podgląd harmonogramu SUPLA, szybszy `make check` (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 935; C++ 166/166; panel JS 59; przeglądarka 18; e2e 23) | wydanie 0.1.5 (v0.1.5) |
+| Historia temperatury, kreator „Nowe urządzenie”, szybki start (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 965, 94 %; C++ 166/166; panel JS 65; przeglądarka 18; e2e 23) | wydanie 0.1.6 (v0.1.6) |
 
 ---
 
@@ -1604,7 +1605,7 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   czasowa, zmiana w aplikacji widoczna w panelu).
 
 
-### Historia temperatury i następna zmiana na kafelku (2026-12-17, niewydane)
+### Historia temperatury i następna zmiana na kafelku (2026-12-17, wydanie 0.1.6)
 
 - Rdzeń zapisuje historię w `data/history.sqlite3` (`gateway/history.py`):
   odczyt co minutę, zapis co 5 minut przez `VolumeWriter`, retencja 90 dni,
@@ -1617,7 +1618,7 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - `UNVERIFIED`: zużycie dysku i pamięci przez historię na NAS po kilku
   tygodniach pracy.
 
-### Kreator „Nowe urządzenie” w panelu (2026-12-17, niewydane)
+### Kreator „Nowe urządzenie” w panelu (2026-12-17, wydanie 0.1.6)
 
 - Ekran S8 (`#/new-device`, `#/new-device/{id}`), wejścia z S7 („Nowy
   model”) i z narzędzi S5. Sześć kroków: wyszukanie w sieci (UDP, tylko
