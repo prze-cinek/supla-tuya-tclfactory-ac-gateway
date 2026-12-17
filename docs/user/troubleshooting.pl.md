@@ -43,9 +43,12 @@ zwykle nazywają przyczynę.
 
 | Objaw | Przyczyna | Naprawa |
 |---|---|---|
-| Krok capture kończy się jako `not_visible_locally` | Urządzenie było wyłączone; albo zmieniono ustawienie przed pytaniem; albo ustawienia nie widać w protokole lokalnym | Trzymaj urządzenie włączone, czekaj na pytanie, zrób jedną zmianę, powtórz krok (`--steps <nazwa>`) |
+| Krok capture kończy się jako `not_visible_locally` | Urządzenie było wyłączone; zmieniono ustawienie przed pytaniem; wartość z polecenia była już ustawiona (klimatyzator nie był w stanie bazowym); albo ustawienia nie widać w protokole lokalnym | Ustaw stan bazowy, który kreator wypisuje na starcie, trzymaj urządzenie włączone, czekaj na pytanie, zrób jedną zmianę, powtórz funkcję (`--steps <nazwa>`) |
 | Prawie każdy DP jest na liście „tła” | Starszy obraz bez scalania częściowych odczytów: na protokole 3.3 odczyt czasem ma tylko część DP | Zaktualizuj obraz (`docs/user/operations.pl.md`) i powtórz capture |
 | `gateway capture` o nic nie pyta albo od razu się kończy | `docker exec` bez `-it` | `docker exec -it supla-tuya-gateway gateway capture --device <id>` |
+| Weryfikacja: `weryfikacja go wymaga` / w panelu „To urządzenie nie ma używalnego profilu” | Urządzenie ma `diagnostic-only` albo profil został odrzucony | Najpierw `--mode discover`, zbuduj profil, dodaj go do obrazu, potem weryfikuj |
+| Weryfikacja zapisu: krok pokazuje `komenda bramki: rejected` | Funkcja nie ma w profilu dowodów zapisu (`unconfirmed_function`) albo wartość jest poza zakresem; nic nie zostało wysłane | Normalne dla funkcji tylko do odczytu; najpierw potwierdź funkcję sprawdzeniem odczytu |
+| Energia: „Żaden DP nie śledził obciążenia” | Sprężarka nie pracowała (w pokoju już było chłodno) albo urządzenie nie raportuje energii | Powtórz w cieplejszym pokoju albo w Grzaniu 30 °C; model może nie mieć licznika energii |
 | Capture albo diagnostyka w panelu odrzucone z `password_required` | Panel nie ma hasła (tryb open) | Ustaw hasło panelu (`docs/user/panel.pl.md`) |
 
 <!-- section: supla -->

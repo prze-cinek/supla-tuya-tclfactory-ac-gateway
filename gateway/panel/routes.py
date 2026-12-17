@@ -42,6 +42,7 @@ API_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/diagnostics/capture/{capture_id}", "get_capture"),
     ("POST", "/diagnostics/capture/{capture_id}/step", "capture_step"),
     ("GET", "/diagnostics/capture/{capture_id}/result", "capture_result"),
+    ("GET", "/diagnostics/capture/{capture_id}/proposal", "capture_proposal"),
 )
 """``(method, path under /api/v1, handler name in gateway.panel.api)``."""
 
@@ -59,6 +60,7 @@ PASSWORD_ONLY: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/diagnostics/capture/{capture_id}"),
         ("POST", "/diagnostics/capture/{capture_id}/step"),
         ("GET", "/diagnostics/capture/{capture_id}/result"),
+        ("GET", "/diagnostics/capture/{capture_id}/proposal"),
     }
 )
 """BR2.1: S5, S6 and S7 need a panel password (403 ``password_required`` without)."""

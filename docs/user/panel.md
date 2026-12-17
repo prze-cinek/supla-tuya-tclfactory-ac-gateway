@@ -63,8 +63,8 @@ of the gateway keeps running. On Windows with WSL see section 8 of
 | S2 Tiles | one tile per air conditioner: state, room temperature, power button and −/+ for the target temperature |
 | S3 Device | full control: power, mode, target temperature, fan speed, swing and other functions the profile allows; values that are not confirmed are marked |
 | S4 Status | panel security, SUPLA Cloud connection, devices with notes, recent errors |
-| S5 Diagnostics | raw data points of one device, live, read only |
-| S6 Capture wizard | the capture wizard, the same as `gateway capture` (see `docs/user/device-discovery-and-capture.md`) |
+| S5 Diagnostics | raw data points of one device, live, read only; the "Diagnostic tools" menu opens the capture wizard as discover, verify the reading, verify the writing or energy |
+| S6 Capture wizard | the capture wizard, the same as `gateway capture` with its modes; at the end "Compare with the profile" (see `docs/user/device-discovery-and-capture.md`) |
 | S7 Air conditioners | list of devices, add a device (address, profile, protocol, `device_id`, `local_key`), remove a device added in the panel |
 
 Bars at the top tell you about a missing password, a lost connection to the

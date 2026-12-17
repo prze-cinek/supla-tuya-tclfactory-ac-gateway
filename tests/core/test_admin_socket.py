@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from core.conftest import FakeClock, settle, wait_for
+from core.conftest import FakeClock, settle, tick, wait_for
 from gateway.admin import AdminServer, PeerCredentials, error_code, read_peercred
 from gateway.bridge import MAX_LINE_BYTES
 from gateway.core import CorePaths, CoreRuntime
@@ -190,6 +190,50 @@ async def test_read_dps_and_confirmed_raw_write(
     traffic = b"".join(client.received)
     assert setup.local_key.encode() not in traffic
     assert setup.device_id.encode() not in traffic
+    await client.close()
+
+
+async def test_confirmed_command_uses_the_command_path(
+    setup: Setup, clock: FakeClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert setup.core.transports is not None
+    setup.core.transports.fakes["living-room"].device.confirm_delay = 0.0
+    client = await setup.connect()
+    await client.send(
+        {
+            "v": 1,
+            "request_id": "c1",
+            "type": "command",
+            "device_id": "living-room",
+            "changes": {"power": True},
+            "confirmed": True,
+        }
+    )
+    for _ in range(5):
+        await tick(clock, 1.0)
+    done = await client.receive()
+    assert done["type"] == "result"
+    assert done["data"]["status"] == "confirmed" and done["data"]["command_id"]
+    assert setup.core.transports is not None
+    fake = setup.core.transports.fakes["living-room"]
+    assert [record.values for record in fake.recorded_writes()] == [{"1": True}]
+    assert "diagnostic command done device=living-room functions=power" in caplog.text
+    await client.close()
+
+
+async def test_command_needs_confirmation_and_a_writable_function(setup: Setup) -> None:
+    client = await setup.connect()
+    base = {"type": "command", "device_id": "living-room"}
+    refused = await client.request({**base, "request_id": "c1", "changes": {"power": True}})
+    assert refused["code"] == "not_confirmed"
+    empty = await client.request({**base, "request_id": "c2", "changes": {}, "confirmed": True})
+    assert empty["code"] == "invalid"
+    hidden = await client.request(
+        {**base, "request_id": "c3", "changes": {"mode": "heat"}, "confirmed": True}
+    )
+    assert hidden["code"] == "unconfirmed_function"
+    assert setup.core.transports is not None
+    assert setup.core.transports.fakes["living-room"].recorded_writes() == []
     await client.close()
 
 

@@ -33,8 +33,11 @@ Nowe modele mają dać się dodać bez zmiany kodu.
 3. **Każda funkcja ma poziom pewności** `confidence` (od `unverified` do
    `device_read`) i `physical_confirmation`. Funkcja jest `writable` tylko
    przy poziomach 1–3: `device_read`, `device_schema`,
-   `device_confirmed_change`. Inaczej `read_only`, a przy `dp: null` albo
-   `unsupported` `hidden`.
+   `device_confirmed_change`. Inaczej `read_only`, a przy `dp: null`,
+   `unsupported` albo `hidden: true` `hidden`. Pola `hidden` i `unit`
+   (`W`, `Wh`, `kWh`) dodano addytywnie 2026-12-17: zapisują znany DP (np.
+   licznik energii z trybu `capture --mode energy`) bez stanu, kanału SUPLA
+   i kafelka panelu.
 4. **Identyfikator profilu bez nazw marek** (np. `AC-like-Fresh`); marki
    mogą być tylko w opisach.
 5. **Typ funkcji przechodzi dalej** w `Capabilities.type` (U5), bo od niego

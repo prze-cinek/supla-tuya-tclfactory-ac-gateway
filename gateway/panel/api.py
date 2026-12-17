@@ -30,6 +30,7 @@ from gateway.panel.adapter import (
     devices_dto,
     json_response,
 )
+from gateway.panel.capture import mode_choice, source_choice
 from gateway.panel.context import CONTEXT, PanelContext
 from gateway.panel.middleware import PUBLIC_ORIGIN, SESSION
 from gateway.panel.tokens import IssuedToken, Session
@@ -361,7 +362,15 @@ async def start_capture(request: web.Request) -> web.StreamResponse:
     language = body.get("language", "en")
     if not isinstance(language, str):
         raise ApiError(422, "validation_error", "language")
-    handle = await context.captures.start(request.match_info["id"], language)
+    mode = mode_choice(body.get("mode"))
+    write = body.get("write", False)
+    if not isinstance(write, bool) or (write and mode != "verify"):
+        raise ApiError(422, "validation_error", "write")
+    source = body.get("source")
+    sources = () if mode == "verify" and source == "none" else source_choice(source)
+    handle = await context.captures.start(
+        request.match_info["id"], language, sources=sources, mode=mode, write=write
+    )
     return json_response(context.captures.dto(handle), context.redaction, 201)
 
 
@@ -379,6 +388,22 @@ async def capture_step(request: web.Request) -> web.StreamResponse:
         raise ApiError(422, "validation_error", "action")
     handle = await context.captures.act(request.match_info["capture_id"], action, body.get("value"))
     return json_response(context.captures.dto(handle), context.redaction)
+
+
+async def capture_proposal(request: web.Request) -> web.StreamResponse:
+    """The session against the device's profile; ``?format=yaml`` gives the merged YAML file."""
+    context = _context(request)
+    capture_id = request.match_info["capture_id"]
+    proposal = context.captures.proposal(capture_id)
+    if request.query.get("format") == "yaml":
+        return web.Response(
+            text=proposal["yaml"],
+            content_type="text/yaml",
+            headers={
+                "Content-Disposition": f'attachment; filename="{proposal["profile_id"]}.yaml"'
+            },
+        )
+    return json_response(proposal, context.redaction)
 
 
 async def capture_result(request: web.Request) -> web.StreamResponse:

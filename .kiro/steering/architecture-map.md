@@ -43,7 +43,9 @@ Changes stay backward compatible (additive only).
 | config, channel ranges, extra channels | `gateway/registry/` |
 | secrets | `gateway/secrets/` |
 | profile meaning of DPs | `profiles/*.yaml`, `gateway/profiles/` |
-| capture wizard | `gateway/diagnostics/capture_engine.py` (shared with the panel) |
+| capture wizard | `gateway/diagnostics/capture_engine.py` (shared with the panel), steps and base state in `gateway/diagnostics/capture_script.py`, verify script `capture_verify.py`, energy analysis `energy.py`; CLI driver `capture.py`, panel driver `gateway/panel/capture.py` |
+| profile proposal, `--base` comparison | `gateway/diagnostics/proposal.py`, `gateway/diagnostics/profile_compare.py` |
+| admin socket requests (C5) | `gateway/admin/server.py` (`command` for capture verify), client `gateway/diagnostics/client.py` |
 | SUPLA channels, HVAC, modes | `supla/src/hvac_channel.cc`, `supla/src/mode_map.cc` |
 | extra channel kinds, captions | `supla/src/channel_adapters.cc` (`kAdapters`, `ChannelCaption`) |
 | panel server | `gateway/panel/*.py` |

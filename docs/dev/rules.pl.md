@@ -45,7 +45,10 @@ Wersja angielska to `docs/dev/rules.md` i ma te same sekcje.
   potwierdzającym.
 - Panel nigdy nie używa `raw_write`. Surowy zapis istnieje tylko w CLI
   diagnostyki (`gateway test-write`), z jawnym `--confirm` i propozycją
-  przywrócenia.
+  przywrócenia. Tryb weryfikacji capture (`gateway capture --mode verify
+  --write`, w panelu „Weryfikacja zapisu”) zapisuje tylko zwykłą ścieżką
+  komend (C5 `command`, C7 `submit_command`), po jawnym potwierdzeniu, więc
+  funkcja bez dowodów zapisu jest tam odrzucana.
 
 <!-- section: isolation -->
 ## Izolacja awarii

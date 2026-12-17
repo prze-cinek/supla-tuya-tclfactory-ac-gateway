@@ -42,10 +42,10 @@ przypuszczenie.
 | B | 102 | — | string (inferred) | — | `"low"` | wentylator świeżego powietrza; sesja P1: `off`, `low`, `mid`, `strong`, `auto` z pilota; `off` przy wyłączonym klimatyzatorze | `device_read` |
 | B | 103 | — | bool (inferred) | — | `false` | UNVERIFIED | `device_read` |
 | B | 105 | — | string (inferred) | — | `"off"` | inna funkcja (HYPOTHESIS) | `device_read` |
-| B | 110 | — | int (inferred) | — | `21107327` | UNVERIFIED | `device_read` |
+| B | 110 | — | int (inferred) | — | `21107327` | HYPOTHESIS (tuya-local): `markbit`, mapa bitowa funkcji urządzenia; bit 11 „statystyka mocy” = 0 w tym urządzeniu | `device_read` |
 | B | 113 | — | string (inferred) | — | `"0"` | swing poziomy; sesja P1 i sprawdzenie autora: `"1"` = włączony, `"0"` = wyłączony | `device_read` |
 | B | 114 | — | string (inferred) | — | `"0"` | swing pionowy; sesja P1 i sprawdzenie autora: `"1"` = włączony, `"0"` = wyłączony | `device_read` |
-| B | 116 | — | int (inferred) | — | `5316` | UNVERIFIED | `device_read` |
+| B | 116 | — | int (inferred) | — | `5316` | HYPOTHESIS (tuya-local): `totalP`, część dziesiętna licznika energii; rośnie sam (sesja P1); sprawdza go tryb `capture --mode energy` | `device_read` |
 | B | 119 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
 | B | 120 | — | string (inferred) | — | `"off"` | inna funkcja (HYPOTHESIS) | `device_read` |
 | B | 123 | — | string (inferred) | — | `"0089"` | UNVERIFIED | `device_read` |
@@ -53,13 +53,13 @@ przypuszczenie.
 | B | 126 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
 | B | 127 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
 | B | 128 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
-| B | 129 | — | string (inferred) | — | `"1"` | UNVERIFIED | `device_read` |
-| B | 130 | — | int (inferred) | — | `26` | UNVERIFIED | `device_read` |
+| B | 129 | — | string (inferred) | — | `"1"` | HYPOTHESIS (tuya-local): limit kWh 1–5 | `device_read` |
+| B | 130 | — | int (inferred) | — | `26` | HYPOTHESIS (tuya-local): nastawa trybu oszczędzania energii, 26–31 °C | `device_read` |
 | B | 131 | — | bool (inferred) | — | `false` | UNVERIFIED | `device_read` |
 | B | 132 | — | bool (inferred) | — | `false` | UNVERIFIED | `device_read` |
 | B | 133 | — | string (inferred) | — | `"0"` | wspólny stan swingu (0/1/2), zmienia się z DP 113 i 114; bramka go nie zapisuje | `device_read` |
-| B | 134 | — | string z JSON (inferred) | — | obiekt z polami `t`, `s` (`false`), `clr` (`false`) | UNVERIFIED | `device_read` |
-| B | 135 | — | int (inferred) | — | `1` | UNVERIFIED | `device_read` |
+| B | 134 | — | string z JSON (inferred) | — | obiekt z polami `t`, `s` (`false`), `clr` (`false`) | HYPOTHESIS (tuya-local): `work_time`, JSON `{t, s, clr}` (czas pracy) | `device_read` |
+| B | 135 | — | int (inferred) | — | `1` | HYPOTHESIS (tuya-local): `run_time`, licznik × 2 min (zwykle 1) | `device_read` |
 | B | 136 | `temp_set_f` | int, °F | — | brak w odczycie | temperatura zadana w °F | `hypothesis` |
 
 - `FACT` (odczyt): 30 DP w odczycie; schemat opisuje 6 DP (1, 2, 3, 4, 18,
@@ -101,6 +101,38 @@ przypuszczenie.
   (wilgotność) w każdym odczycie miał 0. Tabela „Sprawdzone na prawdziwym
   urządzeniu” w README pokazuje to samo i test
   (`tests/test_profiles.py`) pilnuje jej zgodności z profilem.
+
+### Publiczny model danych tej rodziny (tuya-local, 2026-12-17)
+
+Projekt tuya-local (Home Assistant, <https://github.com/make-all/tuya-local>)
+opisuje ten sam schemat DP w pliku
+`custom_components/tuya_local/devices/fisher_summer_air_conditioner.yaml`
+(na liście modeli jest Rotenso Teta), a zgłoszenie #3537 zawiera oficjalny
+model danych producenta. Zgłoszenia #5845, #2887 i #5916 pokazują wartości z
+innych urządzeń. To nie są pomiary na urządzeniu autora: wszystkie znaczenia
+poniżej to `HYPOTHESIS`, dopóki nie potwierdzi ich sesja `capture`.
+
+- `HYPOTHESIS`: DP 116 `totalP` = część dziesiętna licznika energii, tylko
+  odczyt, bez jednostki; DP 115 `totalN` = część całkowita. DP 115 nie ma w
+  odczycie tego urządzenia. W innych zgłoszeniach DP 116 miał wartości od 5
+  do 23328.
+- `HYPOTHESIS`: DP 110 `markbit` = mapa bitowa funkcji; bit 11 („statystyka
+  mocy”) ma 0 w tym urządzeniu (`21107327`) i we wszystkich opublikowanych
+  urządzeniach. Producent może więc nie raportować energii w tej rodzinie.
+- `FACT` (tuya-local): w modelu nie ma DP chwilowej mocy; standardowe kody
+  kategorii `kt` nie mają energii.
+- `HYPOTHESIS`: DP 129 = limit kWh 1–5, DP 130 = nastawa oszczędzania
+  26–31 °C, DP 134 = `work_time` (JSON `{t, s, clr}`), DP 135 = `run_time`
+  (× 2 min), DP 20 = błąd, DP 101 = PM2.5, DP 103 = filtr świeżego powietrza,
+  DP 105 = sen, DP 123 = flagi opcji, DP 125 = jakość powietrza, DP 131 =
+  brudny filtr, DP 132 = nawiew ciepły/zimny.
+- `FACT` (tuya-local #5916): nowszy model (Roni R35X) ma kWh w DP 127
+  (`scale` 2), więc numery DP energii nie przenoszą się między modelami.
+- Jak to sprawdzić: `gateway capture --mode energy` z gniazdkiem z pomiarem
+  (zob. `docs/user/device-discovery-and-capture.pl.md`). DP, który rośnie
+  tylko pod obciążeniem, trafia do profilu jako funkcja ukryta
+  `features.energy_total` (`hidden: true`, `unit: kWh`); skala wynika z
+  odczytów gniazdka.
 
 ## Rodzina A (profil `AC-like-Teta`)
 

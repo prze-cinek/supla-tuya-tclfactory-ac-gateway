@@ -6,6 +6,43 @@ commit time into the image labels `org.opencontainers.image.version`,
 `.revision` and `.created`. Each entry says whether the data format or the
 SUPLA channels change and how to roll back.
 
+## [Unreleased]
+
+### Added
+
+- Capture modes (`gateway capture --mode`, panel S5 "Diagnostic tools"):
+  `verify` checks every value of the device's profile against the DPs that
+  change (verdicts `match`, `match_with_others`, `already_set`,
+  `not_visible`, `mismatch`); `verify --write` lets the gateway set each
+  writable value through the normal command path, after the device id is
+  typed (panel: "Send"), and asks whether the unit did it; `energy` watches
+  the unit off and under load, with optional readings of a plug-in energy
+  meter, and names the DP that follows the power use with its scale.
+- `gateway propose-profile --base profiles/<id>.yaml`: compares sessions
+  with an existing profile (mismatches, confirmed writes and reads, new
+  functions, energy DPs) and writes a merged copy to
+  `data/diagnostics/proposal-<id>.yaml`; the base file is never changed.
+  The panel summary has "Compare with the profile" with a download of the
+  merged profile (`GET /api/v1/diagnostics/capture/{id}/proposal`).
+- Profiles: optional `hidden: true` and `unit` (`W`, `Wh`, `kWh`) for a DP
+  kept for later (an energy counter): no state, no SUPLA channel, no tile.
+- Admin socket (C5): `command` (with `confirmed: true`) for the verify mode.
+
+### Changed
+
+- The capture wizard (`gateway capture` and panel S6) is guided: it lists a
+  base state to start from (on, Cool, 24 °C, fan Auto, swing and extras
+  off), asks for one concrete value per step ("set 25.5 °C", "set the fan to
+  Low") and ends every function with a measured return to the base state.
+  The target value is filled in by the wizard; nothing has to be typed.
+- New `--source smart_life|remote|both` (panel: a choice on the start
+  screen); the default is Smart Life only, so a session is half as long as
+  before. `f` skips the rest of a function.
+- The capture file stays `format: 1`; new fields `mode`, `profile_id`,
+  `sources` and per step `instruction`, `kind`, `expected_dps`, `verdict`,
+  `command`, `user_confirmed`, `window_s`. `propose-profile` reads old and
+  new files.
+
 ## [0.1.1] - 2026-12-17
 
 Fixes from the audit of 2026-12-17 (P1). No change of the data format or of

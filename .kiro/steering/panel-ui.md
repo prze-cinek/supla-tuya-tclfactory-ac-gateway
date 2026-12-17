@@ -32,7 +32,9 @@ User guide: `docs/user/panel.md`; technical: `docs/panel.md`; API:
 
 - The panel controls devices only through the core API (C7) with
   confirmation. Never use `raw_write`; never write a function that is not
-  confirmed writable (`422 unconfirmed_function`).
+  confirmed writable (`422 unconfirmed_function`). The only write of the
+  capture driver is "Verify the writing": `submit_command` (source `panel`)
+  after the user presses Send, then a yes / no / unsure confirmation.
 - Rate limits (`gateway/panel/ratelimit.py`): at most 10 commands per device
   in 10 s and one power change per device every 3 s (`429` with
   `Retry-After`). Do not loosen them.

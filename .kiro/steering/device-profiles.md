@@ -24,15 +24,38 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
   profile (session, source: remote or Smart Life).
 - No brand names in the profile id or keys; no device ids, keys, IP or MAC
   addresses (`make research-check` scans `profiles/`).
+- `hidden: true` (optional) keeps a known DP in the profile without a state,
+  a SUPLA channel or a panel tile (access `hidden`); `unit` (`W`, `Wh`,
+  `kWh`, optional) gives the unit of an energy or power function. Used for
+  `features.energy_total` / `features.power_current` from the energy mode.
 
 ## Capture workflow
 
 1. Device on `diagnostic-only` in `gateway.yaml`.
-2. `gateway capture --device <id>` (or panel S6): 30 s baseline without
-   touching; change only after the prompt; one change per step; unit ON for
-   temperature, mode, fan and swing; `s` skip, `q` quit; `--steps` subset.
+2. `gateway capture --device <id>` (or panel S6): a guided script
+   (`gateway/diagnostics/capture_script.py`). The user sets the base state
+   (on, Cool, 24 °C, fan Auto, swing and extras off), then 30 s baseline;
+   every prompt asks for one concrete value and every function ends with a
+   measured return to the base state; `setup` items are not measured.
+   `--source smart_life` (default), `remote` or `both`; Enter done, `s`
+   skip, `f` rest of the function, `q` quit; `--steps` subset. A new
+   instruction needs texts in `gateway/diagnostics/messages.py`
+   (`guide_<id>`) and `gateway/panel/static/i18n/*.json`
+   (`capture_guide.<id>`), EN and PL; a test checks both.
+   Modes (`--mode`, panel S5 "Diagnostic tools"): `discover` (above),
+   `verify` (script from the profile, `capture_verify.py`; each step gets a
+   verdict against the profile's DPs; `--write` adds gateway writes through
+   the command path with a yes / no / unsure answer) and `energy` (off and
+   load windows with plug-in meter readings; `energy.py` classifies numeric
+   DPs as `energy_counter` or `power` and guesses the scale).
 3. `make diagnostics-export` → `build/diagnostics/`.
 4. `uv run --locked gateway propose-profile --capture build/diagnostics/capture-*.json --profile-id <Id>`.
+   For an existing profile: `--base profiles/<id>.yaml` prints the findings
+   (`profile_compare.py`) and writes a merged copy to
+   `data/diagnostics/proposal-<id>.yaml`; only a confirmed gateway write
+   (verdict match + user yes) raises a function to
+   `device_confirmed_change`, and a read never makes a function writable.
+   The panel summary has the same ("Compare with the profile").
 5. Edit, then `uv run --locked gateway validate-profile profiles/<id>.yaml`.
 6. Tests: `tests/test_profiles.py`, `tests/core/test_profiles.py`,
    `tests/core/test_composite_profiles.py`, `tests/core/test_extra_channels.py`.
@@ -64,7 +87,9 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
 - DP 133 is a combined swing state (0/1/2), not written.
 - Eco: `UNVERIFIED` (DP 123 `"0088"`/`"0089"`, probably a bit field); left
   out. I Feel: remote only, not visible locally; not supported.
-- DP 116 and DP 134 change by themselves (counter, clock).
+- DP 116 and DP 134 change by themselves (counter, clock). Public data of
+  the model (tuya-local) names DP 116 `totalP`, the decimal part of an energy
+  counter (`HYPOTHESIS`); `capture --mode energy` checks it.
 - On protocol 3.3 a status read can be partial; capture merges reads with
   the last known values.
 - `dry` and `fan` modes show as `OFF` in SUPLA (library limitation 1B).

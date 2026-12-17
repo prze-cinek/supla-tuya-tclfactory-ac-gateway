@@ -39,10 +39,12 @@ from gateway.diagnostics import commands
 from gateway.diagnostics.capture import (
     DEFAULT_BASELINE_S,
     DEFAULT_WINDOW_S,
-    CaptureOptions,
+    build_options,
+    parse_mode,
     parse_steps,
     run_capture,
 )
+from gateway.diagnostics.capture_script import DEFAULT_ENERGY_LOAD_S, DEFAULT_ENERGY_OFF_S
 from gateway.diagnostics.context import CliContext
 from gateway.diagnostics.errors import EXIT_DEVICE, CliError, UsageError
 from gateway.diagnostics.messages import LANGUAGES, Messages, resolve_language
@@ -104,6 +106,16 @@ def _add_device_commands(commands_: argparse._SubParsersAction[argparse.Argument
     capture = commands_.add_parser("capture", parents=parent, help="evidence wizard")
     _device(capture)
     capture.add_argument("--steps", default=None, help="comma separated subset of steps")
+    capture.add_argument("--mode", default="discover", help="discover (default), verify or energy")
+    capture.add_argument(
+        "--source", default=None, help="smart_life (default), remote, both; verify: also none"
+    )
+    capture.add_argument(
+        "--write", action="store_true", help="verify: the gateway also writes each value"
+    )
+    capture.add_argument("--confirm", action="store_true", help="verify --write: no prompt")
+    capture.add_argument("--energy-off", type=float, default=DEFAULT_ENERGY_OFF_S, help="seconds")
+    capture.add_argument("--energy-load", type=float, default=DEFAULT_ENERGY_LOAD_S, help="seconds")
     capture.add_argument("--window", type=float, default=DEFAULT_WINDOW_S, help="seconds")
     capture.add_argument("--baseline", type=float, default=DEFAULT_BASELINE_S, help="seconds")
 
@@ -117,7 +129,10 @@ def _add_file_commands(commands_: argparse._SubParsersAction[argparse.ArgumentPa
     propose = commands_.add_parser("propose-profile", parents=parent, help="profile from evidence")
     propose.add_argument("--capture", type=Path, nargs="+", required=True, action="extend")
     propose.add_argument("--schema", type=Path, default=None, help="cloud schema (host only)")
-    propose.add_argument("--profile-id", required=True)
+    propose.add_argument("--profile-id", default=None, help="required without --base")
+    propose.add_argument(
+        "--base", type=Path, default=None, help="compare with this profile; writes a merged copy"
+    )
     propose.add_argument("--display-name", default=None)
     propose.add_argument("--out", type=Path, default=None, help="default profiles/<id>.yaml")
     propose.add_argument("--force", action="store_true", help="replace an existing file")
@@ -182,10 +197,19 @@ def dispatch(arguments: argparse.Namespace, ctx: CliContext) -> int:
             raise UsageError("unknown_command")
         return commands.supla_identity_reset(ctx, arguments.confirm)
     if command == "capture":
-        options = CaptureOptions(
-            arguments.device, parse_steps(arguments.steps), arguments.window, arguments.baseline
+        options = build_options(
+            ctx,
+            arguments.device,
+            mode=parse_mode(arguments.mode),
+            source=arguments.source,
+            write=arguments.write,
+            steps=parse_steps(arguments.steps),
+            window_s=arguments.window,
+            baseline_s=arguments.baseline,
+            energy_off_s=arguments.energy_off,
+            energy_load_s=arguments.energy_load,
         )
-        return run_capture(ctx, options)
+        return run_capture(ctx, options, confirmed=arguments.confirm)
     return _dispatch_files(arguments, ctx)
 
 
@@ -203,6 +227,7 @@ def _dispatch_files(arguments: argparse.Namespace, ctx: CliContext) -> int:
             out=arguments.out,
             force=arguments.force,
             display_name=arguments.display_name,
+            base=arguments.base,
         )
         return run_propose(ctx, options)
     if command == "validate-profile":

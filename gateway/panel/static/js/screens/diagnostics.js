@@ -1,6 +1,8 @@
 // S5 DiagnosticsScreen (BR7.1): raw DPS of one device, read only. The rows
 // follow `raw_dps` of a second stream `/events?raw_device={id}`; a changed row
 // says "zmieniono" for 3 s. Row changes are not announced (aria-live).
+// The tools menu opens the capture wizard in one of its modes (discover,
+// verify the reading, verify the writing, energy).
 
 import { h, icon, render, timeText, uid } from "../components/dom.js";
 import { dataTable } from "../components/table.js";
@@ -12,6 +14,8 @@ import { openRawStream } from "../services/events.js";
 /** @typedef {{ dp: string, value: unknown, function: string | null, confidence: string | null, changed_at: string | null }} DpsRow */
 
 export const HIGHLIGHT_MS = 3000;
+/** The capture modes of the tools menu; the first one is the plain wizard link. */
+export const TOOLS = ["discover", "verify", "verify_write", "energy"];
 
 /**
  * Merge one `raw_dps` change into the rows; new DPs get "unknown" meaning.
@@ -39,6 +43,10 @@ export function createDiagnosticsScreen(ctx) {
   const selectId = uid("diag-device");
   const select = h("select", { id: selectId, class: "input", "data-testid": "diagnostics-device-select" });
   const wizard = h("a", { class: "btn", "data-testid": "diagnostics-capture-link", text: i18n.t("diag.wizard") });
+  const tools = TOOLS.slice(1).map((mode) =>
+    h("a", { class: "btn", "data-testid": `diagnostics-tool-${mode}`, "data-mode": mode, text: i18n.t(`diag.tool.${mode}`) }),
+  );
+  const toolsId = uid("diag-tools");
   const tableArea = h("div", { class: "dps-area", "data-testid": "dps-area" });
   const el = h(
     "section",
@@ -50,7 +58,13 @@ export function createDiagnosticsScreen(ctx) {
       h("label", { for: selectId, class: "field-label", text: i18n.t("diag.device") }),
       select,
       h("span", { class: "badge badge-muted" }, icon("eye"), h("span", { text: i18n.t("diag.read_only") })),
-      wizard,
+    ),
+    h(
+      "nav",
+      { class: "diag-tools", "aria-labelledby": toolsId, "data-testid": "diagnostics-tools" },
+      h("h2", { id: toolsId, text: i18n.t("diag.tools") }),
+      h("p", { class: "hint", text: i18n.t("diag.tools_hint") }),
+      h("div", { class: "toolbar" }, wizard, ...tools),
     ),
     tableArea,
   );
@@ -104,6 +118,9 @@ export function createDiagnosticsScreen(ctx) {
     selected = deviceId;
     ctx.memory.set("diagDevice", deviceId);
     wizard.setAttribute("href", `#/diagnostics/${encodeURIComponent(deviceId)}/capture`);
+    for (const tool of tools) {
+      tool.setAttribute("href", `#/diagnostics/${encodeURIComponent(deviceId)}/capture/${tool.dataset.mode}`);
+    }
     rows = [];
     message = null;
     draw();

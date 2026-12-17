@@ -39,7 +39,9 @@ follow it as well. Full text: `docs/dev/rules.md`.
 - The state confirmed by the device wins; channels and the panel show only
   confirmed values.
 - The panel never uses `raw_write`. A panel failure never stops the core or
-  the SUPLA process.
+  the SUPLA process. The verify mode of capture (`--write`, panel "Verify
+  the writing") writes only through the normal command path (C5 `command`,
+  C7 `submit_command`), after an explicit confirmation.
 - Write tests after each testable layer (test-after); every test file has the
   happy path and at least two error or edge cases.
 - Follow the repository's Ruff, mypy `--strict`, clang-format and clang-tidy

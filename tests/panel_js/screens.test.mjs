@@ -13,7 +13,14 @@ import {
   validateBasic,
   validateKeys,
 } from "../../gateway/panel/static/js/screens/add-device.js";
-import { captureValue } from "../../gateway/panel/static/js/screens/capture.js";
+import {
+  BASE_STATE,
+  captureValue,
+  guideText,
+  meterValue,
+  MODES,
+  startBody,
+} from "../../gateway/panel/static/js/screens/capture.js";
 import { mergeRawDps } from "../../gateway/panel/static/js/screens/diagnostics.js";
 import { fail } from "./helpers.mjs";
 
@@ -42,6 +49,8 @@ test("the router sends to S1, S2 or the locked notice by mode and session", () =
   assert.equal(resolveRoute("#/help/password", { mode: "misconfigured", loggedIn: false }).name, "help");
   assert.equal(resolveRoute("#/", { mode: "misconfigured", loggedIn: false }).name, "login");
   assert.deepEqual(resolveRoute("#/diagnostics/abc/capture", user).params, ["abc"]);
+  assert.deepEqual(resolveRoute("#/diagnostics/abc/capture/verify_write", user).params, ["abc", "verify_write"]);
+  assert.equal(resolveRoute("#/diagnostics/abc/capture/Verify", user).redirect, "#/");
 });
 
 test("step 1 checks id, name, IPv4, profile and protocol version (BR6.1)", () => {
@@ -93,14 +102,59 @@ test("test connection results have their own texts", () => {
   assert.equal(testResultKey("anything else"), "wizard.test_timeout");
 });
 
-test("the capture value: trimmed name, temperature in C also from F", () => {
+test("the capture value: script target when empty, temperature in C also from F", () => {
   assert.equal(captureValue("value", "  heat ", "C"), "heat");
-  assert.equal(captureValue("value", "   ", "C"), null);
+  assert.equal(captureValue("value", "   ", "C"), "");
   assert.equal(captureValue("value", "x".repeat(65), "C"), null);
   assert.equal(captureValue("temperature", "22,5", "C"), 22.5);
   assert.equal(captureValue("temperature", "72", "F"), 22.2);
   assert.equal(captureValue("temperature", "warm", "C"), null);
   assert.equal(captureValue("change", "", "C"), "");
+});
+
+test("guided texts: temperature in the user's unit, value names as they are", () => {
+  const seen = [];
+  const t = (key, params) => {
+    seen.push([key, params]);
+    return `${key}:${params?.value ?? ""}`;
+  };
+  assert.equal(guideText(t, "temperature_cool", 25.5, { unit: "C", lang: "pl" }), "capture_guide.temperature_cool:25,5 °C");
+  assert.equal(guideText(t, "temperature_heat", 22, { unit: "F", lang: "en" }), "capture_guide.temperature_heat:72 °F");
+  assert.equal(guideText(t, "mode_heat", "heat", { unit: "C", lang: "en" }), "capture_guide.mode_heat:heat");
+  assert.equal(guideText(t, "setup_heat", null, { unit: "C", lang: "en" }), "capture_guide.setup_heat:");
+  assert.equal(BASE_STATE.length, 7);
+  const label = (group, value) => `${group}.${value}`;
+  const both = (key, params) => `${key}|${params?.function}|${params?.value}`;
+  assert.equal(
+    guideText(both, "verify_set", "heat", { unit: "C", lang: "en", fn: "mode", label }),
+    "capture_guide.verify_set|function.mode|mode.heat",
+  );
+  assert.equal(
+    guideText(both, "verify_write_on", true, { unit: "C", lang: "en", fn: "features.eco", label }),
+    "capture_guide.verify_write_on|function.features.eco|value.on",
+  );
+  assert.equal(
+    guideText(both, "verify_set", "x1", { unit: "C", lang: "en", fn: "features.other", label }),
+    "capture_guide.verify_set|function.features.other|x1",
+  );
+});
+
+test("start requests of the modes and meter readings", () => {
+  assert.deepEqual(MODES, ["discover", "verify", "verify_write", "energy"]);
+  assert.deepEqual(startBody("discover", "both", false, "pl"), { language: "pl", mode: "discover", source: "both" });
+  assert.deepEqual(startBody("energy", "both", true, "en"), { language: "en", mode: "energy" });
+  assert.deepEqual(startBody("verify_write", "remote", false, "en"), {
+    language: "en",
+    mode: "verify",
+    write: true,
+    source: "none",
+  });
+  assert.equal(startBody("verify_write", "remote", true, "en").source, "remote");
+  assert.equal(meterValue(" 120,54 "), 120.54);
+  assert.equal(meterValue(""), null);
+  assert.equal(meterValue("-1"), null);
+  assert.equal(meterValue("dużo"), null);
+  assert.equal(captureValue("meter", "3.5", "C"), 3.5);
 });
 
 test("raw DPS rows follow changes and new DPs are unknown", () => {

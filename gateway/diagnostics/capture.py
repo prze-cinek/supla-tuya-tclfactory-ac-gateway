@@ -1,22 +1,34 @@
 """``gateway capture``: the wizard that collects evidence per function (BR4.1-BR4.4).
 
-1. ``baseline``: ``--baseline`` seconds (30 by default) without user action;
+1. Preparation: the wizard lists the base state (unit on, Cool, 24 degrees
+   C, fan Auto, swing and extras off) and waits for Enter.
+2. ``baseline``: ``--baseline`` seconds (30 by default) without user action;
    DPs that change by themselves (in the snapshots or in any monitor event)
    go on the ``background`` list and are left out of every step's changes.
-2. Steps (``--steps`` picks a subset): power, target_temperature, mode,
-   fan_speed, swing, turbo, eco, quiet, i_feel, fresh and fresh_fan, each
-   with the sub-steps ``remote`` and ``smart_life``.
-3. A sub-step: snapshot before, the prompt, Enter, ``--window`` seconds
+3. Steps (``--steps`` picks a subset): the guided script of
+   ``capture_script.py``, run once per source (``--source smart_life``,
+   the default, ``remote`` or ``both``). Every sub-step asks for one concrete
+   change ("set 23 degrees C", "set the fan to Low", "turn Turbo off"), so
+   the target value is known and nothing has to be typed; a typed value
+   replaces it when the user set another one. ``setup`` items (switch to
+   Heat before the heat setpoints) are only instructions.
+4. A sub-step: snapshot before, the prompt, Enter, ``--window`` seconds
    (15 by default) of raw ``monitor`` events, snapshot after, the changed DPs
    without ``background`` and the status ``single_dp``, ``multiple_dps`` or
-   ``not_visible_locally``. Multi-value functions (mode, fan_speed, swing,
-   fresh_fan) repeat the sub-step for every value: the user types the model
-   name of the value set (``targetValue``); an empty name ends the step.
-   ``target_temperature`` asks for the number in degrees C; on/off functions
-   derive ``on`` or ``off`` from the direction of the change.
-4. ``s`` skips a sub-step, ``q`` ends the session. The session file is saved
-   after every sub-step; at 1 MB the session ends with what it has
-   (NFR10.9).
+   ``not_visible_locally``. On/off functions take ``on`` or ``off`` from the
+   direction of the change when it is a boolean DP.
+5. ``s`` skips a sub-step, ``f`` the rest of the function (a return to the
+   base state is still asked for when something was changed), ``q`` ends
+   the session. The session file is saved after every sub-step; at 1 MB the
+   session ends with what it has (NFR10.9).
+
+Modes (``--mode``): ``discover`` (the steps above), ``verify`` (a script
+from the device's profile, ``capture_verify.py``: every value is checked
+against the profile; ``--write`` adds the gateway's own writes through the
+normal command path, after the device id is typed or ``--confirm``, and
+the user says what the unit did) and ``energy`` (unit off, then under load,
+with optional readings of a plug-in energy meter; ``energy.py`` names the
+DP that follows the power use).
 
 The session model lives in ``gateway/diagnostics/capture_engine.py`` (U7 E8,
 BR7.6), shared with the panel; ``CaptureWizard`` is its CLI driver: it reads
@@ -33,18 +45,19 @@ from typing import Any
 from gateway.diagnostics.capture_engine import (
     CAPTURE_FORMAT,
     CAPTURE_KIND,
+    CONFIRMING,
     DEFAULT_BASELINE_S,
     DEFAULT_WINDOW_S,
     MULTI_VALUE,
     SIZE_LIMIT,
-    SOURCES,
-    STEPS,
     TEMPERATURE,
     Action,
     CaptureEngine,
     CaptureOptions,
+    Confirm,
     Done,
     FinishFunction,
+    InvalidStepActionError,
     Next,
     Prompt,
     Skip,
@@ -53,10 +66,38 @@ from gateway.diagnostics.capture_engine import (
     step_status,
     switch_direction,
 )
-from gateway.diagnostics.client import ReadOnlyAdminClient
+from gateway.diagnostics.capture_script import (
+    BASE_STATE,
+    BASE_TEMPERATURE,
+    DEFAULT_ENERGY_LOAD_S,
+    DEFAULT_ENERGY_OFF_S,
+    DISCOVER,
+    ENERGY,
+    GATEWAY,
+    METER,
+    MODES,
+    SOURCE_CHOICES,
+    SOURCES,
+    STEPS,
+    VERIFY,
+    energy_items,
+)
+from gateway.diagnostics.capture_verify import verify_items
+from gateway.diagnostics.client import ReadOnlyAdminClient, WritableAdminClient
 from gateway.diagnostics.context import CliContext
-from gateway.diagnostics.errors import EXIT_DEVICE, EXIT_OK, UsageError
+from gateway.diagnostics.energy import analyze
+from gateway.diagnostics.errors import (
+    EXIT_DEVICE,
+    EXIT_OK,
+    DeviceError,
+    NotConfirmed,
+    RemoteError,
+    UsageError,
+)
+from gateway.diagnostics.messages import MESSAGES
 from gateway.diagnostics.snapshots import Snapshot, new_file, utc_text, write_document
+from gateway.profiles.library import DeviceProfile, ProfileLibrary
+from gateway.runtime import RuntimePaths
 
 __all__ = [
     "CAPTURE_FORMAT",
@@ -71,8 +112,11 @@ __all__ = [
     "CaptureOptions",
     "CaptureWizard",
     "SessionEndError",
+    "build_options",
     "changed_dps",
     "check_duration",
+    "parse_mode",
+    "parse_source",
     "parse_steps",
     "parse_temperature",
     "run_capture",
@@ -80,10 +124,12 @@ __all__ = [
     "switch_direction",
 ]
 
-EXAMPLES = {"mode": "cool", "fan_speed": "low", "swing": "vertical", "fresh_fan": "low"}
 MIN_WINDOW_S = 5.0
+MIN_ENERGY_S = 60.0
+VALUE_GROUPS = {"mode": "mode", "fan_speed": "fan", "features.fresh_fan": "fan", "swing": "swing"}
+YES, NO = ("y", "t", "yes", "tak"), ("n", "no", "nie")
 EVENT_WAIT_S = 1.0
-SKIP, QUIT = "s", "q"
+SKIP, FINISH, QUIT = "s", "f", "q"
 
 
 class SessionEndError(Exception):
@@ -101,6 +147,88 @@ def parse_steps(text: str | None) -> tuple[str, ...]:
     return chosen
 
 
+def parse_source(text: str | None) -> tuple[str, ...]:
+    """``--source smart_life|remote|both`` (``smart_life`` by default; code 2 otherwise)."""
+    choice = (text or "smart_life").strip()
+    if choice not in SOURCE_CHOICES:
+        raise UsageError("unknown_source", source=choice, allowed=",".join(SOURCE_CHOICES))
+    return SOURCE_CHOICES[choice]
+
+
+def parse_mode(text: str | None) -> str:
+    mode = (text or DISCOVER).strip()
+    if mode not in MODES:
+        raise UsageError("unknown_mode", mode=mode, allowed=",".join(MODES))
+    return mode
+
+
+def device_profile(ctx: CliContext, client: ReadOnlyAdminClient, device_id: str) -> DeviceProfile:
+    """The profile of a configured device, from the image and the volume directories."""
+    entry = next((d for d in client.list_devices() if d.get("device_id") == device_id), None)
+    if entry is None:
+        raise DeviceError("capture_no_profile", device=device_id)
+    paths = RuntimePaths.from_environment(ctx.environ).core
+    library = ProfileLibrary(paths.profiles_dir, paths.volume_profiles)
+    try:
+        return library.get(str(entry.get("profile_id")))
+    except Exception as error:  # an unknown or rejected profile
+        raise DeviceError("capture_no_profile", device=device_id) from error
+
+
+def build_options(
+    ctx: CliContext,
+    device_id: str,
+    *,
+    mode: str = DISCOVER,
+    source: str | None = None,
+    write: bool = False,
+    steps: tuple[str, ...] = STEPS,
+    window_s: float = DEFAULT_WINDOW_S,
+    baseline_s: float = DEFAULT_BASELINE_S,
+    energy_off_s: float = DEFAULT_ENERGY_OFF_S,
+    energy_load_s: float = DEFAULT_ENERGY_LOAD_S,
+) -> CaptureOptions:
+    """The options of ``gateway capture`` for one mode (the profile is read for verify)."""
+    if mode == ENERGY:
+        for name, seconds in (("--energy-off", energy_off_s), ("--energy-load", energy_load_s)):
+            if seconds < MIN_ENERGY_S:
+                raise UsageError("too_short", name=name, minimum=int(MIN_ENERGY_S))
+        items = energy_items(energy_off_s, energy_load_s)
+        return CaptureOptions(
+            device_id,
+            steps,
+            window_s,
+            baseline_s,
+            sources=("smart_life",),
+            mode=ENERGY,
+            items=items,
+        )
+    if mode == VERIFY:
+        reading = () if source == "none" else parse_source(source)
+        sources = (*reading, GATEWAY) if write else reading
+        if not sources:
+            raise UsageError("unknown_source", source="none", allowed=",".join(SOURCE_CHOICES))
+        profile = device_profile(ctx, ctx.client(), device_id)
+        items = verify_items(profile, sources)
+        return CaptureOptions(
+            device_id,
+            steps,
+            window_s,
+            baseline_s,
+            sources=sources,
+            mode=VERIFY,
+            items=items,
+            profile_id=profile.profile_id,
+        )
+    return CaptureOptions(device_id, steps, window_s, baseline_s, sources=parse_source(source))
+
+
+def temperature_text(value: float | int, language: str) -> str:
+    """``23 °C`` or ``25,5 °C`` (decimal comma in Polish)."""
+    number = f"{value:g}"
+    return f"{number.replace('.', ',') if language == 'pl' else number} °C"
+
+
 def check_duration(name: str, seconds: float) -> float:
     if seconds < MIN_WINDOW_S:
         raise UsageError("too_short", name=name, minimum=int(MIN_WINDOW_S))
@@ -111,11 +239,16 @@ class CaptureWizard:
     """The CLI driver of one capture session (``CaptureEngine``)."""
 
     def __init__(
-        self, ctx: CliContext, client: ReadOnlyAdminClient, options: CaptureOptions
+        self,
+        ctx: CliContext,
+        client: ReadOnlyAdminClient,
+        options: CaptureOptions,
+        writer: WritableAdminClient | None = None,
     ) -> None:
         self.ctx = ctx
         self.client = client
         self.options = options
+        self.writer = writer
         self.engine: CaptureEngine | None = None
         self.path = ctx.diagnostics_dir / "pending.json"
 
@@ -155,6 +288,7 @@ class CaptureWizard:
         self.engine = engine
         code = EXIT_OK
         try:
+            self._prepare()
             self._drive(engine, engine.initial())
         except SessionEndError:
             self.ctx.say("capture_quit")
@@ -169,6 +303,17 @@ class CaptureWizard:
         self._summary(engine)
         self.ctx.say("saved", path=str(self.path))
         return code
+
+    def _prepare(self) -> None:
+        """The base state checklist; Enter starts the baseline, ``q`` ends the session."""
+        self.ctx.say("capture_prepare")
+        base = temperature_text(BASE_TEMPERATURE, self.ctx.t.language)
+        for key in BASE_STATE:
+            self.ctx.say("capture_prepare_item", text=self.ctx.t(f"guide_{key}", value=base))
+        self.ctx.say("capture_rules")
+        answer = self.ctx.prompt("capture_ready")
+        if answer is None or answer.strip().lower() == QUIT:
+            raise SessionEndError
 
     def _drive(self, engine: CaptureEngine, step: Next) -> None:
         while True:
@@ -191,9 +336,12 @@ class CaptureWizard:
         if step.snapshot_before:
             return engine.sub_step_started(self._snapshot())
         if step.state == "collecting":
-            self.ctx.say("capture_collecting", seconds=int(self.options.window_s))
-            events = self._collect(self.options.window_s)
-            following = engine.window_done(events, self._snapshot())
+            command = self._send(step.write) if step.write is not None else None
+            seconds = step.wait_s or self.options.window_s
+            self.ctx.say("capture_collecting", seconds=int(seconds))
+            events = self._collect(seconds)
+            prompt = step.prompt
+            following = engine.window_done(events, self._snapshot(), command)
             result = following.collected
             if result is not None and not following.size_limit_reached:
                 self.ctx.say(
@@ -203,33 +351,93 @@ class CaptureWizard:
                     status=result.status,
                     dps=",".join(result.changed) or "-",
                 )
+                if result.verdict is not None and prompt is not None:
+                    self.ctx.say(
+                        "capture_verdict",
+                        function=self.function_label(prompt.function),
+                        value=self.value_label(prompt.function, prompt.target),
+                        verdict=self.ctx.t(f"verdict_{result.verdict}"),
+                    )
             return following
+        if step.state == CONFIRMING:
+            return engine.answer(self._confirm())
         if step.prompt is None:  # pragma: no cover - waiting_for_user always has a prompt
             raise SessionEndError
-        return engine.answer(self._ask(step.prompt))
+        while True:
+            try:
+                return engine.answer(self._ask(step.prompt))
+            except InvalidStepActionError:
+                self.ctx.say("capture_bad_value")
+
+    def _send(self, write: tuple[str, Any]) -> dict[str, Any]:
+        """A gateway write of the verify mode; a refused command is a result too."""
+        function, value = write
+        if self.writer is None:  # pragma: no cover - build_options asks for --write
+            raise NotConfirmed("not_confirmed")
+        try:
+            result = self.writer.command(self.options.device_id, {function: value})
+        except RemoteError as error:
+            result = {"status": "rejected", "reason": error.code}
+        self.ctx.say("capture_command_result", status=result.get("status"))
+        return result
+
+    def _confirm(self) -> Confirm:
+        answer = self.ctx.prompt("capture_confirm_prompt")
+        if answer is None or answer.strip().lower() == QUIT:
+            raise SessionEndError
+        text = answer.strip().lower()
+        return Confirm("yes" if text in YES else "no" if text in NO else "unsure")
+
+    def _label(self, key: str, fallback: str) -> str:
+        return self.ctx.t(key) if key in MESSAGES[self.ctx.t.language] else fallback
+
+    def function_label(self, function: str) -> str:
+        return self._label(f"fn_{function.removeprefix('features.')}", function)
+
+    def value_label(self, function: str, value: Any) -> str:
+        if isinstance(value, bool):
+            return self.ctx.t("value_on" if value else "value_off")
+        if isinstance(value, int | float):
+            return temperature_text(value, self.ctx.t.language)
+        group = VALUE_GROUPS.get(function)
+        return self._label(f"val_{group}_{value}", str(value)) if group else str(value)
+
+    def instruction(self, prompt: Prompt) -> str:
+        """The text of the current item, with its labels in the user's language."""
+        return self.ctx.t(
+            f"guide_{prompt.instruction}",
+            value=self.value_label(prompt.function, prompt.target),
+            function=self.function_label(prompt.function),
+        )
 
     def _ask(self, prompt: Prompt) -> Action:
-        label = self.ctx.t(f"source_{prompt.source}")
-        if prompt.kind == "temperature":
-            key, args = "capture_temperature_prompt", {"source": label}
-        elif prompt.kind == "value":
-            key = "capture_value_prompt"
-            args = {
-                "function": prompt.function,
-                "source": label,
-                "example": EXAMPLES[prompt.function],
-            }
+        args = {"step": prompt.step, "total": prompt.total_steps}
+        if prompt.kind == "setup":
+            answer = self.ctx.prompt(
+                "capture_setup_prompt", instruction=self.instruction(prompt), **args
+            )
+        elif prompt.kind == METER:
+            answer = self.ctx.prompt(
+                "capture_meter_prompt", instruction=self.instruction(prompt), **args
+            )
         else:
-            key, args = "capture_change_prompt", {"function": prompt.function, "source": label}
-        answer = self.ctx.prompt(key, **args)
+            source = self.ctx.t(f"source_title_{prompt.source}")
+            answer = self.ctx.prompt(
+                "capture_guided_prompt",
+                source=source,
+                instruction=self.instruction(prompt),
+                **args,
+            )
         if answer is None or answer.strip().lower() == QUIT:
             raise SessionEndError
         answer = answer.strip()
-        if answer.lower() == SKIP or (prompt.kind == "temperature" and not answer):
+        if answer.lower() == SKIP:
             return Skip()
-        if prompt.kind == "value" and not answer:
+        if answer.lower() == FINISH and prompt.kind not in ("setup", METER):
             return FinishFunction()
-        return Done(answer)
+        if prompt.kind in ("value", "temperature", METER) and answer:
+            return Done(answer)
+        return Done()
 
     # --- the file --------------------------------------------------------------------
 
@@ -245,10 +453,44 @@ class CaptureWizard:
         self.ctx.say("capture_summary")
         for status, names in by_status.items():
             self.ctx.say("capture_summary_line", status=status, functions=", ".join(names))
+        if self.options.mode == ENERGY:
+            self._energy(engine)
+
+    def _energy(self, engine: CaptureEngine) -> None:
+        report = analyze(engine.steps)
+        if report is None:
+            return
+        if report.meter_load_kwh is not None:
+            self.ctx.say("capture_energy_meter", kwh=f"{report.meter_load_kwh:g}")
+        found = [c for c in report.candidates if c.kind != "none"]
+        if not found:
+            self.ctx.say("capture_energy_none")
+        for candidate in found:
+            self.ctx.say(
+                "capture_energy_summary",
+                dp=candidate.dp,
+                off=f"{candidate.off.rise:g}",
+                load=f"{candidate.load.rise:g}",
+                kind=candidate.kind,
+            )
 
 
-def run_capture(ctx: CliContext, options: CaptureOptions) -> int:
+def confirm_writes(ctx: CliContext, device_id: str, confirmed: bool) -> None:
+    """``--confirm`` or the device id typed at the prompt; else exit 3 (as ``test-write``)."""
+    if not confirmed:
+        answer = ctx.prompt("confirm_prompt", device=device_id)
+        confirmed = answer is not None and answer.strip() == device_id
+    if not confirmed:
+        ctx.say("not_confirmed")
+        raise NotConfirmed("not_confirmed")
+
+
+def run_capture(ctx: CliContext, options: CaptureOptions, *, confirmed: bool = False) -> int:
     """Entry point of ``gateway capture``."""
     check_duration("--window", options.window_s)
     check_duration("--baseline", options.baseline_s)
-    return CaptureWizard(ctx, ctx.client(), options).run()
+    writer = None
+    if GATEWAY in options.sources:
+        confirm_writes(ctx, options.device_id, confirmed)
+        writer = ctx.writable_client(ctx.socket_path)
+    return CaptureWizard(ctx, ctx.client(), options, writer).run()

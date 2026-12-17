@@ -21,7 +21,6 @@ from panel.capture_fakes import FakeCaptureCore
 from diagnostics.conftest import DEVICE, DEVICE_HASH, INITIAL_DPS, FakeAdmin, Session, make_context
 from gateway.diagnostics.capture import run_capture
 from gateway.diagnostics.capture_engine import (
-    STEPS,
     Action,
     CaptureEngine,
     CaptureOptions,
@@ -31,6 +30,7 @@ from gateway.diagnostics.capture_engine import (
     Next,
     Skip,
 )
+from gateway.diagnostics.capture_script import SCRIPT, STEPS
 from gateway.diagnostics.snapshots import Snapshot, encode_document
 from gateway.observability.redaction import RedactionList
 from gateway.panel.adapter import PanelCore
@@ -47,8 +47,14 @@ def event(**changes: Any) -> dict[str, Any]:
     return {"changed": {key.lstrip("d"): value for key, value in changes.items()}, "at": "t"}
 
 
-def engine(steps: tuple[str, ...] = ("power",), size_limit: int = 1024 * 1024) -> CaptureEngine:
-    options = CaptureOptions(DEVICE, steps, window_s=15, baseline_s=30, size_limit=size_limit)
+def engine(
+    steps: tuple[str, ...] = ("power",),
+    size_limit: int = 1024 * 1024,
+    sources: tuple[str, ...] = ("smart_life",),
+) -> CaptureEngine:
+    options = CaptureOptions(
+        DEVICE, steps, window_s=15, baseline_s=30, size_limit=size_limit, sources=sources
+    )
     return CaptureEngine(
         options,
         snap(FIRST),
@@ -74,12 +80,19 @@ def test_power_session_runs_to_completed() -> None:
     assert after_baseline == Next("waiting_for_user", save=True, snapshot_before=True)
     waiting = capture.sub_step_started(snap(FIRST))
     assert waiting.prompt is not None
-    assert (waiting.prompt.function, waiting.prompt.source, waiting.prompt.kind) == (
+    prompt = waiting.prompt
+    assert (prompt.function, prompt.source, prompt.kind, prompt.target) == (
         "power",
-        "remote",
+        "smart_life",
         "change",
+        "off",
     )
-    assert (waiting.prompt.step, waiting.prompt.total_steps) == (1, 2)
+    assert (prompt.step, prompt.total_steps, prompt.instruction, prompt.restore) == (
+        1,
+        2,
+        "power_off",
+        False,
+    )
     collecting = capture.answer(Done())
     assert (collecting.state, collecting.wait_s) == ("collecting", 15)
     recorded = capture.window_done([event(d1=False)], snap({**FIRST, "1": False}))
@@ -95,8 +108,9 @@ def test_power_session_runs_to_completed() -> None:
     document = capture.document()
     assert [(s["status"], s["target_value"]) for s in document["steps"]] == [
         ("single_dp", "off"),
-        ("not_visible_locally", None),
+        ("not_visible_locally", "on"),  # nothing seen: the target of the script
     ]
+    assert document["sources"] == ["smart_life"]
     assert (document["kind"], document["format"], document["complete"]) == ("capture", 1, True)
     assert document["finished_at"] == "2026-12-11T09:02:00Z"
 
@@ -128,45 +142,91 @@ def test_partial_status_frames_do_not_hide_changes() -> None:
     assert capture.steps[0]["changed_dps"] == {"1": {"before": True, "after": False}}
 
 
-def test_full_step_list_counts_22_sub_steps() -> None:
+def test_full_script_length_per_source() -> None:
     capture = engine(STEPS)
     through_baseline(capture)
     prompt = capture.sub_step_started(snap(FIRST)).prompt
-    assert prompt is not None and prompt.total_steps == 22
+    single = sum(len(items) for items in SCRIPT.values())
+    assert prompt is not None and prompt.total_steps == single == 41
+    both = engine(STEPS, sources=("remote", "smart_life"))
+    through_baseline(both)
+    assert len(both.items) == 2 * single
+    assert [source for source, _ in both.items[single - 1 : single + 1]] == [
+        "remote",
+        "smart_life",
+    ]
+    with pytest.raises(ValueError):
+        engine(sources=("cloud",))
+    with pytest.raises(ValueError):
+        engine(sources=())
 
 
-def test_multi_value_function_repeats_until_finish() -> None:
+def test_finish_function_keeps_the_return_to_the_base_state() -> None:
     capture = engine(("mode",))
     through_baseline(capture)
-    capture.sub_step_started(snap(FIRST))
-    capture.answer(Done(" heat "))
-    again = capture.window_done([], snap({**FIRST, "4": "hot"}))
-    assert again.snapshot_before and again.state == "waiting_for_user"
+    prompt = capture.sub_step_started(snap(FIRST)).prompt
+    assert prompt is not None and (prompt.target, prompt.value_index) == ("heat", 0)
+    capture.answer(Done())
+    capture.window_done([event(d4="hot")], snap({**FIRST, "4": "hot"}))
     prompt = capture.sub_step_started(snap({**FIRST, "4": "hot"})).prompt
-    assert prompt is not None
-    assert (prompt.source, prompt.value_index, prompt.kind) == ("remote", 1, "value")
+    assert prompt is not None and (prompt.target, prompt.value_index) == ("dry", 1)
     following = capture.answer(FinishFunction())
     assert following == Next("waiting_for_user", snapshot_before=True)
+    prompt = capture.sub_step_started(snap({**FIRST, "4": "hot"})).prompt
+    assert prompt is not None
+    assert (prompt.target, prompt.restore, prompt.value_index) == ("cool", True, 4)
+    capture.answer(Done())
+    done = capture.window_done([event(d4="cold")], snap(FIRST))
+    assert done.state == "completed"
+    assert [step["target_value"] for step in capture.steps] == ["heat", "cool"]
+
+
+def test_finish_function_with_nothing_changed_skips_the_whole_function() -> None:
+    capture = engine(("eco", "turbo"))
+    through_baseline(capture)
     prompt = capture.sub_step_started(snap(FIRST)).prompt
-    assert prompt is not None and (prompt.source, prompt.value_index, prompt.step) == (
-        "smart_life",
-        0,
-        2,
-    )
+    assert prompt is not None and prompt.function == "turbo"  # script order
+    capture.answer(FinishFunction())
+    prompt = capture.sub_step_started(snap(FIRST)).prompt
+    assert prompt is not None and (prompt.function, prompt.target) == ("eco", "on")
     assert capture.answer(FinishFunction()).state == "completed"
-    assert [step["target_value"] for step in capture.steps] == ["heat"]
+    assert capture.steps == []
 
 
-def test_temperature_value_is_kept_in_degrees_c() -> None:
+def test_setup_items_are_instructions_only() -> None:
+    capture = engine(("target_temperature",))
+    through_baseline(capture)
+    for value in (230, 255, 240):
+        capture.sub_step_started(snap(FIRST))
+        capture.answer(Done())
+        capture.window_done([event(d2=value)], snap({**FIRST, "2": value}))
+    prompt = capture.sub_step_started(snap(FIRST)).prompt
+    assert prompt is not None and (prompt.kind, prompt.instruction) == ("setup", "setup_heat")
+    following = capture.answer(Done())
+    assert following == Next("waiting_for_user", snapshot_before=True)  # no window, no save
+    prompt = capture.sub_step_started(snap({**FIRST, "4": "hot"})).prompt
+    assert prompt is not None and (prompt.instruction, prompt.target) == ("temperature_heat", 22)
+    capture.answer(FinishFunction())  # Heat was set: the return to Cool stays
+    prompt = capture.sub_step_started(snap({**FIRST, "4": "hot"})).prompt
+    assert prompt is not None and (prompt.instruction, prompt.restore) == ("setup_cool", True)
+    assert capture.answer(Skip()).state == "completed"
+    assert [step["target_value"] for step in capture.steps] == [23, 25.5, 24]
+
+
+def test_temperature_target_or_a_typed_value_in_degrees_c() -> None:
     capture = engine(("target_temperature",))
     through_baseline(capture)
     capture.sub_step_started(snap(FIRST))
-    capture.answer(Done("22,5"))
-    capture.window_done([], snap({**FIRST, "2": 225}))
+    capture.answer(Done())
+    capture.window_done([], snap({**FIRST, "2": 230}))
     capture.sub_step_started(snap(FIRST))
-    capture.answer(Done(21.0))
+    capture.answer(Done("25"))
+    capture.window_done([], snap({**FIRST, "2": 250}))
+    capture.sub_step_started(snap(FIRST))
+    capture.answer(Done(24.0))
     capture.window_done([], snap(FIRST))
-    assert [step["target_value"] for step in capture.steps] == [22.5, 21]
+    assert [step["target_value"] for step in capture.steps] == [23, 25, 24]
+    assert [step["instruction"] for step in capture.steps] == ["temperature_cool"] * 3
 
 
 def test_skip_records_a_skipped_step_and_saves() -> None:
@@ -212,11 +272,9 @@ def test_actions_during_the_baseline_are_invalid(act: Invalid) -> None:
 @pytest.mark.parametrize(
     ("steps", "action"),
     [
-        (("power",), FinishFunction()),
-        (("mode",), Done()),
-        (("mode",), Done("   ")),
-        (("target_temperature",), Done()),
-        (("target_temperature",), Done("")),
+        (("mode",), Done(True)),
+        (("target_temperature",), Done(True)),
+        (("target_temperature",), Done("warm")),
     ],
 )
 def test_answers_that_do_not_fit_the_function_are_invalid(
@@ -297,7 +355,7 @@ def test_restart_repeats_the_baseline_or_the_interrupted_sub_step() -> None:
     capture.answer(Done())
     resumed = capture.restart(snap({**FIRST, "1": False}))
     assert resumed.state == "waiting_for_user" and resumed.prompt is not None
-    assert (resumed.prompt.function, resumed.prompt.source) == ("power", "remote")
+    assert (resumed.prompt.function, resumed.prompt.source) == ("power", "smart_life")
     capture.answer(Done())
     capture.window_done([], snap({**FIRST, "1": True}))
     assert capture.steps[0]["changed_dps"] == {"1": {"before": False, "after": True}}
@@ -314,24 +372,26 @@ def push(**changes: Any) -> Callable[[FakeAdmin], None]:
 
 
 SCENARIO: Script = [
-    ("", push(d1=False)),  # power / remote
-    ("", None),  # power / smart_life: nothing visible
-    ("heat", push(d4="hot", d5="auto")),  # mode / remote, first value
-    ("", None),  # end of the mode values
-    ("s", None),  # mode / smart_life skipped
-    ("22,5", push(d2=225)),  # target_temperature / remote
-    ("", None),  # target_temperature / smart_life: skipped
+    ("", push(d1=False)),  # power off
+    ("", None),  # power on: nothing visible
+    ("25", push(d2=250)),  # target_temperature: 23 asked, 25 typed
+    ("f", None),  # rest of the setpoints skipped; the return to 24 stays
+    ("s", None),  # 24 skipped: the heat block is skipped too
+    ("", push(d4="hot", d5="auto")),  # mode heat: two DPs
+    ("s", None),  # dry skipped
+    ("f", None),  # rest of mode skipped; the return to Cool stays
+    ("", push(d4="cold")),  # mode cool
 ]
 SCENARIO_STEPS = ("power", "mode", "target_temperature")
 
 
 def to_action(answer: str, kind: str) -> Action:
     """The panel's buttons for the CLI answers of the scenario."""
-    if answer == "s" or (kind == "temperature" and not answer):
+    if answer == "s":
         return Skip()
-    if kind == "value" and not answer:
+    if answer == "f":
         return FinishFunction()
-    return Done(answer or None)
+    return Done(answer if answer and kind in ("value", "temperature") else None)
 
 
 async def panel_driver(directory: Path, script: Script, redaction: RedactionList) -> Path:
@@ -355,7 +415,7 @@ async def panel_driver(directory: Path, script: Script, redaction: RedactionList
             await driver.act(handle.capture_id, "skip")
         elif isinstance(action, FinishFunction):
             await driver.act(handle.capture_id, "finish_function")
-        else:
+        elif isinstance(action, Done):
             await driver.act(handle.capture_id, "done", action.value)
             if change is not None:
                 fake = FakeAdmin(clock, dict(core.dps))
@@ -376,7 +436,7 @@ def cli_driver(tmp_path: Path, script: Script, redaction_value: str) -> Path:
     admin = FakeAdmin(FakeClock())
     ctx = make_context(tmp_path, admin, Session(), "pl")
     ctx.redaction.add(redaction_value)
-    answers = list(script)
+    answers: Script = [("", None), *script]  # Enter at the base state checklist
 
     def ask(_: str) -> str | None:
         if not answers:
@@ -407,12 +467,13 @@ async def test_cli_and_panel_driver_write_the_same_file(tmp_path: Path) -> None:
         for key in ("session_id", "language"):
             document.pop(key)
     assert cli_document == engine_document
-    assert [s["status"] for s in cli_document["steps"]] == [
-        "single_dp",
-        "not_visible_locally",
-        "multiple_dps",
-        "skipped",
-        "single_dp",
-        "skipped",
+    assert [(s["status"], s["target_value"]) for s in cli_document["steps"]] == [
+        ("single_dp", "off"),
+        ("not_visible_locally", "on"),
+        ("single_dp", 25),
+        ("skipped", None),
+        ("multiple_dps", "heat"),
+        ("skipped", None),
+        ("single_dp", "cool"),
     ]
     assert cli_document["complete"] is True

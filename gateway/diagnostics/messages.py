@@ -41,6 +41,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "timeout_range": "--timeout must be between 1 and {maximum} s",
         "unknown_command": "unknown command",
         "unknown_steps": "unknown capture steps: {steps} (allowed: {allowed})",
+        "unknown_source": "unknown capture source: {source} (allowed: {allowed})",
         "brand_in_profile_id": (
             "the profile id contains a brand name ({term}); use e.g. AC-like-Fresh"
         ),
@@ -74,17 +75,160 @@ MESSAGES: dict[str, dict[str, str]] = {
         "restore_with": "restore with: {command}",
         "capture_baseline": "baseline: do not touch the device for {seconds} s ...",
         "capture_background": "DPs that change by themselves (ignored): {dps}",
-        "capture_change_prompt": (
-            "Change {function} with {source} now, then press Enter (s = skip, q = quit): "
+        "value_on": "on",
+        "value_off": "off",
+        "capture_prepare": "Before the start, set the air conditioner to the base state:",
+        "capture_prepare_item": "  - {text}",
+        "capture_rules": (
+            "In every step change only the one thing the wizard asks for, wait until the "
+            "unit confirms it (beep) and press Enter. After every function the wizard asks "
+            "you to return to the base state."
         ),
-        "capture_value_prompt": (
-            "Set {function} with {source} to one value, then type its name, e.g. {example}"
-            " (empty = done, s = skip, q = quit): "
+        "capture_ready": "When the unit is in this state, press Enter (q = quit): ",
+        "capture_bad_value": ("not a number; press Enter for the value above or type a number"),
+        "capture_guided_prompt": (
+            "[{step}/{total}] {source}: {instruction}\n  Enter = done, s = skip (no such "
+            "value), f = skip the rest of this function, q = quit: "
         ),
-        "capture_temperature_prompt": (
-            "Set the target temperature with {source}, then type it in degrees C"
-            " (s = skip, q = quit): "
+        "capture_setup_prompt": (
+            "[{step}/{total}] {instruction}\n  Enter = done, s = skip, q = quit: "
         ),
+        "source_title_remote": "Remote",
+        "source_title_smart_life": "Smart Life",
+        "guide_base_power": "the unit is on",
+        "guide_base_mode": "mode Cool",
+        "guide_base_temperature": "target temperature {value}",
+        "guide_base_fan": "fan Auto",
+        "guide_base_swing": "vertical and horizontal swing off",
+        "guide_base_extras": "Turbo, Eco, quiet (Mute/Sleep) and I FEEL off",
+        "guide_base_fresh": "fresh air (Fresh) off, if the model has it",
+        "guide_power_off": "Turn the unit off.",
+        "guide_power_on": "Turn the unit back on.",
+        "guide_temperature_cool": "Set the target temperature to {value} (mode Cool).",
+        "guide_temperature_heat": "Set the target temperature to {value} (mode Heat).",
+        "guide_setup_heat": (
+            "Switch the mode to Heat and leave the temperature as it is. This step is not measured."
+        ),
+        "guide_setup_cool": (
+            "Switch the mode back to Cool and set {value} if the temperature differs. This "
+            "step is not measured."
+        ),
+        "guide_mode_heat": "Set the mode to Heat (sun).",
+        "guide_mode_dry": "Set the mode to Dry (drop).",
+        "guide_mode_fan": "Set the mode to Fan only.",
+        "guide_mode_auto": "Set the mode to Auto.",
+        "guide_mode_cool": "Set the mode back to Cool (snowflake).",
+        "guide_fan_speed_silent": (
+            "Set the fan to the silent speed (Mute, the lowest). Skip if there is none."
+        ),
+        "guide_fan_speed_low": "Set the fan to Low.",
+        "guide_fan_speed_medium_low": "Set the fan to Medium-low. Skip if there is none.",
+        "guide_fan_speed_medium": "Set the fan to Medium.",
+        "guide_fan_speed_medium_high": "Set the fan to Medium-high. Skip if there is none.",
+        "guide_fan_speed_high": "Set the fan to High.",
+        "guide_fan_speed_turbo": (
+            "Set the fan to the strongest speed (Strong or Turbo). Skip if there is none."
+        ),
+        "guide_fan_speed_auto": "Set the fan back to Auto.",
+        "guide_swing_vertical_on": (
+            "Turn on vertical swing only (up and down); leave horizontal swing off."
+        ),
+        "guide_swing_vertical_off": "Turn vertical swing off.",
+        "guide_swing_horizontal_on": (
+            "Turn on horizontal swing only (left and right). Skip if there is none."
+        ),
+        "guide_swing_horizontal_off": "Turn horizontal swing off.",
+        "guide_turbo_on": "Turn Turbo on (the Turbo button). Skip if there is none.",
+        "guide_turbo_off": "Turn Turbo off.",
+        "guide_eco_on": "Turn Eco on. Skip if there is none.",
+        "guide_eco_off": "Turn Eco off.",
+        "guide_quiet_on": (
+            "Turn the quiet mode on (Mute or Sleep, if it is a separate button). Skip if "
+            "there is none."
+        ),
+        "guide_quiet_off": "Turn the quiet mode off.",
+        "guide_i_feel_on": (
+            "Turn I FEEL on (the sensor in the remote). It usually works only from the "
+            "remote; skip if there is none."
+        ),
+        "guide_i_feel_off": "Turn I FEEL off.",
+        "guide_fresh_on": "Turn fresh air (Fresh) on. Skip if the model has none.",
+        "guide_fresh_off": "Turn fresh air off.",
+        "guide_fresh_fan_low": (
+            "Set the fresh air fan to Low (this can turn Fresh on). Skip if there is none."
+        ),
+        "guide_fresh_fan_medium": "Set the fresh air fan to Medium.",
+        "guide_fresh_fan_high": "Set the fresh air fan to High (Strong).",
+        "guide_fresh_fan_auto": "Set the fresh air fan to Auto.",
+        "guide_fresh_fan_off": "Turn the fresh air fan off (Off).",
+        "capture_meter_prompt": (
+            "[{step}/{total}] {instruction}\n  kWh (Enter = no meter, q = quit): "
+        ),
+        "capture_confirm_prompt": "  Did the unit do it? y = yes, n = no, Enter = not sure: ",
+        "capture_command_result": "  gateway command: {status}",
+        "capture_verdict": "  {function} = {value}: {verdict}",
+        "capture_no_profile": "device {device} has no usable profile; verify needs one",
+        "unknown_mode": "unknown capture mode: {mode} (allowed: {allowed})",
+        "verdict_match": "matches the profile",
+        "verdict_match_with_others": "matches the profile, other DPs changed too",
+        "verdict_mismatch": "DOES NOT match the profile",
+        "verdict_not_visible": "change not visible",
+        "verdict_already_set": "the value was already set",
+        "capture_energy_summary": "energy: DP {dp} off {off} -> load {load} ({kind})",
+        "capture_energy_meter": "energy meter: {kwh} kWh during the load window",
+        "capture_energy_none": "energy: no DP followed the load",
+        "guide_verify_set": "Set {function} to {value}.",
+        "guide_verify_on": "Turn {function} on.",
+        "guide_verify_off": "Turn {function} off.",
+        "guide_verify_write_set": (
+            "The gateway sets {function} to {value}. Confirm, then watch the unit."
+        ),
+        "guide_verify_write_on": "The gateway turns {function} on. Confirm, then watch the unit.",
+        "guide_verify_write_off": "The gateway turns {function} off. Confirm, then watch the unit.",
+        "guide_energy_meter_start": (
+            "Read the plug-in energy meter and type its total in kWh. Leave it empty if you "
+            "have no meter."
+        ),
+        "guide_energy_off": "Turn the unit off and do not touch it until the countdown ends.",
+        "guide_energy_meter_off": "Type the meter total in kWh now.",
+        "guide_energy_load": (
+            "Turn the unit on: Cool at 16 °C (Heat at 30 °C if the room is cold), fan at the "
+            "highest speed. Do not touch it until the countdown ends; the compressor should "
+            "run."
+        ),
+        "guide_energy_meter_load": "Type the meter total in kWh now.",
+        "guide_energy_restore": (
+            "Set the base state again: Cool, {value}, fan Auto. This step is not measured."
+        ),
+        "fn_power": "power",
+        "fn_target_temperature": "target temperature",
+        "fn_mode": "mode",
+        "fn_fan_speed": "fan speed",
+        "fn_swing": "swing",
+        "fn_turbo": "Turbo",
+        "fn_eco": "Eco",
+        "fn_quiet": "quiet mode",
+        "fn_i_feel": "I FEEL",
+        "fn_fresh": "fresh air",
+        "fn_fresh_fan": "fresh air fan",
+        "val_mode_cool": "Cool",
+        "val_mode_heat": "Heat",
+        "val_mode_dry": "Dry",
+        "val_mode_fan": "Fan only",
+        "val_mode_auto": "Auto",
+        "val_fan_auto": "Auto",
+        "val_fan_silent": "Silent (Mute)",
+        "val_fan_low": "Low",
+        "val_fan_medium_low": "Medium-low",
+        "val_fan_medium": "Medium",
+        "val_fan_medium_high": "Medium-high",
+        "val_fan_high": "High",
+        "val_fan_turbo": "Strongest (Turbo)",
+        "val_fan_off": "Off",
+        "val_swing_off": "off",
+        "val_swing_vertical": "vertical only",
+        "val_swing_horizontal": "horizontal only",
+        "val_swing_both": "vertical and horizontal",
         "capture_collecting": "collecting changes for {seconds} s ...",
         "capture_step_result": "{function} / {source}: {status} {dps}",
         "capture_size_limit": "the session file reached {limit} bytes; the session ends here",
@@ -93,6 +237,21 @@ MESSAGES: dict[str, dict[str, str]] = {
         "capture_summary_line": "{status}: {functions}",
         "source_remote": "the remote",
         "source_smart_life": "the Smart Life app",
+        "base_unreadable": "{path} is not a readable profile",
+        "profile_id_needed": "give --profile-id or --base",
+        "compare_title": "Comparison with the base profile ({count} findings):",
+        "compare_mismatch": "  MISMATCH  {function} ({values}): {detail}",
+        "compare_write_not_seen": (
+            "  CHECK     {function}: the unit did not do the gateway write ({values})"
+        ),
+        "compare_write_confirmed": (
+            "  WRITE OK  {function} ({values}): confidence device_confirmed_change"
+        ),
+        "compare_read_confirmed": "  READ OK   {function} ({values})",
+        "compare_other_dp": "  OTHER DP  {function}: {detail} (not changed)",
+        "compare_new_function": "  NEW       {function}: {detail}",
+        "compare_energy": "  ENERGY    {function}: {detail} (hidden function)",
+        "compare_not_checked": "  -         {function}: not checked in these sessions",
         "proposal_written": "profile proposal written to {path}",
         "proposal_conflict": "conflicting evidence for {function}: DPs {values}",
         "proposal_unmatched_schema": "no schema entry matches the capture devices",
@@ -193,6 +352,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "timeout_range": "--timeout musi wynosić od 1 do {maximum} s",
         "unknown_command": "nieznana komenda",
         "unknown_steps": "nieznane kroki capture: {steps} (dozwolone: {allowed})",
+        "unknown_source": "nieznane źródło capture: {source} (dozwolone: {allowed})",
         "brand_in_profile_id": (
             "identyfikator profilu zawiera nazwę marki ({term}); użyj np. AC-like-Fresh"
         ),
@@ -226,17 +386,171 @@ MESSAGES: dict[str, dict[str, str]] = {
         "restore_with": "przywróć poleceniem: {command}",
         "capture_baseline": "baseline: nie dotykaj urządzenia przez {seconds} s ...",
         "capture_background": "DP, które zmieniają się same (pomijane): {dps}",
-        "capture_change_prompt": (
-            "Zmień {function} za pomocą: {source}, potem naciśnij Enter (s = pomiń, q = zakończ): "
+        "value_on": "włączone",
+        "value_off": "wyłączone",
+        "capture_prepare": "Przed startem ustaw klimatyzator w stanie bazowym:",
+        "capture_prepare_item": "  - {text}",
+        "capture_rules": (
+            "W każdym kroku zmień tylko to jedno, o co prosi kreator, poczekaj, aż "
+            "klimatyzator potwierdzi (sygnał), i naciśnij Enter. Po każdej funkcji kreator "
+            "poprosi o powrót do stanu bazowego."
         ),
-        "capture_value_prompt": (
-            "Ustaw {function} za pomocą: {source} na jedną wartość i wpisz jej nazwę, np. {example}"
-            " (puste = koniec, s = pomiń, q = zakończ): "
+        "capture_ready": "Gdy klimatyzator jest w tym stanie, naciśnij Enter (q = zakończ): ",
+        "capture_bad_value": (
+            "to nie jest liczba; naciśnij Enter dla wartości z polecenia albo wpisz liczbę"
         ),
-        "capture_temperature_prompt": (
-            "Ustaw temperaturę zadaną za pomocą: {source} i wpisz ją w stopniach C"
-            " (s = pomiń, q = zakończ): "
+        "capture_guided_prompt": (
+            "[{step}/{total}] {source}: {instruction}\n  Enter = zrobione, s = pomiń (brak "
+            "tej wartości), f = pomiń resztę funkcji, q = zakończ: "
         ),
+        "capture_setup_prompt": (
+            "[{step}/{total}] {instruction}\n  Enter = zrobione, s = pomiń, q = zakończ: "
+        ),
+        "source_title_remote": "Pilot",
+        "source_title_smart_life": "Smart Life",
+        "guide_base_power": "klimatyzator włączony",
+        "guide_base_mode": "tryb Chłodzenie",
+        "guide_base_temperature": "temperatura zadana {value}",
+        "guide_base_fan": "wentylator Auto",
+        "guide_base_swing": "wachlowanie (swing) pionowe i poziome wyłączone",
+        "guide_base_extras": "Turbo, Eco, tryb cichy (Mute/Sleep) i I FEEL wyłączone",
+        "guide_base_fresh": "świeże powietrze (Fresh) wyłączone, jeśli model je ma",
+        "guide_power_off": "Wyłącz klimatyzator.",
+        "guide_power_on": "Włącz klimatyzator z powrotem.",
+        "guide_temperature_cool": "Ustaw temperaturę zadaną na {value} (tryb Chłodzenie).",
+        "guide_temperature_heat": "Ustaw temperaturę zadaną na {value} (tryb Grzanie).",
+        "guide_setup_heat": (
+            "Przełącz tryb na Grzanie, temperaturę zostaw. Ten krok nie jest mierzony."
+        ),
+        "guide_setup_cool": (
+            "Przełącz tryb z powrotem na Chłodzenie i ustaw {value}, jeśli temperatura jest "
+            "inna. Ten krok nie jest mierzony."
+        ),
+        "guide_mode_heat": "Ustaw tryb Grzanie (słońce).",
+        "guide_mode_dry": "Ustaw tryb Osuszanie (kropla).",
+        "guide_mode_fan": "Ustaw tryb Wentylator (sam nawiew).",
+        "guide_mode_auto": "Ustaw tryb Auto.",
+        "guide_mode_cool": "Ustaw z powrotem tryb Chłodzenie (śnieżynka).",
+        "guide_fan_speed_silent": (
+            "Ustaw wentylator na bieg cichy (Mute, najniższy). Pomiń, jeśli go nie ma."
+        ),
+        "guide_fan_speed_low": "Ustaw wentylator na bieg niski (Low).",
+        "guide_fan_speed_medium_low": (
+            "Ustaw wentylator na bieg średnio-niski (Mid-low). Pomiń, jeśli go nie ma."
+        ),
+        "guide_fan_speed_medium": "Ustaw wentylator na bieg średni (Mid).",
+        "guide_fan_speed_medium_high": (
+            "Ustaw wentylator na bieg średnio-wysoki (Mid-high). Pomiń, jeśli go nie ma."
+        ),
+        "guide_fan_speed_high": "Ustaw wentylator na bieg wysoki (High).",
+        "guide_fan_speed_turbo": (
+            "Ustaw wentylator na najwyższy bieg (Strong albo Turbo). Pomiń, jeśli go nie ma."
+        ),
+        "guide_fan_speed_auto": "Ustaw wentylator z powrotem na Auto.",
+        "guide_swing_vertical_on": (
+            "Włącz tylko wachlowanie pionowe (góra-dół); poziome zostaw wyłączone."
+        ),
+        "guide_swing_vertical_off": "Wyłącz wachlowanie pionowe.",
+        "guide_swing_horizontal_on": (
+            "Włącz tylko wachlowanie poziome (lewo-prawo). Pomiń, jeśli go nie ma."
+        ),
+        "guide_swing_horizontal_off": "Wyłącz wachlowanie poziome.",
+        "guide_turbo_on": "Włącz Turbo (przycisk Turbo). Pomiń, jeśli go nie ma.",
+        "guide_turbo_off": "Wyłącz Turbo.",
+        "guide_eco_on": "Włącz Eco. Pomiń, jeśli go nie ma.",
+        "guide_eco_off": "Wyłącz Eco.",
+        "guide_quiet_on": (
+            "Włącz tryb cichy (Mute albo Sleep, jeśli to osobny przycisk). Pomiń, jeśli go nie ma."
+        ),
+        "guide_quiet_off": "Wyłącz tryb cichy.",
+        "guide_i_feel_on": (
+            "Włącz I FEEL (czujnik w pilocie). Zwykle działa tylko z pilota; pomiń, jeśli go "
+            "nie ma."
+        ),
+        "guide_i_feel_off": "Wyłącz I FEEL.",
+        "guide_fresh_on": "Włącz świeże powietrze (Fresh). Pomiń, jeśli model go nie ma.",
+        "guide_fresh_off": "Wyłącz świeże powietrze.",
+        "guide_fresh_fan_low": (
+            "Ustaw wentylator świeżego powietrza na niski (Low); to może włączyć Fresh. "
+            "Pomiń, jeśli go nie ma."
+        ),
+        "guide_fresh_fan_medium": "Ustaw wentylator świeżego powietrza na średni (Mid).",
+        "guide_fresh_fan_high": "Ustaw wentylator świeżego powietrza na wysoki (Strong).",
+        "guide_fresh_fan_auto": "Ustaw wentylator świeżego powietrza na Auto.",
+        "guide_fresh_fan_off": "Wyłącz wentylator świeżego powietrza (Off).",
+        "capture_meter_prompt": (
+            "[{step}/{total}] {instruction}\n  kWh (Enter = nie mam gniazdka, q = zakończ): "
+        ),
+        "capture_confirm_prompt": (
+            "  Czy klimatyzator to zrobił? t = tak, n = nie, Enter = nie wiem: "
+        ),
+        "capture_command_result": "  komenda bramki: {status}",
+        "capture_verdict": "  {function} = {value}: {verdict}",
+        "capture_no_profile": (
+            "urządzenie {device} nie ma używalnego profilu; weryfikacja go wymaga"
+        ),
+        "unknown_mode": "nieznany tryb capture: {mode} (dozwolone: {allowed})",
+        "verdict_match": "zgodne z profilem",
+        "verdict_match_with_others": "zgodne z profilem, zmieniły się też inne DP",
+        "verdict_mismatch": "NIEZGODNE z profilem",
+        "verdict_not_visible": "zmiana niewidoczna",
+        "verdict_already_set": "wartość już była ustawiona",
+        "capture_energy_summary": "energia: DP {dp} wyłączony {off} -> obciążenie {load} ({kind})",
+        "capture_energy_meter": "gniazdko: {kwh} kWh w czasie obciążenia",
+        "capture_energy_none": "energia: żaden DP nie śledził obciążenia",
+        "guide_verify_set": "Ustaw {function}: {value}.",
+        "guide_verify_on": "Włącz: {function}.",
+        "guide_verify_off": "Wyłącz: {function}.",
+        "guide_verify_write_set": (
+            "Bramka ustawi {function}: {value}. Zatwierdź i patrz na klimatyzator."
+        ),
+        "guide_verify_write_on": "Bramka włączy: {function}. Zatwierdź i patrz na klimatyzator.",
+        "guide_verify_write_off": "Bramka wyłączy: {function}. Zatwierdź i patrz na klimatyzator.",
+        "guide_energy_meter_start": (
+            "Odczytaj gniazdko z pomiarem energii i wpisz stan licznika w kWh. Zostaw puste, "
+            "jeśli nie masz gniazdka."
+        ),
+        "guide_energy_off": "Wyłącz klimatyzator i nie dotykaj go do końca odliczania.",
+        "guide_energy_meter_off": "Wpisz teraz stan licznika gniazdka w kWh.",
+        "guide_energy_load": (
+            "Włącz klimatyzator: Chłodzenie 16 °C (Grzanie 30 °C, jeśli w pokoju jest "
+            "chłodno), wentylator na najwyższy bieg. Nie dotykaj go do końca odliczania; "
+            "sprężarka powinna pracować."
+        ),
+        "guide_energy_meter_load": "Wpisz teraz stan licznika gniazdka w kWh.",
+        "guide_energy_restore": (
+            "Przywróć stan bazowy: Chłodzenie, {value}, wentylator Auto. Ten krok nie jest "
+            "mierzony."
+        ),
+        "fn_power": "zasilanie",
+        "fn_target_temperature": "temperatura zadana",
+        "fn_mode": "tryb",
+        "fn_fan_speed": "wentylator",
+        "fn_swing": "wachlowanie",
+        "fn_turbo": "Turbo",
+        "fn_eco": "Eco",
+        "fn_quiet": "tryb cichy",
+        "fn_i_feel": "I FEEL",
+        "fn_fresh": "świeże powietrze",
+        "fn_fresh_fan": "wentylator świeżego powietrza",
+        "val_mode_cool": "Chłodzenie",
+        "val_mode_heat": "Grzanie",
+        "val_mode_dry": "Osuszanie",
+        "val_mode_fan": "Wentylator",
+        "val_mode_auto": "Auto",
+        "val_fan_auto": "Auto",
+        "val_fan_silent": "Cichy (Mute)",
+        "val_fan_low": "Niski",
+        "val_fan_medium_low": "Średnio-niski",
+        "val_fan_medium": "Średni",
+        "val_fan_medium_high": "Średnio-wysoki",
+        "val_fan_high": "Wysoki",
+        "val_fan_turbo": "Najmocniejszy (Turbo)",
+        "val_fan_off": "Wyłączony",
+        "val_swing_off": "wyłączone",
+        "val_swing_vertical": "tylko pionowe",
+        "val_swing_horizontal": "tylko poziome",
+        "val_swing_both": "pionowe i poziome",
         "capture_collecting": "zbieranie zmian przez {seconds} s ...",
         "capture_step_result": "{function} / {source}: {status} {dps}",
         "capture_size_limit": "plik sesji osiągnął {limit} bajtów; sesja kończy się tutaj",
@@ -245,6 +559,21 @@ MESSAGES: dict[str, dict[str, str]] = {
         "capture_summary_line": "{status}: {functions}",
         "source_remote": "pilot",
         "source_smart_life": "aplikacja Smart Life",
+        "base_unreadable": "{path} nie jest czytelnym profilem",
+        "profile_id_needed": "podaj --profile-id albo --base",
+        "compare_title": "Porównanie z profilem bazowym (ustalenia: {count}):",
+        "compare_mismatch": "  NIEZGODNE  {function} ({values}): {detail}",
+        "compare_write_not_seen": (
+            "  SPRAWDŹ    {function}: klimatyzator nie wykonał zapisu bramki ({values})"
+        ),
+        "compare_write_confirmed": (
+            "  ZAPIS OK   {function} ({values}): pewność device_confirmed_change"
+        ),
+        "compare_read_confirmed": "  ODCZYT OK  {function} ({values})",
+        "compare_other_dp": "  INNY DP    {function}: {detail} (bez zmian)",
+        "compare_new_function": "  NOWA       {function}: {detail}",
+        "compare_energy": "  ENERGIA    {function}: {detail} (funkcja ukryta)",
+        "compare_not_checked": "  -          {function}: nie sprawdzona w tych sesjach",
         "proposal_written": "propozycję profilu zapisano w {path}",
         "proposal_conflict": "sprzeczne dowody dla {function}: DP {values}",
         "proposal_unmatched_schema": "żaden wpis schematu nie pasuje do urządzeń z sesji",

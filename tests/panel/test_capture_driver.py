@@ -17,8 +17,15 @@ from core.conftest import FakeClock, settle
 
 from gateway.observability.redaction import RedactionList
 from gateway.panel.adapter import ApiError, PanelCore
-from gateway.panel.capture import IDLE_LIMIT_S, CaptureRegistry, PanelCaptureDriver
-from gateway.state.model import ConnectionState
+from gateway.panel.capture import (
+    IDLE_LIMIT_S,
+    CaptureRegistry,
+    PanelCaptureDriver,
+    mode_choice,
+    source_choice,
+)
+from gateway.profiles.library import ProfileLibrary
+from gateway.state.model import ConnectionState, UnconfirmedFunctionError
 from panel.capture_fakes import FakeCaptureCore
 
 DEVICE = "salon"
@@ -96,14 +103,12 @@ async def test_actions_that_do_not_fit_the_state_are_409(
         await driver.act(handle.capture_id, "jump")
     assert bad.value.status == 422
     await _advance(clock, 30)
-    with pytest.raises(ApiError):
-        await driver.act(handle.capture_id, "finish_function")
     await driver.act(handle.capture_id, "skip")
     await driver.act(handle.capture_id, "skip")
-    assert driver.dto(handle)["current"]["function"] == "mode"
-    with pytest.raises(ApiError) as missing_value:
-        await driver.act(handle.capture_id, "done")
-    assert missing_value.value.code == "invalid_step_action"
+    current = driver.dto(handle)["current"]
+    assert (current["function"], current["kind"], current["target"]) == ("mode", "value", "heat")
+    assert (current["instruction"], current["restore"]) == ("mode_heat", False)
+    assert driver.dto(handle)["sources"] == ["smart_life"]
     with pytest.raises(ApiError) as wrong_type:
         await driver.act(handle.capture_id, "done", {"x": 1})
     assert wrong_type.value.status == 422
@@ -111,6 +116,33 @@ async def test_actions_that_do_not_fit_the_state_are_409(
     assert handle.status == "aborted"
     with pytest.raises(ApiError):
         await driver.act(handle.capture_id, "abort")
+
+
+def test_source_choice_of_the_start_request() -> None:
+    assert source_choice(None) == ("smart_life",)
+    assert source_choice("remote") == ("remote",)
+    assert source_choice("both") == ("remote", "smart_life")
+    for bad in ("cloud", 1, ["remote"]):
+        with pytest.raises(ApiError) as error:
+            source_choice(bad)
+        assert (error.value.status, error.value.code) == (422, "validation_error")
+
+
+async def test_setup_step_has_no_window_and_is_not_recorded(
+    tmp_path: Path, clock: FakeClock, core: FakeCaptureCore
+) -> None:
+    driver = _driver(tmp_path, clock, core)
+    handle = await driver.start(DEVICE, "en", ("target_temperature",))
+    await _advance(clock, 30)
+    for _ in range(3):
+        await driver.act(handle.capture_id, "skip")
+    current = driver.dto(handle)["current"]
+    assert (current["kind"], current["instruction"]) == ("setup", "setup_heat")
+    await driver.act(handle.capture_id, "done")
+    assert handle.status == "waiting_for_user"
+    current = driver.dto(handle)["current"]
+    assert (current["kind"], current["target"]) == ("temperature", 22)
+    assert [step["status"] for step in handle.engine.steps] == ["skipped"] * 3
 
 
 async def test_second_done_from_another_tab_gets_409(
@@ -180,7 +212,12 @@ async def test_offline_pauses_and_resume_repeats_the_sub_step(
     core.states[DEVICE] = ConnectionState.ONLINE.value
     await driver.act(capture_id, "resume")
     assert handle.status == "waiting_for_user"
-    assert driver.dto(handle)["current"]["source"] == "remote"
+    current = driver.dto(handle)["current"]
+    assert (current["source"], current["instruction"], current["target"]) == (
+        "smart_life",
+        "power_off",
+        "off",
+    )
     assert handle.engine.steps == []
 
 
@@ -288,3 +325,153 @@ async def test_progress_is_published_and_stop_aborts(
     await driver.stop()
     assert driver.get(capture_id).status == "aborted"
     assert published[-1]["status"] == "aborted"
+
+
+# --- verify and energy modes -------------------------------------------------------------
+
+PROFILE = """schema_version: 1
+profile:
+  id: AC-like-Test
+  display_name: test profile
+  model_family: family-test
+datapoints:
+  power:
+    dp: "1"
+    type: boolean
+    writable: true
+    confidence: device_confirmed_change
+  features.eco:
+    dp: "101"
+    type: boolean
+    writable: false
+    confidence: hypothesis
+"""
+
+
+def _with_profile(tmp_path: Path, core: FakeCaptureCore) -> None:
+    directory = tmp_path / "profiles"
+    directory.mkdir()
+    (directory / "AC-like-Test.yaml").write_text(PROFILE)
+    library = ProfileLibrary(directory)
+    library.load()
+    core.library = library
+    core.profile_id = "AC-like-Test"
+
+
+async def test_verify_with_gateway_writes_and_confirmation(
+    tmp_path: Path, clock: FakeClock, core: FakeCaptureCore
+) -> None:
+    _with_profile(tmp_path, core)
+    core.on_command = lambda changes: core.push({"1": changes["power"]})
+    driver = _driver(tmp_path, clock, core)
+    handle = await driver.start(DEVICE, "pl", sources=(), mode="verify", write=True)
+    await _advance(clock, 30)
+    dto = driver.dto(handle)
+    assert (dto["mode"], dto["profile_id"], dto["sources"]) == (
+        "verify",
+        "AC-like-Test",
+        ["gateway"],
+    )
+    assert dto["current"]["write"] is True and dto["current"]["instruction"] == "verify_write_off"
+    await driver.act(handle.capture_id, "done")
+    assert core.commands == [{"power": False, "_source": "panel"}]
+    await _advance(clock, 15)
+    assert handle.status == "confirming"
+    assert driver.dto(handle)["current"]["command_status"] == "confirmed"
+    with pytest.raises(ApiError) as bad:
+        await driver.act(handle.capture_id, "confirm", "maybe")
+    assert bad.value.status == 422
+    with pytest.raises(ApiError) as early:
+        await driver.act(handle.capture_id, "done")
+    assert early.value.status == 409
+    await driver.act(handle.capture_id, "confirm", "yes")
+    # The second item (power on): the gateway refuses it this time.
+    core.refuse = UnconfirmedFunctionError("no evidence")
+    await driver.act(handle.capture_id, "done")
+    await _advance(clock, 15)
+    await driver.act(handle.capture_id, "confirm", "no")
+    dto = driver.dto(handle)
+    assert dto["status"] == "completed"
+    assert [(r["target"], r["verdict"], r["user_confirmed"]) for r in dto["results"]] == [
+        (False, "match", "yes"),
+        (True, "not_visible", "no"),
+    ]
+    document = json.loads(handle.result_path.read_text())
+    assert document["steps"][1]["command"] == {
+        "status": "rejected",
+        "reason": "unconfirmed_function",
+    }
+    proposal = driver.proposal(handle.capture_id)
+    assert proposal["base_profile_id"] == "AC-like-Test" and proposal["issues"] == []
+    kinds = [(f["kind"], f["function"]) for f in proposal["findings"]]
+    assert kinds == [("write_not_seen", "power"), ("not_checked", "features.eco")]
+    assert "dp: '1'" in proposal["yaml"] and "verify: the unit did not do" in proposal["yaml"]
+
+
+async def test_verify_needs_a_profile_and_a_source(
+    tmp_path: Path, clock: FakeClock, core: FakeCaptureCore
+) -> None:
+    driver = _driver(tmp_path, clock, core)
+    with pytest.raises(ApiError) as missing:
+        await driver.start(DEVICE, "en", mode="verify")
+    assert (missing.value.status, missing.value.field) == (422, "no_profile")
+    _with_profile(tmp_path, core)
+    with pytest.raises(ApiError) as empty:
+        await driver.start(DEVICE, "en", sources=(), mode="verify")
+    assert empty.value.field == "source"
+    assert mode_choice(None) == "discover" and mode_choice("energy") == "energy"
+    with pytest.raises(ApiError):
+        mode_choice("warp")
+    assert driver.registry.sessions == {}
+
+
+async def test_proposal_needs_a_finished_session_and_works_without_a_profile(
+    tmp_path: Path, clock: FakeClock, core: FakeCaptureCore
+) -> None:
+    driver = _driver(tmp_path, clock, core)
+    capture_id = await _started(driver, clock)
+    with pytest.raises(ApiError) as running:
+        driver.proposal(capture_id)
+    assert running.value.status == 409
+    await driver.act(capture_id, "done")
+    core.push({"1": False})
+    await _advance(clock, 15)
+    await driver.act(capture_id, "skip")
+    proposal = driver.proposal(capture_id)
+    assert (proposal["base_profile_id"], proposal["profile_id"]) == (None, "proposal-salon")
+    assert proposal["findings"] == [
+        {"kind": "new_function", "function": "power", "values": [], "detail": ""}
+    ]
+    with pytest.raises(ApiError):
+        driver.proposal("00000000-0000-4000-8000-000000000000")
+
+
+async def test_energy_session_reports_the_counter(
+    tmp_path: Path, clock: FakeClock, core: FakeCaptureCore
+) -> None:
+    core.dps["116"] = 100
+    driver = _driver(tmp_path, clock, core)
+    handle = await driver.start(DEVICE, "en", mode="energy", energy_s=(60, 60))
+    await _advance(clock, 30)
+    capture_id = handle.capture_id
+    await driver.act(capture_id, "done", "10.5")  # meter at the start
+    await driver.act(capture_id, "done")  # off window
+    assert driver.dto(handle)["current"]["wait_s"] == 60
+    core.push({"1": False})
+    await _advance(clock, 60)
+    await driver.act(capture_id, "done", "10.5")
+    await driver.act(capture_id, "done")  # load window
+    core.push({"1": True})
+    core.push({"116": 102})
+    core.push({"116": 104})
+    await _advance(clock, 60)
+    await driver.act(capture_id, "done", "10.54")
+    assert driver.dto(handle)["energy"] is None  # not finished yet
+    await driver.act(capture_id, "done")  # back to the base state
+    dto = driver.dto(handle)
+    assert dto["status"] == "completed" and dto["mode"] == "energy"
+    energy = dto["energy"]
+    assert energy["meter_load_kwh"] == pytest.approx(0.04)
+    assert [(c["dp"], c["kind"], c["scale"]) for c in energy["candidates"]] == [
+        ("116", "energy_counter", 2)
+    ]

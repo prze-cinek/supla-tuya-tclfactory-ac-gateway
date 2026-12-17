@@ -24,6 +24,7 @@ from gateway.diagnostics.errors import DeviceError, GatewayUnavailable, RemoteEr
 
 PROTOCOL_VERSION = 1
 DEFAULT_TIMEOUT_S = 15.0
+COMMAND_WAIT_S = 45.0
 IDENTITY_RESET_WAIT_S = 60.0 + 20.0 + DEFAULT_TIMEOUT_S
 """Rest-point wait of the supervisor, the reset limit and a margin (RD-U6-9)."""
 MAX_LINE_BYTES = 64 * 1024
@@ -209,7 +210,17 @@ class ReadOnlyAdminClient:
 
 
 class WritableAdminClient(ReadOnlyAdminClient):
-    """The read-only client plus ``raw_write``; only ``testwrite`` creates it (SD-U3-2)."""
+    """The read-only client plus ``raw_write`` and ``command`` (SD-U3-2).
+
+    Only ``testwrite`` and the verify mode of ``capture`` (after the user's
+    confirmation) create it.
+    """
+
+    def command(self, device_id: str, changes: dict[str, Any]) -> dict[str, Any]:
+        """Model-level changes through the normal command path; waits for the result."""
+        return self._request(
+            "command", wait_s=COMMAND_WAIT_S, device_id=device_id, changes=changes, confirmed=True
+        )
 
     def raw_write(self, device_id: str, dp: str, value: Any) -> dict[str, Any]:
         return self._request("raw_write", device_id=device_id, dp=dp, value=value, confirmed=True)

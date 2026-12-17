@@ -19,7 +19,11 @@ repository root. Before a commit, run
    ```
 
    `--schema <file>` adds a Tuya Cloud schema of the device. Keep that file
-   outside git (raw cloud data never goes into versioned files).
+   outside git (raw cloud data never goes into versioned files). For a
+   profile that already exists, `--base profiles/<id>.yaml` instead prints
+   what the sessions (also `capture --mode verify` and `--mode energy`)
+   say about it and writes a merged copy to
+   `data/diagnostics/proposal-<id>.yaml` (`profile_compare.py`).
 3. **Edit** `profiles/<id>.yaml` against `contracts/device-profile.schema.json`
    (types `boolean`, `integer`, `enum`, `string`, `composite`). Put the
    evidence of every function in the header comment, as in

@@ -22,7 +22,12 @@ devices; BR4.1). U6 adds ``supla_identity_reset`` (``confirm``: the
 ``gateway.name``; result ``{outcome: reset, backup_dir}``; errors
 ``invalid``, ``confirm_mismatch``, ``supla_not_rejected``, ``device_busy``,
 ``reset_timeout``, ``io_error``; SD-U6-5) and the SUPLA process state in
-``status``. C7 errors are mapped to C5 codes in
+``status``. The capture wizard in verify mode adds ``command`` (only with
+``confirmed: true``): ``changes`` (model values) go through the normal
+command path (C7 ``submit_command`` with source ``panel``, then
+``wait_result``) and the answer is ``{command_id, status, reason}``; a
+rejected command gets its C7 code (``unconfirmed_function``,
+``out_of_range`` ...). C7 errors are mapped to C5 codes in
 ``error_code``. Every
 answer goes through the redaction list. Several sessions may be open; a
 closed session ends only its own streams.
@@ -52,10 +57,13 @@ from gateway.state.model import (
     DeviceBusyError,
     DeviceOfflineError,
     Event,
+    OutOfRangeError,
     RawDpsEvent,
     ResetRefusedError,
+    ResultTimeoutError,
     SnapshotEvent,
     SubscriptionOverflowError,
+    UnconfirmedFunctionError,
     UnknownDeviceError,
 )
 from gateway.supla_identity import IdentityResetError
@@ -81,7 +89,11 @@ ERROR_CODES: tuple[tuple[type[Exception], str], ...] = (
     (DeviceOfflineError, "device_offline"),
     (DeviceBusyError, "device_busy"),
     (ResetRefusedError, "reset_refused"),
+    (UnconfirmedFunctionError, "unconfirmed_function"),
+    (OutOfRangeError, "out_of_range"),
+    (ResultTimeoutError, "gateway_timeout"),
 )
+COMMAND_RESULT_S = 30.0
 
 
 def read_peercred(sock: socket.socket) -> PeerCredentials:
@@ -304,6 +316,15 @@ class AdminServer:
             if "value" not in message:
                 raise RequestError("invalid", "value is required")
             self._spawn(session, request_id, self._raw_write(device_id, dp, message["value"]))
+        elif kind == "command":
+            device_id = _string(message, "device_id")
+            changes = message.get("changes")
+            if message.get("confirmed") is not True:
+                LOG.info("diagnostic command refused device=%s code=not_confirmed", device_id)
+                raise RequestError("not_confirmed", "command needs confirmed: true")
+            if not isinstance(changes, dict) or not changes:
+                raise RequestError("invalid", "changes must be a non-empty object")
+            self._spawn(session, request_id, self._command(device_id, changes))
         elif kind == "reset_device":
             self._spawn(session, request_id, self._reset(_string(message, "device_id")))
         elif kind == "status":
@@ -362,6 +383,21 @@ class AdminServer:
             self.redaction.redact(json.dumps(value)),
         )
         return {"device_id": device_id, "dp": dp, "written": True}
+
+    async def _command(self, device_id: str, changes: dict[str, Any]) -> dict[str, Any]:
+        try:
+            command_id = await self.core.submit_command(device_id, changes, "panel")
+            result = await self.core.wait_result(command_id, COMMAND_RESULT_S)
+        except CoreError as error:
+            LOG.info("diagnostic command refused device=%s code=%s", device_id, error_code(error))
+            raise
+        LOG.warning(
+            "diagnostic command done device=%s functions=%s status=%s source=admin",
+            device_id,
+            ",".join(sorted(changes)),
+            result.status.value,
+        )
+        return {"command_id": command_id, "status": result.status.value, "reason": result.reason}
 
     async def _reset(self, device_id: str) -> dict[str, Any]:
         LOG.warning("reset_device requested device=%s source=admin", device_id)

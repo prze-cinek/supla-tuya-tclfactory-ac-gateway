@@ -31,6 +31,8 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Faza 7: lokalny panel webowy (jednostka U7 `u7-local-panel`) | ukończona lokalnie; `make check` zielone; sesja P1 wykonana 2026-12-13 (profil `AC-like-Fresh`), P2 czeka na autora | `u7-local-panel` (`a9b0d33`) |
 | Fazy 8 i 9 w wersji odchudzonej: pakowanie i wydanie (jednostka U8 `u8-packaging-release`, poza workflow AI-DLC) | ukończone; repozytorium publiczne; wydanie 0.1.0 przez `release.yml` do ghcr.io (linux/amd64); SBOM i skan obrazu w CI nadal poza zakresem | `u8-packaging-release` |
 | Poprawki P1 po audycie z 2026-12-17 (poza workflow AI-DLC) | ukończone; wydanie 0.1.1; `make check` zielone; zapis funkcji innych niż `power` nadal `REQUIRES_PHYSICAL_DEVICE` | `fix: poprawki P1 po audycie` (v0.1.1) |
+| Prowadzący kreator capture (poza workflow AI-DLC) | ukończony; `make check` zielone; sesja na urządzeniu czeka na autora | zacommitowane (po 0.1.1) |
+| Tryby diagnostyki: weryfikacja, energia, `--base` (poza workflow AI-DLC) | ukończone; `make check` zielone; sesje na urządzeniu czekają na autora | zacommitowane (po 0.1.1) |
 
 ---
 
@@ -1469,6 +1471,91 @@ F. Ryzyka i UNVERIFIED
 G. Plan następnej fazy
    Punkty P2 z „Następny etap”. Warunek startu: zgoda autora.
 ```
+
+---
+
+## Prowadzący kreator capture (2026-12-17, poza workflow AI-DLC)
+
+### Ukończone elementy
+
+- Scenariusz kroków w `gateway/diagnostics/capture_script.py`: stan bazowy
+  (włączony, Chłodzenie, 24 °C, wentylator Auto, swing i funkcje dodatkowe
+  wyłączone), jedna konkretna wartość na krok (np. 25,5 °C, bieg Low),
+  pomiar powrotu do stanu bazowego na końcu każdej funkcji, kroki `setup`
+  bez pomiaru (Grzanie przed nastawami grzania). Wartość docelowa jest
+  wpisywana automatycznie.
+- Źródło wybierane na starcie: `--source smart_life` (domyślnie), `remote`
+  albo `both`; w panelu wybór na ekranie startowym. `f` (panel: „Pomiń
+  resztę funkcji”) pomija resztę funkcji, ale zostawia powrót do stanu
+  bazowego, gdy coś zmieniono.
+- Teksty kroków EN i PL w CLI (`guide_*`) i w panelu (`capture_guide.*`);
+  test pilnuje kompletności. Plik sesji nadal `format: 1`, nowe pola
+  `sources` i `instruction`; kontrakt C4 rozszerzony addytywnie
+  (`kind: setup`, `target`, `instruction`, `restore`, `source` startu).
+
+### Polecenia i testy
+
+- `make check`: OK. Python 889 passed (94,13 %), C++ 161/161, panel JS 50,
+  panel w przeglądarce 17, e2e 23.
+
+### REQUIRES_PHYSICAL_DEVICE
+
+- Pełna sesja prowadzącego kreatora na klimatyzatorze Fresh (czas, czy
+  kolejność kroków nie zostawia zmian z poprzedniej funkcji).
+
+### Następny etap
+
+Tryby diagnostyki: zrobione, zob. sekcję niżej.
+
+## Tryby diagnostyki: weryfikacja, energia, `--base` (2026-12-17, poza workflow AI-DLC)
+
+### Ukończone elementy
+
+- `gateway capture --mode discover|verify|energy`; w panelu menu
+  „Narzędzia diagnostyczne” na ekranie S5 (odkrywanie, weryfikacja odczytu,
+  weryfikacja zapisu, energia) i wybór trybu na ekranie startowym S6.
+- Weryfikacja odczytu: skrypt z profilu urządzenia
+  (`gateway/diagnostics/capture_verify.py`), każda wartość każdej funkcji;
+  werdykt kroku względem DP z profilu (`match`, `match_with_others`,
+  `already_set`, `not_visible`, `mismatch`).
+- Weryfikacja zapisu (`--write`, panel „Weryfikacja zapisu”): bramka
+  ustawia każdą zapisywalną wartość zwykłą ścieżką komend (nowe żądanie C5
+  `command` z `confirmed: true`; w panelu `submit_command` ze źródłem
+  `panel`), po wpisaniu id urządzenia albo `--confirm`; użytkownik
+  odpowiada tak / nie / nie wiem. Funkcja bez dowodów zapisu jest odrzucana
+  przez rdzeń.
+- Energia: okno wyłączenia (3 min) i obciążenia (5 min) z odczytami
+  gniazdka z pomiarem w kWh; `gateway/diagnostics/energy.py` klasyfikuje
+  DP liczbowe (`energy_counter`, `power`) i zgaduje skalę.
+- `propose-profile`: sesje energii dodają funkcję ukrytą
+  `features.energy_total` / `features.power_current` (nowe opcjonalne pola
+  profilu `hidden` i `unit`; dostęp `hidden`, bez kanału SUPLA i kafelka).
+  `--base profiles/<id>.yaml` porównuje sesje z profilem
+  (`gateway/diagnostics/profile_compare.py`) i zapisuje scaloną kopię do
+  `data/diagnostics/proposal-<id>.yaml`; panel ma „Porównaj z profilem”
+  (`GET /api/v1/diagnostics/capture/{id}/proposal`).
+- Tabela dowodów DP: publiczny model danych rodziny B (tuya-local) jako
+  `HYPOTHESIS`, m.in. DP 116 `totalP`, DP 110 `markbit`.
+- Dokumentacja EN i PL (capture, panel, how-to, rules), ADR 0005,
+  CHANGELOG, steering Kiro (project-rules, device-profiles, panel-ui,
+  architecture-map).
+
+### Polecenia i testy
+
+- `make check`: OK. Python 908 passed (94,29 %), C++ 161/161, panel JS 51,
+  panel w przeglądarce 17, e2e 23. Potem dodany test przeglądarkowy menu
+  narzędzi: `make panel-browser` 18 passed.
+- Pomiar zasobów (tylko raport): przy 8 urządzeniach narzędzie wypisało
+  „OVER BUDGET (report only)” (CPU średnio 1,7 % przy budżecie 2 %, RSS
+  69,2 MB z 150); nie blokuje `make check`.
+
+### REQUIRES_PHYSICAL_DEVICE
+
+- Weryfikacja odczytu i zapisu profilu `AC-like-Fresh` na klimatyzatorze
+  Fresh (podniesie DP 2, 4, 5, 102, 113, 114 do `device_confirmed_change`,
+  jeśli zapis zadziała).
+- Sesja energii z gniazdkiem z pomiarem (czy DP 116 to licznik energii i
+  jaka jest skala).
 
 ---
 

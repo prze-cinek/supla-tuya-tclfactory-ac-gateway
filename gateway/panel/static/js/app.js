@@ -47,7 +47,7 @@ export const ROUTES = [
   { name: "status", pattern: /^#\/status$/, locked: false, titleKey: "status.title" },
   { name: "devices", pattern: /^#\/devices$/, locked: true, titleKey: "devices.title" },
   { name: "diagnostics", pattern: /^#\/diagnostics$/, locked: true, titleKey: "diag.title" },
-  { name: "capture", pattern: /^#\/diagnostics\/([^/]+)\/capture$/, locked: true, titleKey: "capture.title" },
+  { name: "capture", pattern: /^#\/diagnostics\/([^/]+)\/capture(?:\/([a-z_]+))?$/, locked: true, titleKey: "capture.title" },
   { name: "help", pattern: /^#\/help\/([a-z-]+)$/, locked: false, titleKey: "help.password.title" },
 ];
 
@@ -68,7 +68,13 @@ export function resolveRoute(hash, state) {
     redirect = "#/";
   }
   const match = found.pattern.exec(redirect ?? target);
-  const params = match ? match.slice(1).map((part) => decodeURIComponent(part)) : [];
+  // An optional group that did not match (the capture mode) is left out.
+  const params = match
+    ? match
+        .slice(1)
+        .filter((part) => part !== undefined)
+        .map((part) => decodeURIComponent(part))
+    : [];
   const base = { params, locked: false, titleKey: found.titleKey };
   if (found.name === "help") {
     return { ...base, name: "help", redirect };

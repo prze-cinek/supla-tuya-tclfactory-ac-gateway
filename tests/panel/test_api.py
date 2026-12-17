@@ -555,11 +555,32 @@ async def test_reset_profiles_and_dps(make_panel: PanelFactory, panel_core: Core
 
 async def test_capture_endpoints(make_panel: PanelFactory, tmp_path: Path) -> None:
     harness = await _logged_in(make_panel)
-    started = await harness.post(f"/api/v1/diagnostics/{DEVICE_ID}/capture", {"language": "pl"})
+    bad_source = await harness.post(
+        f"/api/v1/diagnostics/{DEVICE_ID}/capture", {"language": "pl", "source": "cloud"}
+    )
+    assert await _code(bad_source) == (422, "validation_error")
+    url = f"/api/v1/diagnostics/{DEVICE_ID}/capture"
+    bad_mode = await harness.post(url, {"mode": "warp"})
+    assert await _code(bad_mode) == (422, "validation_error")
+    write_outside_verify = await harness.post(url, {"mode": "energy", "write": True})
+    assert await _code(write_outside_verify) == (422, "validation_error")
+    verify = await harness.post(url, {"mode": "verify", "write": True, "source": "none"})
+    assert verify.status == 201
+    checked = await verify.json()
+    assert (checked["mode"], checked["sources"]) == ("verify", ["gateway"])
+    assert checked["profile_id"] and checked["total_steps"] > 0
+    await harness.post(
+        f"/api/v1/diagnostics/capture/{checked['capture_id']}/step", {"action": "abort"}
+    )
+    started = await harness.post(
+        f"/api/v1/diagnostics/{DEVICE_ID}/capture", {"language": "pl", "source": "both"}
+    )
     assert started.status == 201
     session = await started.json()
     capture_id = session["capture_id"]
-    assert session["status"] == "baseline" and session["total_steps"] == 22
+    assert session["status"] == "baseline" and session["total_steps"] == 82
+    assert session["sources"] == ["remote", "smart_life"]
+    assert (session["mode"], session["profile_id"], session["energy"]) == ("discover", None, None)
     second = await harness.post(f"/api/v1/diagnostics/{DEVICE_ID}/capture")
     assert await _code(second) == (409, "capture_active")
     assert (await harness.post("/api/v1/diagnostics/none/capture")).status == 404
@@ -577,6 +598,12 @@ async def test_capture_endpoints(make_panel: PanelFactory, tmp_path: Path) -> No
     assert (await aborted.json())["status"] == "aborted"
     result = await harness.client.get(result_url)
     assert result.status == 200
+    proposal_url = f"/api/v1/diagnostics/capture/{capture_id}/proposal"
+    proposal = await (await harness.client.get(proposal_url)).json()
+    assert proposal["capture_id"] == capture_id and "yaml" in proposal
+    as_file = await harness.client.get(proposal_url + "?format=yaml")
+    assert as_file.headers["Content-Disposition"].startswith('attachment; filename="')
+    assert (await as_file.text()).startswith("# Profile proposal")
     assert result.headers["Content-Disposition"].startswith('attachment; filename="capture-')
     document = json.loads(await result.read())
     assert document["kind"] == "capture" and document["complete"] is False

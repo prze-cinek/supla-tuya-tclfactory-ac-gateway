@@ -85,6 +85,14 @@
           }
         },
         "unsupported": {"type": "boolean"},
+        "hidden": {
+          "type": "boolean",
+          "description": "true: the DP is recorded for later (an energy counter, a power reading); the function is hidden: no state, no SUPLA channel, no panel tile. Optional, false by default."
+        },
+        "unit": {
+          "enum": ["W", "Wh", "kWh"],
+          "description": "Unit of the model value of an energy or power function (model value = DP value / 10**scale). Optional."
+        },
         "confidence": {
           "enum": [
             "unverified",

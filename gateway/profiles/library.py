@@ -5,8 +5,11 @@ A profile maps functions of the HVAC model (``power``, ``mode``,
 in model units (degrees C for temperatures). ``scale`` is a power of ten:
 model value = DP value / 10**scale (the C2 schema rule from U1).
 
-Access (BR3.2): ``hidden`` when the DP is unknown (``dp: null``) or the
-function is ``unsupported``; ``writable`` only when the profile marks it
+Access (BR3.2): ``hidden`` when the DP is unknown (``dp: null``), the
+function is ``unsupported`` or the profile marks it ``hidden: true`` (a DP
+recorded for later, such as an energy counter found by the energy mode of
+``gateway capture``, with its ``unit``: no state, no SUPLA channel, no panel
+tile); ``writable`` only when the profile marks it
 writable and its confidence is level 1-3 (``device_read``,
 ``device_schema``, ``device_confirmed_change``); otherwise ``read_only``.
 
@@ -34,7 +37,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, cast
@@ -97,6 +100,8 @@ class DatapointMapping:
     maximum: float | None = None
     step: float | None = None
     unsupported: bool = False
+    hidden: bool = False
+    unit: str | None = None
     mode_dependency: tuple[str, ...] = ()
     physical_confirmation: str = "none"
     dps: tuple[str, ...] = ()
@@ -110,7 +115,7 @@ class DatapointMapping:
     @property
     def access(self) -> Access:
         known = bool(self.dps) if self.composite else self.dp is not None
-        if not known or self.unsupported:
+        if not known or self.unsupported or self.hidden:
             return Access.HIDDEN
         if self.writable and self.confidence in WRITABLE_CONFIDENCE:
             return Access.WRITABLE
@@ -189,6 +194,8 @@ class DeviceProfile:
     datapoints: Mapping[str, DatapointMapping]
     source: ProfileSource = ProfileSource.IMAGE
     diagnostic_only: bool = False
+    document: Mapping[str, Any] | None = field(default=None, compare=False, repr=False)
+    """The YAML document the profile was read from (``propose-profile --base``)."""
 
     def capabilities(self) -> dict[str, dict[str, Any]]:
         return {name: mapping.capability() for name, mapping in self.datapoints.items()}
@@ -246,6 +253,8 @@ def _mapping(name: str, entry: Mapping[str, Any]) -> DatapointMapping:
         maximum=entry.get("maximum"),
         step=entry.get("step"),
         unsupported=entry.get("unsupported", False),
+        hidden=entry.get("hidden", False),
+        unit=entry.get("unit"),
         mode_dependency=tuple(str(mode) for mode in dependency.get("modes", ())),
         physical_confirmation=entry.get("physical_confirmation", "none"),
         dps=tuple(str(dp) for dp in entry.get("dps", ())),
@@ -438,7 +447,7 @@ class ProfileLibrary:
         except ProfileError as error:
             self._errors[profile_id] = error
         else:
-            self._profiles[profile_id] = profile
+            self._profiles[profile_id] = replace(profile, document=document)
             return
         LOG.error("profile rejected %s", self._errors[profile_id])
 

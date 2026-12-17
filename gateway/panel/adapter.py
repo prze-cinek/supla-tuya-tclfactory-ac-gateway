@@ -39,6 +39,7 @@ from gateway.observability.redaction import RedactionList
 from gateway.observability.status import DeviceStatus, GatewayStatus
 from gateway.profiles.library import ProfileLibrary
 from gateway.state.model import (
+    CommandResult,
     DeviceOfflineError,
     DeviceView,
     OutOfRangeError,
@@ -100,6 +101,10 @@ class PanelCore(Protocol):
         source: str = "supla",
         command_id: str | None = None,
     ) -> str: ...
+
+    async def wait_result(
+        self, command_id: str, timeout_s: float | None = None
+    ) -> CommandResult: ...
 
     def list_devices(self) -> list[DeviceConfigView]: ...
 

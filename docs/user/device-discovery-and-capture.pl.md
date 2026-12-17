@@ -55,9 +55,11 @@ używasz pilota: `gateway monitor --device test-ac-1` (Ctrl-C kończy).
 <!-- section: capture -->
 ## Kreator capture
 
-Kreator capture zapisuje krok po kroku, który DP zmienia się, gdy zmienisz
-jedno ustawienie pilotem i aplikacją Smart Life. Wynik to dowody, z których
-powstaje profil.
+Kreator capture prowadzi przez jedną konkretną zmianę naraz („ustaw 23 °C”,
+„ustaw wentylator na niski”, „wyłącz Turbo”) i zapisuje, który DP się
+zmienił. Wynik to dowody, z których powstaje profil. Kreator tylko czyta;
+nic nie wysyła do klimatyzatora (poza trybem „weryfikacja zapisu”, zob.
+niżej).
 
 ```bash
 docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --lang pl
@@ -65,28 +67,40 @@ docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --lang pl
 
 `-it` jest potrzebne: kreator zadaje pytania. Jak to działa:
 
-1. **Pomiar tła, 30 sekund: niczego nie dotykaj.** Kreator zapisuje, które
+1. **Stan bazowy.** Kreator wypisuje stan, od którego zaczynasz:
+   klimatyzator włączony, tryb Chłodzenie, 24 °C, wentylator Auto,
+   wachlowanie pionowe i poziome wyłączone, Turbo, Eco, tryb cichy i I FEEL
+   wyłączone, świeże powietrze wyłączone. Ustaw go i naciśnij Enter. Każda
+   funkcja zaczyna się od tego stanu, więc każdy krok widzi tylko jedną
+   zmianę.
+2. **Pomiar tła, 30 sekund: niczego nie dotykaj.** Kreator zapisuje, które
    DP zmieniają się same (zegary, liczniki). Trafiają na listę „tła” i są
    później pomijane.
-2. **Kroki.** Dla każdej funkcji (zasilanie, temperatura zadana, tryb,
-   wentylator, swing, turbo, eco, quiet, i_feel, fresh, fresh_fan) kreator
-   pyta dwa razy: raz o pilota, raz o aplikację Smart Life.
-3. **Zmieniaj ustawienie dopiero po pojawieniu się pytania.** Kreator
-   odczytuje urządzenie tuż przed pokazaniem pytania. Zmiana zrobiona
-   wcześniej jest już w tym odczycie i krok kończy się jako
-   `not_visible_locally`.
-4. Rób **jedną zmianę na krok**, naciśnij Enter i odczekaj 15 sekund, gdy
-   kreator zbiera zmiany.
-5. Dla trybu, wentylatora, swingu i fresh_fan kreator powtarza krok dla
-   każdej wartości: ustaw jedną wartość, wpisz jej nazwę (np. `cool`,
-   `heat`, `dry`, `fan`, `auto` dla trybu, `low` albo `high` dla
-   wentylatora) i naciśnij Enter; pusta odpowiedź kończy funkcję. Dla
-   temperatury zadanej wpisz ustawioną temperaturę w °C.
-6. **Klimatyzator ma być WŁĄCZONY** w krokach temperatury, trybu,
-   wentylatora i swingu. Wiele urządzeń nie raportuje tych ustawień, gdy są
-   wyłączone.
-7. `s` pomija bieżący krok (np. gdy nie masz aplikacji Smart Life), `q`
-   kończy sesję. To, co zebrano, jest zapisywane po każdym kroku.
+3. **Kroki.** Każde pytanie mówi dokładnie, co ustawić, np.
+   `[5/41] Smart Life: Ustaw temperaturę zadaną na 25,5 °C (tryb Chłodzenie).`
+   Zrób tylko tę jedną zmianę i dopiero po pojawieniu się pytania, poczekaj
+   na sygnał, naciśnij Enter i odczekaj 15 sekund, gdy kreator zbiera
+   zmiany. Kolejność: zasilanie (wyłącz, włącz), temperatura zadana (23,
+   25,5, 24 °C w Chłodzeniu, potem 22 i 24 °C w Grzaniu), tryb (Grzanie,
+   Osuszanie, Wentylator, Auto, Chłodzenie), wentylator (od cichego do
+   najmocniejszego, potem Auto), wachlowanie (pionowe włącz i wyłącz,
+   poziome włącz i wyłącz), Turbo, Eco, tryb cichy, I FEEL, świeże
+   powietrze i jego wentylator.
+4. **Każda funkcja kończy się powrotem do stanu bazowego** (np. „wyłącz
+   Turbo”, „ustaw wentylator z powrotem na Auto”). Ten krok też jest
+   mierzony: pokazuje zmianę w drugą stronę.
+5. Niektóre kroki to same polecenia, oznaczone „nie jest mierzony”
+   (przełącz na Grzanie przed nastawami grzania, z powrotem na Chłodzenie po
+   nich).
+6. Klawisze: Enter = zrobione; `s` = pomiń krok (model nie ma tej
+   wartości); `f` = pomiń resztę funkcji (powrót do stanu bazowego i tak
+   będzie, jeśli coś zmieniłeś); `q` = zakończ sesję. Przy temperaturze
+   możesz wpisać liczbę, którą naprawdę ustawiłeś (np. `25`, gdy pilot ma
+   tylko pełne stopnie). To, co zebrano, jest zapisywane po każdym kroku.
+7. **Czym zmieniać:** `--source smart_life` (domyślnie, aplikacja pokazuje
+   dokładne wartości), `--source remote` albo `--source both` (cała lista
+   pilotem, potem jeszcze raz w aplikacji; dwa razy dłużej). Funkcja
+   dostępna tylko z pilota (np. I FEEL) wymaga `remote` albo `both`.
 
 Każdy krok kończy się statusem:
 
@@ -94,20 +108,90 @@ Każdy krok kończy się statusem:
 |---|---|
 | `single_dp` | zmienił się dokładnie jeden DP: dobry dowód |
 | `multiple_dps` | zmieniło się kilka DP naraz (np. tryb i wentylator) |
-| `not_visible_locally` | nic się nie zmieniło: urządzenie było wyłączone, zmianę zrobiono przed pytaniem albo ustawienia nie widać w protokole lokalnym |
+| `not_visible_locally` | nic się nie zmieniło: urządzenie było wyłączone, zmianę zrobiono przed pytaniem, wartość była już ustawiona albo ustawienia nie widać w protokole lokalnym |
 
-Tylko wybrane funkcje: `--steps power,mode,fan_speed` (nazwy z listy w
-punkcie 2, rozdzielone przecinkami). Krótsze albo dłuższe czekanie:
+Tylko wybrane funkcje: `--steps power,mode,fan_speed` (nazwy: power,
+target_temperature, mode, fan_speed, swing, turbo, eco, quiet, i_feel,
+fresh, fresh_fan; rozdzielone przecinkami). Krótsze albo dłuższe czekanie:
 `--baseline 30` i `--window 15` (sekundy).
 
-Plik sesji to `data/diagnostics/capture-*.json`.
+Plik sesji to `data/diagnostics/capture-*.json`. Każdy krok ma w nim
+wartość, o którą prosił kreator (`target_value`), i identyfikator polecenia
+(`instruction`).
+
+<!-- section: capture-modes -->
+## Weryfikacja profilu i szukanie danych o energii
+
+`gateway capture --mode` ma trzy tryby. Panel pokazuje te same w menu
+„Narzędzia diagnostyczne” na ekranie S5.
+
+| Tryb | Co robi | Zapisuje do klimatyzatora |
+|---|---|---|
+| `discover` (domyślny) | kroki opisane wyżej: znajduje DP każdej funkcji | nie |
+| `verify` | buduje kroki z profilu urządzenia: każda wartość każdej funkcji; każdą zmianę porównuje z profilem | nie |
+| `verify --write` | bramka sama ustawia każdą zapisywalną wartość profilu, a Ty mówisz, co zrobił klimatyzator | tak, zwykłą ścieżką komend |
+| `energy` | klimatyzator wyłączony przez 3 minuty, potem pod obciążeniem przez 5 minut; znajduje DP, który śledzi pobór | nie |
+
+**Weryfikacja odczytu** (`--mode verify`): każdą wartość zmieniasz w
+aplikacji albo pilotem (`--source` jak wyżej), a kreator porównuje DP, które
+się zmieniły, z tymi, których oczekuje profil. Każdy krok dostaje werdykt:
+
+| Werdykt | Znaczenie |
+|---|---|
+| `match` | dokładnie te DP i wartości, które podaje profil |
+| `match_with_others` | zmieniły się DP z profilu, a do tego inne |
+| `already_set` | nic się nie zmieniło, wartość już była ustawiona |
+| `not_visible` | nic się nie zmieniło |
+| `mismatch` | inne DP albo inne wartości niż w profilu: profil jest błędny |
+
+```bash
+docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --mode verify --lang pl
+```
+
+**Weryfikacja zapisu** (`--mode verify --write`): przed pierwszą komendą
+wpisujesz id urządzenia (albo podajesz `--confirm`). Potem dla każdej
+zapisywalnej funkcji kreator pokazuje, co bramka ustawi; Enter wysyła
+komendę, patrzysz na klimatyzator i odpowiadasz `t` (zrobił), `n` (nic nie
+zrobił) albo Enter (nie wiem). Komenda idzie tą samą ścieżką co komenda z
+SUPLA: funkcja bez dowodów zapisu jest tam odrzucana, nic innego nie jest
+zapisywane. `--source none` sprawdza tylko zapis; inne źródło najpierw
+sprawdza odczyt.
+
+**Energia** (`--mode energy`): w rodzinie TCL nie znamy DP chwilowej mocy.
+Licznik energii urządzenia (DP 116 `totalP` w publicznych danych modelu, zob.
+`docs/research/dps-evidence-table.md`) to tylko hipoteza. Tryb energii ją
+sprawdza:
+
+1. Jeśli masz gniazdko z pomiarem energii, podłącz przez nie klimatyzator.
+2. Kreator prosi o stan licznika gniazdka w kWh na starcie, po oknie
+   wyłączenia i po oknie obciążenia. Bez gniazdka zostaw pole puste: kolejne
+   odczyty zostaną pominięte, a skala zostanie nieznana.
+3. Klimatyzator stoi wyłączony 3 minuty (`--energy-off`, w sekundach), potem
+   pracuje pod obciążeniem 5 minut (`--energy-load`): Chłodzenie 16 °C
+   (Grzanie 30 °C w chłodnym pokoju), wentylator na najwyższy bieg. W tym
+   czasie go nie dotykaj.
+4. Na końcu kreator podaje DP, który rósł tylko pod obciążeniem
+   (`energy_counter`) albo śledził moc (`power`), a z odczytami gniazdka
+   także skalę (np. 2 = 0,01 kWh na krok).
 
 <!-- section: panel-capture -->
 ## Capture z panelu
 
-Panel ma ten sam kreator na ekranie S6 („Kreator capture”), z tymi samymi krokami i
-tym samym formatem pliku. Wymaga hasła panelu: w trybie otwartym bez hasła
-capture jest odrzucane. Zob. `docs/user/panel.pl.md`.
+Panel ma ten sam kreator na ekranie S6 („Kreator capture”). Menu „Narzędzia
+diagnostyczne” na ekranie S5 otwiera go w wybranym trybie: „Kreator capture”
+(odkrywanie), „Weryfikacja odczytu”, „Weryfikacja zapisu” i „Energia (z
+gniazdkiem z pomiarem)”; na ekranie startowym można zmienić tryb, stan
+bazowy i źródło. Kroki i format pliku są te same. W kroku temperatury pole
+jest wypełnione wartością z polecenia; zmień ją tylko, gdy ustawiłeś inną.
+W „Weryfikacji zapisu” każdy krok ma przycisk „Wyślij”, a potem pytanie
+„Czy klimatyzator to zrobił?” (Tak, Nie, Nie wiem). Krok energii prosi o
+stan licznika w kWh albo „Nie mam gniazdka”.
+
+Na końcu podsumowanie pokazuje każdy krok z werdyktem, a dla energii
+znaleziony DP. „Porównaj z profilem” uruchamia `propose-profile --base` na
+tej jednej sesji (zob. niżej): ustalenia i przycisk „Pobierz scalony
+profil”. Nic nie jest zapisywane w profilach. Capture wymaga hasła panelu:
+w trybie otwartym bez hasła jest odrzucane. Zob. `docs/user/panel.pl.md`.
 
 <!-- section: export -->
 ## Skopiowanie plików z kontenera
@@ -146,11 +230,38 @@ uv run --locked gateway validate-profile profiles/AC-like-Mine.yaml
   `--force` zastępuje istniejący). Funkcję oznacza jako zapisywalną tylko
   wtedy, gdy capture pokazało jej zmianę.
 - Identyfikator profilu nie może zawierać nazwy marki.
+- Sesje energii dodają funkcję ukrytą: `features.energy_total` (`unit:
+  kWh`) albo `features.power_current` (`unit: W`) z `hidden: true`. Funkcja
+  ukryta nie ma kanału SUPLA ani kafelka w panelu; zapisuje DP na później.
+  Jej pewność to `hypothesis`, dopóki dwie sesje z odczytami gniazdka nie
+  dadzą tej samej skali.
 - `validate-profile` sprawdza plik; `--snapshot <plik>` sprawdza go też
   względem zapisanego zrzutu.
 - Profile są częścią obrazu. Nowy albo zmieniony profil działa po
   `make image` i aktualizacji kontenera (zob. `docs/user/operations.pl.md`,
   a dla programistów `docs/dev/how-to.pl.md`).
+
+**Porównanie z istniejącym profilem.** `--base` bierze profil i dowolne
+sesje (odkrywanie, weryfikacja, energia) i wypisuje, co mówią o profilu:
+
+```bash
+uv run --locked gateway propose-profile --base profiles/AC-like-Fresh.yaml --capture build/diagnostics/capture-*.json
+```
+
+| Wiersz | Znaczenie | W scalonym profilu |
+|---|---|---|
+| `NIEZGODNE` | wartość zmieniła inne DP albo wartości niż w profilu | bez zmian, sprawdź mapowanie |
+| `SPRAWDŹ` | klimatyzator nie wykonał zapisu bramki | bez zmian |
+| `ZAPIS OK` | każdy zapis bramki był zgodny i go widziałeś | `device_confirmed_change`, `physical_confirmation: write` |
+| `ODCZYT OK` | każde sprawdzenie odczytu było zgodne | co najmniej `physical_confirmation: read`; niższa pewność staje się `device_read` z `writable: false` |
+| `INNY DP` | sesje wskazują inny DP | bez zmian |
+| `NOWA` | funkcja, której profil nie ma | dodana z sesji |
+| `ENERGIA` | DP energii | dodany jako funkcja ukryta |
+| `-` | funkcja, której żadna sesja nie dotknęła | bez zmian |
+
+Scalony profil trafia do `data/diagnostics/proposal-<id>.yaml` (`--out` inny
+plik); plik bazowy nigdy nie jest zmieniany. Przejrzyj scalony plik, potem
+sam skopiuj go na profil i uruchom `validate-profile`.
 
 <!-- section: share -->
 ## Co możesz udostępnić

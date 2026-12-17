@@ -45,6 +45,10 @@ same sections.
   only confirmed values; a command ends only with a confirming read.
 - The panel never uses `raw_write`. Raw writes exist only in the diagnostic
   CLI (`gateway test-write`), with explicit `--confirm` and a restore offer.
+  The verify mode of capture (`gateway capture --mode verify --write`, panel
+  "Verify the writing") writes only through the normal command path (C5
+  `command`, C7 `submit_command`), after an explicit confirmation, so a
+  function without write evidence is refused there.
 
 <!-- section: isolation -->
 ## Fault isolation

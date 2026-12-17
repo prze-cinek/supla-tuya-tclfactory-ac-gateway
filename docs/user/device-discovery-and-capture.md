@@ -55,9 +55,11 @@ remote control: `gateway monitor --device test-ac-1` (Ctrl-C ends it).
 <!-- section: capture -->
 ## The capture wizard
 
-The capture wizard records, step by step, which DP changes when you change
-one setting with the remote control and with the Smart Life app. The result
-is the evidence a profile is built from.
+The capture wizard leads you through one concrete change at a time ("set
+23 °C", "set the fan to Low", "turn Turbo off") and records which DP changed.
+The result is the evidence a profile is built from. The wizard only reads;
+it sends nothing to the air conditioner (except in the "verify the writing"
+mode, see below).
 
 ```bash
 docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --lang pl
@@ -65,26 +67,38 @@ docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --lang pl
 
 `-it` is needed: the wizard asks questions. How it works:
 
-1. **Baseline, 30 seconds: do not touch anything.** The wizard records which
+1. **Base state.** The wizard lists the state to start from: unit on, mode
+   Cool, 24 °C, fan Auto, vertical and horizontal swing off, Turbo, Eco,
+   quiet and I FEEL off, fresh air off. Set it, then press Enter. Every
+   function starts from this state, so each step sees only one change.
+2. **Baseline, 30 seconds: do not touch anything.** The wizard records which
    DPs change by themselves (clocks, counters). They go on the "background"
    list and are ignored later.
-2. **Steps.** For each function (power, target temperature, mode, fan
-   speed, swing, turbo, eco, quiet, i_feel, fresh, fresh_fan) the wizard asks
-   twice: once for the remote control, once for the Smart Life app.
-3. **Change the setting only after the prompt appears.** The wizard reads
-   the device just before it shows the prompt. A change made earlier is
-   already in that reading and the step ends as `not_visible_locally`.
-4. Make **one change per step**, press Enter, then wait 15 seconds while the
-   wizard collects the changes.
-5. For mode, fan speed, swing and fresh_fan the wizard repeats the step per
-   value: set one value, type its name (for example `cool`, `heat`, `dry`,
-   `fan`, `auto` for the mode, `low` or `high` for a fan), press Enter;
-   an empty answer ends the function. For the target temperature, type the
-   temperature in °C you set.
-6. **Keep the unit ON** for temperature, mode, fan speed and swing steps.
-   Many units do not report these settings while they are off.
-7. `s` skips the current step (for example when you have no Smart Life app),
-   `q` ends the session. What was collected is saved after every step.
+3. **Steps.** Each prompt says exactly what to set, for example
+   `[5/41] Smart Life: Set the target temperature to 25.5 °C (mode Cool).`
+   Make that one change only after the prompt appears, wait for the beep,
+   press Enter, then wait 15 seconds while the wizard collects the changes.
+   The order: power (off, on), target temperature (23, 25.5, 24 °C in Cool,
+   then 22 and 24 °C in Heat), mode (Heat, Dry, Fan, Auto, Cool), fan speed
+   (silent to the strongest, then Auto), swing (vertical on and off,
+   horizontal on and off), Turbo, Eco, quiet, I FEEL, fresh air and the
+   fresh air fan.
+4. **Every function ends with a return to the base state** (for example
+   "turn Turbo off", "set the fan back to Auto"). That step is measured too:
+   it shows the other direction of the change.
+5. Some steps are only instructions, marked "not measured" (switch to Heat
+   before the heat setpoints, back to Cool after them).
+6. Keys: Enter = done; `s` = skip this step (your model has no such value);
+   `f` = skip the rest of this function (the return to the base state is
+   still asked for when you changed something); `q` = end the session. For
+   a temperature you can type the number you actually set (for example `25`
+   when the remote has whole degrees only). What was collected is saved
+   after every step.
+7. **Where to make the changes:** `--source smart_life` (default, the app
+   shows exact values), `--source remote` or `--source both` (the whole
+   list with the remote, then again in the app; twice as long). A function
+   that exists only on the remote (for example I FEEL) needs `remote` or
+   `both`.
 
 Each step ends with a status:
 
@@ -92,20 +106,90 @@ Each step ends with a status:
 |---|---|
 | `single_dp` | exactly one DP changed: good evidence |
 | `multiple_dps` | several DPs changed together (for example a mode and a fan) |
-| `not_visible_locally` | nothing changed: the unit was off, the change was made before the prompt, or the setting is not visible over the local protocol |
+| `not_visible_locally` | nothing changed: the unit was off, the change was made before the prompt, the value was already set, or the setting is not visible over the local protocol |
 
-Only some functions: `--steps power,mode,fan_speed` (names from the list in
-point 2, comma separated). Shorter or longer waits: `--baseline 30` and
-`--window 15` (seconds).
+Only some functions: `--steps power,mode,fan_speed` (names: power,
+target_temperature, mode, fan_speed, swing, turbo, eco, quiet, i_feel,
+fresh, fresh_fan; comma separated). Shorter or longer waits: `--baseline 30`
+and `--window 15` (seconds).
 
-The session file is `data/diagnostics/capture-*.json`.
+The session file is `data/diagnostics/capture-*.json`. Each step in it has
+the asked value (`target_value`) and the instruction id (`instruction`).
+
+<!-- section: capture-modes -->
+## Verify a profile and look for energy data
+
+`gateway capture --mode` has three modes. The panel shows the same ones in
+the "Diagnostic tools" menu of screen S5.
+
+| Mode | What it does | Writes to the unit |
+|---|---|---|
+| `discover` (default) | the guided steps above: finds the DPs of every function | no |
+| `verify` | builds the steps from the device's profile: every value of every function, and checks each change against the profile | no |
+| `verify --write` | the gateway itself sets every writable value of the profile, and you say what the unit did | yes, through the normal command path |
+| `energy` | the unit off for 3 minutes, then under load for 5 minutes; finds the DP that follows the power use | no |
+
+**Verify the reading** (`--mode verify`): you change each value with the
+app or the remote (`--source` as above) and the wizard compares the DPs that
+changed with the ones the profile expects. Each step gets a verdict:
+
+| Verdict | Meaning |
+|---|---|
+| `match` | exactly the DPs and values the profile says |
+| `match_with_others` | the profile's DPs changed, and other DPs too |
+| `already_set` | nothing changed, the value was already set |
+| `not_visible` | nothing changed |
+| `mismatch` | other DPs or other values than the profile says: the profile is wrong |
+
+```bash
+docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --mode verify --lang pl
+```
+
+**Verify the writing** (`--mode verify --write`): before the first command
+you type the device id (or give `--confirm`). Then for every writable
+function the wizard shows what the gateway will set; press Enter to send it,
+watch the unit, and answer `y` (it did it), `n` (it did nothing) or Enter
+(not sure). The command goes through the same path as a command from SUPLA:
+a function without write evidence is refused there, nothing else is ever
+written. `--source none` checks only the writing; another source checks the
+reading first.
+
+**Energy** (`--mode energy`): the TCL family has no instantaneous power DP
+that we know of. The unit's energy counter (DP 116 `totalP` in the public
+data of the model, see `docs/research/dps-evidence-table.md`) is only a
+hypothesis. The energy mode checks it:
+
+1. Plug the air conditioner into a socket with an energy meter (a plug-in
+   meter is enough) if you have one.
+2. The wizard asks for the meter total in kWh at the start, after the off
+   window and after the load window. Leave it empty if you have no meter:
+   then the remaining readings are skipped and the scale stays unknown.
+3. The unit stays off for 3 minutes (`--energy-off`, seconds), then works
+   under load for 5 minutes (`--energy-load`): Cool at 16 °C (Heat at
+   30 °C in a cold room), fan at the highest speed. Do not touch it then.
+4. At the end the wizard names the DP that counted up only under load
+   (`energy_counter`) or followed the power (`power`), and with the meter
+   readings the scale (for example 2 = 0.01 kWh per step).
 
 <!-- section: panel-capture -->
 ## Capture from the panel instead
 
-The panel has the same wizard on screen S6 ("Capture wizard"), with the same steps
-and the same file format. It needs a panel password: in the open mode
-without a password, capture is refused. See `docs/user/panel.md`.
+The panel has the same wizard on screen S6 ("Capture wizard"). The
+"Diagnostic tools" menu of screen S5 opens it in a chosen mode: "Capture
+wizard" (discover), "Verify the reading", "Verify the writing" and "Energy
+(with a meter plug)"; the start screen lets you change the mode, the base
+state and the source. The steps and the file format are the same. In a
+temperature step the field is filled with the asked value; change it only
+if you set another one. In "Verify the writing" each step has a "Send"
+button and then the question "Did the unit do it?" (Yes, No, Not sure). An
+energy step asks for the meter total in kWh or "I have no meter".
+
+At the end the summary shows each step with its verdict and, for energy,
+the DP found. "Compare with the profile" runs `propose-profile --base` on
+this one session (see below): the findings and a "Download the merged
+profile" button. Nothing is written to the profiles. Capture needs a panel
+password: in the open mode without a password it is refused. See
+`docs/user/panel.md`.
 
 <!-- section: export -->
 ## Copy the files out of the container
@@ -144,11 +228,38 @@ uv run --locked gateway validate-profile profiles/AC-like-Mine.yaml
   `--force` replaces an existing one). It marks a function writable only when
   a capture showed it change.
 - The profile id must not contain a brand name.
+- Energy sessions add a hidden function: `features.energy_total` (`unit:
+  kWh`) or `features.power_current` (`unit: W`) with `hidden: true`. A
+  hidden function has no SUPLA channel and no panel tile; it records the DP
+  for later. Its confidence is `hypothesis` until two sessions with meter
+  readings give the same scale.
 - `validate-profile` checks the file; `--snapshot <file>` also checks it
   against a saved snapshot.
 - Profiles are part of the image. A new or changed profile works after
   `make image` and an update of the container (see `docs/user/operations.md`
   and, for developers, `docs/dev/how-to.md`).
+
+**Compare with an existing profile.** `--base` takes a profile and any
+sessions (discover, verify, energy) and prints what they say about it:
+
+```bash
+uv run --locked gateway propose-profile --base profiles/AC-like-Fresh.yaml --capture build/diagnostics/capture-*.json
+```
+
+| Line | Meaning | In the merged profile |
+|---|---|---|
+| `MISMATCH` | a value changed other DPs or values than the profile says | unchanged, check the mapping |
+| `CHECK` | the unit did not do a gateway write | unchanged |
+| `WRITE OK` | every gateway write matched and you saw it | `device_confirmed_change`, `physical_confirmation: write` |
+| `READ OK` | every read check matched | at least `physical_confirmation: read`; a lower confidence becomes `device_read` with `writable: false` |
+| `OTHER DP` | the sessions point at another DP | unchanged |
+| `NEW` | a function the profile lacks | added from the sessions |
+| `ENERGY` | an energy DP | added as a hidden function |
+| `-` | a function no session touched | unchanged |
+
+The merged profile goes to `data/diagnostics/proposal-<id>.yaml` (`--out`
+another file); the base file is never changed. Review the merged file, then
+copy it over the profile yourself and run `validate-profile`.
 
 <!-- section: share -->
 ## What you may share

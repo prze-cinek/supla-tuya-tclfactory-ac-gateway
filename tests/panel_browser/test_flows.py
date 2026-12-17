@@ -182,9 +182,11 @@ async def test_capture_wizard_starts_and_stops_with_a_summary(
         await expect(page.get_by_test_id("dps-table")).to_be_visible(timeout=10_000)
         await expect(page.get_by_test_id("dps-table")).to_contain_text("zasilanie")
         await page.get_by_test_id("diagnostics-capture-link").click()
+        await expect(page.get_by_test_id("capture-base-state")).to_contain_text("24,0 °C")
+        await expect(page.get_by_test_id("capture-source-smart_life")).to_be_checked()
         await page.get_by_test_id("capture-start").click()
         counter = page.get_by_test_id("capture-step-counter")
-        await expect(counter).to_have_text("Krok 0 z 22")
+        await expect(counter).to_have_text("Krok 0 z 41")
         await expect(page.get_by_test_id("capture-done")).to_be_disabled()
         await page.get_by_test_id("capture-abort").click()
         await page.get_by_test_id("capture-abort-dialog-confirm").click()
@@ -193,6 +195,34 @@ async def test_capture_wizard_starts_and_stops_with_a_summary(
             page.get_by_text("Sesja przerwana, zapisano dotychczasowe kroki").first
         ).to_be_visible()
         await expect(page.get_by_test_id("capture-download")).to_be_visible()
+    finally:
+        await context.close()
+
+
+async def test_diagnostic_tools_open_verify_the_writing_and_compare(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    server = await panel_server(mode="protected")
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        await page.goto(server.url + "#/diagnostics")
+        await expect(page.get_by_test_id("diagnostics-tools")).to_be_visible(timeout=10_000)
+        await page.get_by_test_id("diagnostics-tool-verify_write").click()
+        await expect(page.get_by_test_id("capture-mode-verify_write")).to_be_checked()
+        await expect(page.get_by_test_id("capture-read-too")).not_to_be_checked()
+        await expect(page.get_by_test_id("capture-source-smart_life")).to_have_count(0)
+        await page.get_by_test_id("capture-mode-energy").check()
+        await expect(page.get_by_test_id("capture-read-too")).to_have_count(0)
+        await page.get_by_test_id("capture-mode-verify_write").check()
+        await page.get_by_test_id("capture-start").click()
+        await expect(page.get_by_test_id("capture-step-counter")).to_contain_text("Krok 0 z")
+        await page.get_by_test_id("capture-abort").click()
+        await page.get_by_test_id("capture-abort-dialog-confirm").click()
+        await expect(page.get_by_test_id("capture-summary")).to_be_attached(timeout=10_000)
+        await page.get_by_test_id("capture-compare").click()
+        await expect(page.get_by_test_id("capture-proposal-download")).to_be_visible()
+        await expect(page.get_by_text("Porównanie z profilem test-sim-ac")).to_be_visible()
     finally:
         await context.close()
 

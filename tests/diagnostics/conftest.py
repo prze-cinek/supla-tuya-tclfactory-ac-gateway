@@ -225,6 +225,10 @@ class FakeAdmin:
         self.dps: dict[str, Any] = dict(INITIAL_DPS if dps is None else dps)
         self.calls: list[str] = []
         self.pending: list[dict[str, Any]] = []
+        self.profile_id = "diagnostic-only"
+        self.commands: list[dict[str, Any]] = []
+        # Called with the changes of a ``command``; returns the C5 result.
+        self.on_command: Callable[[dict[str, Any]], dict[str, Any]] | None = None
 
     def push(self, changes: dict[str, Any]) -> None:
         """A device report: the DPS change and the next monitor stream gets the event."""
@@ -233,7 +237,7 @@ class FakeAdmin:
 
     def list_devices(self) -> list[dict[str, Any]]:
         self.calls.append("list_devices")
-        return [FakeGateway.entry()]
+        return [{**FakeGateway.entry(), "profile_id": self.profile_id}]
 
     def read_dps(self, device_id: str) -> dict[str, Any]:
         self.calls.append("read_dps")
@@ -256,6 +260,13 @@ class FakeAdmin:
     def raw_write(self, device_id: str, dp: str, value: Any) -> dict[str, Any]:
         self.calls.append("raw_write")
         return {"written": True}
+
+    def command(self, device_id: str, changes: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append("command")
+        self.commands.append(dict(changes))
+        if self.on_command is not None:
+            return self.on_command(dict(changes))
+        return {"command_id": "c-1", "status": "confirmed", "reason": None}
 
 
 def make_context(

@@ -20,12 +20,16 @@ from diagnostics.conftest import DEVICE, DEVICE_HASH, FakeAdmin, Session, make_c
 from gateway.diagnostics.capture import (
     CaptureOptions,
     changed_dps,
+    parse_source,
     parse_steps,
     run_capture,
     step_status,
     switch_direction,
+    temperature_text,
 )
+from gateway.diagnostics.capture_script import instruction_ids
 from gateway.diagnostics.errors import UsageError
+from gateway.diagnostics.messages import MESSAGES
 from gateway.diagnostics.snapshots import Snapshot
 
 FAKE_KEY = "fakecapturekey01"
@@ -70,47 +74,67 @@ def capture(
     language: str = "en",
     size_limit: int = 1024 * 1024,
     before_baseline: Action | None = None,
-) -> tuple[int, dict[str, Any], Path, FakeAdmin, Session]:
+    sources: tuple[str, ...] = ("smart_life",),
+    prepare: bool = True,
+) -> tuple[int, dict[str, Any], Path, FakeAdmin, Session, User]:
+    """One CLI session; ``prepare`` answers the base state checklist with Enter first."""
     admin = FakeAdmin(FakeClock())
     session = Session()
     ctx = make_context(tmp_path, admin, session, language)
     ctx.redaction.add(FAKE_KEY)
-    ctx.ask = User(admin, script)
+    user = User(admin, [("", None), *script] if prepare else script)
+    ctx.ask = user
     if before_baseline is not None:
         before_baseline(admin)
-    options = CaptureOptions(DEVICE, steps, window_s=15, baseline_s=30, size_limit=size_limit)
+    options = CaptureOptions(
+        DEVICE, steps, window_s=15, baseline_s=30, size_limit=size_limit, sources=sources
+    )
     code = run_capture(ctx, options)
     [path] = sorted((tmp_path / "data" / "diagnostics").glob("capture-*.json"))
-    return code, json.loads(path.read_text()), path, admin, session
+    return code, json.loads(path.read_text()), path, admin, session, user
 
 
 def test_statuses_and_anonymous_file(tmp_path: Path) -> None:
     """T8: single_dp, multiple_dps, not_visible_locally and skipped; no secret in the file."""
     script: list[tuple[str | None, Action | None]] = [
-        ("", push(d1=False)),  # power with the remote: one DP
-        ("", None),  # power with Smart Life: nothing visible
-        ("heat", push(d4="hot", d5="auto", d101=f"{FAKE_KEY} 192.0.2.7")),  # mode: several DPs
-        ("", None),  # end of the mode values with the remote
-        ("s", None),  # mode with Smart Life skipped
+        ("", push(d1=False)),  # power off: one DP
+        ("", None),  # power on: nothing visible
+        ("", push(d4="hot", d5="auto", d101=f"{FAKE_KEY} 192.0.2.7")),  # mode heat: several
+        ("s", None),  # dry: this model has none
+        ("f", None),  # the rest of mode skipped; the return to Cool is still asked for
+        ("", push(d4="cold")),  # back to Cool
     ]
-    code, document, path, admin, session = capture(tmp_path, script, ("power", "mode"), "pl")
+    code, document, path, admin, session, user = capture(tmp_path, script, ("power", "mode"), "pl")
     assert code == 0
-    statuses = [(s["function"], s["source"], s["status"]) for s in document["steps"]]
-    assert statuses == [
-        ("power", "remote", "single_dp"),
-        ("power", "smart_life", "not_visible_locally"),
-        ("mode", "remote", "multiple_dps"),
-        ("mode", "smart_life", "skipped"),
+    steps = [
+        (s["function"], s["source"], s["status"], s["target_value"]) for s in document["steps"]
     ]
-    assert document["steps"][0]["target_value"] == "off"
-    assert document["steps"][2]["target_value"] == "heat"
+    assert steps == [
+        ("power", "smart_life", "single_dp", "off"),
+        ("power", "smart_life", "not_visible_locally", "on"),
+        ("mode", "smart_life", "multiple_dps", "heat"),
+        ("mode", "smart_life", "skipped", None),
+        ("mode", "smart_life", "single_dp", "cool"),
+    ]
+    assert [s["instruction"] for s in document["steps"]] == [
+        "power_off",
+        "power_on",
+        "mode_heat",
+        "mode_dry",
+        "mode_cool",
+    ]
+    assert document["sources"] == ["smart_life"]
     assert document["complete"] is True
     assert document["device"] == DEVICE_HASH
     text = path.read_text()
     assert FAKE_KEY not in text and "192.0.2.7" not in text
     assert "[REDACTED] <ip>" in text
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert "podsumowanie" in session.out.getvalue()
+    out = session.out.getvalue()
+    assert "stanie bazowym" in out and "temperatura zadana 24 °C" in out
+    assert "podsumowanie" in out
+    assert user.prompts[1].startswith("[1/7] Smart Life: Wyłącz klimatyzator.")
+    assert user.prompts[-1].startswith("[7/7] Smart Life: Ustaw z powrotem tryb Chłodzenie")
     assert "raw_write" not in admin.calls
 
 
@@ -125,47 +149,71 @@ def test_background_dps_are_ignored(tmp_path: Path) -> None:
         ("", power_off_and_warm_up),
         ("", push(d3=26)),
     ]
-    _, document, _, _, _ = capture(tmp_path, script, before_baseline=push(d3=23))
+    _, document, _, _, _, _ = capture(tmp_path, script, before_baseline=push(d3=23))
     assert document["background_dps"] == ["3"]
     assert [s["status"] for s in document["steps"]] == ["single_dp", "not_visible_locally"]
     assert list(document["steps"][0]["changed_dps"]) == ["1"]
 
 
-def test_value_loop_of_mode_and_temperature(tmp_path: Path) -> None:
+def test_temperature_targets_setup_steps_and_a_typed_value(tmp_path: Path) -> None:
     script: list[tuple[str | None, Action | None]] = [
-        ("heat", silent(d4="hot")),  # a change only the after snapshot sees, no event
-        ("cool", push(d4="cold")),
-        ("", None),
-        ("", None),  # mode with Smart Life: no value at all
-        ("22,5", silent(d2=225)),  # target temperature with the remote
-        ("", None),  # with Smart Life: skipped
+        ("", silent(d2=230)),  # 23 °C: a change only the after snapshot sees
+        ("25", push(d2=250)),  # 25.5 asked; the remote has whole degrees, 25 typed
+        ("warm", None),  # not a number: asked again
+        ("", push(d2=240)),  # back to 24 °C
+        ("", push(d4="hot")),  # setup: switch to Heat (not measured)
+        ("f", None),  # no heat setpoints: the return to Cool is still asked for
+        ("", push(d4="cold")),  # setup: back to Cool
     ]
-    _, document, _, admin, _ = capture(tmp_path, script, ("mode", "target_temperature"))
-    steps = [(s["function"], s["target_value"], s["status"]) for s in document["steps"]]
-    assert steps == [
-        ("mode", "heat", "single_dp"),
-        ("mode", "cool", "single_dp"),
-        ("target_temperature", 22.5, "single_dp"),
-        ("target_temperature", None, "skipped"),
+    _, document, _, admin, session, user = capture(
+        tmp_path, script, ("target_temperature",), before_baseline=silent(d2=240)
+    )
+    steps = [(s["target_value"], s["status"]) for s in document["steps"]]
+    assert steps == [(23, "single_dp"), (25, "single_dp"), (24, "single_dp")]
+    assert document["steps"][0]["changed_dps"] == {"2": {"before": 240, "after": 230}}
+    assert document["complete"] is True
+    assert "Set the target temperature to 25.5 °C (mode Cool)." in user.prompts[2]
+    assert "Switch the mode to Heat" in user.prompts[5]
+    assert "not a number" in session.out.getvalue()
+    assert admin.calls.count("monitor") == 4  # baseline and three measured steps
+
+
+def test_both_sources_run_the_script_twice(tmp_path: Path) -> None:
+    script: list[tuple[str | None, Action | None]] = [
+        ("", push(d1=False)),
+        ("", push(d1=True)),
+        ("", push(d1=False)),
+        ("", push(d1=True)),
     ]
-    assert document["steps"][0]["changed_dps"] == {"4": {"before": "cold", "after": "hot"}}
-    assert document["steps"][1]["events"][0]["changed"] == {"4": "cold"}
-    assert admin.calls.count("monitor") == 4  # baseline and three collected sub-steps
+    _, document, _, _, _, user = capture(tmp_path, script, sources=("remote", "smart_life"))
+    assert [(s["source"], s["target_value"]) for s in document["steps"]] == [
+        ("remote", "off"),
+        ("remote", "on"),
+        ("smart_life", "off"),
+        ("smart_life", "on"),
+    ]
+    assert document["sources"] == ["remote", "smart_life"]
+    assert user.prompts[1].startswith("[1/4] Remote:")
+    assert user.prompts[3].startswith("[3/4] Smart Life:")
 
 
 def test_quit_and_end_of_input_save_collected_steps(tmp_path: Path) -> None:
-    code, document, _, _, session = capture(tmp_path, [("", push(d1=False)), ("q", None)])
+    code, document, _, _, session, _ = capture(tmp_path, [("", push(d1=False)), ("q", None)])
     assert code == 0
     assert document["complete"] is False
     assert document["finished_at"] is not None
     assert len(document["steps"]) == 1
     assert "collected steps are saved" in session.out.getvalue()
-    _, document, _, _, _ = capture(tmp_path / "eof", [])
+    _, document, _, admin, _, _ = capture(tmp_path / "eof", [], prepare=False)
     assert document["complete"] is False and document["steps"] == []
+    assert document["baseline"] is None
+    assert "monitor" not in admin.calls  # ended at the base state checklist
+    _, document, _, _, _, _ = capture(tmp_path / "q", [("q", None)], prepare=False)
+    assert document["steps"] == [] and document["complete"] is False
 
 
 def test_ctrl_c_saves_and_exits_1(tmp_path: Path) -> None:
-    code, document, _, _, _ = capture(tmp_path, [("", push(d1=False)), ("ctrl-c", None)])
+    code, document, _, _, _, _ = capture(tmp_path, [("", push(d1=False)), ("ctrl-c", None)])
     assert code == 1
     assert len(document["steps"]) == 1
     assert document["complete"] is False
@@ -178,7 +226,7 @@ def test_size_limit_ends_the_session(tmp_path: Path) -> None:
         ("", push(d1=True, d101=big + "y")),
         ("", None),
     ]
-    _, document, path, _, session = capture(tmp_path, script, ("power", "eco"), size_limit=7000)
+    _, document, path, _, session, _ = capture(tmp_path, script, ("power", "eco"), size_limit=7000)
     assert document["size_limit_reached"] is True
     assert document["complete"] is False
     assert path.stat().st_size <= 7000
@@ -197,7 +245,30 @@ def test_options_are_checked(tmp_path: Path) -> None:
         parse_steps("power,warp")
     assert caught.value.key == "unknown_steps"
     assert parse_steps("fresh, fresh_fan") == ("fresh", "fresh_fan")
+    assert parse_source(None) == ("smart_life",)
+    assert parse_source("both") == ("remote", "smart_life")
+    with pytest.raises(UsageError) as caught:
+        parse_source("cloud")
+    assert caught.value.key == "unknown_source"
     assert admin.calls == []
+
+
+def test_temperature_text_and_guide_texts_in_both_languages() -> None:
+    assert temperature_text(25.5, "pl") == "25,5 °C"
+    assert temperature_text(24, "en") == "24 °C"
+    ids = instruction_ids()
+    panel = Path(__file__).resolve().parents[2] / "gateway" / "panel" / "static" / "i18n"
+    for language in ("en", "pl"):
+        missing = [key for key in ids if f"guide_{key}" not in MESSAGES[language]]
+        assert missing == [], language
+        texts = json.loads((panel / f"{language}.json").read_text(encoding="utf-8"))
+        missing = [key for key in ids if f"capture_guide.{key}" not in texts]
+        assert missing == [], f"panel {language}"
+        # the same placeholders in the CLI and the panel text
+        for key in ids:
+            assert ("{value}" in MESSAGES[language][f"guide_{key}"]) == (
+                "{value}" in texts[f"capture_guide.{key}"]
+            ), key
 
 
 def test_step_helpers() -> None:

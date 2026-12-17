@@ -23,6 +23,20 @@ A function is writable only at confidence ``device_confirmed_change`` or
 change it (the C2 rule allows levels 1-3; a DP that was only read is not
 proposed writable). The profile id must have no brand name (BR6.5). The
 proposal is checked with the U4 profile library before it is written.
+
+Sessions of every capture mode count: a verify step is evidence of its
+function like a discover step (the gateway's own write included); meter
+and observation steps are not. An energy session adds a hidden function
+(``hidden: true``, no SUPLA channel): ``features.energy_total`` (``unit:
+kWh``) for a DP that counts up with the load, ``features.power_current``
+(``unit: W``) for a DP that follows the power (``energy.py``). Its
+confidence is ``hypothesis`` until two sessions with meter readings give
+the same scale (then ``device_read``); it is never writable.
+
+``--base profiles/<id>.yaml`` compares the sessions with an existing
+profile (``profile_compare.py``): the report goes to the terminal and the
+merged profile to a new file (``<data>/diagnostics/proposal-<id>.yaml`` by
+default, outside the profile directories); the base file is not changed.
 """
 
 from __future__ import annotations
@@ -39,8 +53,11 @@ import yaml
 
 from gateway.diagnostics.anonymize import load_schema
 from gateway.diagnostics.capture import CAPTURE_KIND, STEPS
+from gateway.diagnostics.capture_script import function_key, step_name
 from gateway.diagnostics.context import CliContext
+from gateway.diagnostics.energy import COUNTER, POWER, EnergyReport, analyze
 from gateway.diagnostics.errors import EXIT_OK, DeviceError, UsageError
+from gateway.diagnostics.profile_compare import Comparison, compare
 from gateway.diagnostics.snapshots import load_json, same_dp_value
 from gateway.diagnostics.validate import profile_issues
 from gateway.profiles.names import brand_in, load_terms
@@ -55,7 +72,6 @@ RANK = {CONFIRMED: 0, SCHEMA: 1, READ: 2, HYPOTHESIS: 3, UNVERIFIED: 4}
 VISIBLE = frozenset({"single_dp", "multiple_dps"})
 PROFILE_ID = re.compile(r"^[A-Za-z0-9-]+$")
 ON_OFF = frozenset({"power", "turbo", "eco", "quiet", "i_feel", "fresh"})
-FEATURES = frozenset({"turbo", "eco", "quiet", "i_feel", "fresh", "fresh_fan"})
 SCHEMA_CODES = {
     "switch": "power",
     "temp_set": "target_temperature",
@@ -68,11 +84,11 @@ SCHEMA_TYPES = {"boolean": "boolean", "bool": "boolean", "integer": "integer", "
 SCHEMA_TYPES |= {"enum": "enum", "string": "string"}
 TUYA_MODE_NAMES = {"cold": "cool", "hot": "heat", "wet": "dry", "wind": "fan", "auto": "auto"}
 READ_ONLY_FUNCTIONS = frozenset({"current_temperature"})
-
-
-def function_key(step: str) -> str:
-    """Capture step name to the C2 function key (``turbo`` -> ``features.turbo``)."""
-    return f"features.{step}" if step in FEATURES else step
+NOT_EVIDENCE = frozenset({"meter", "observe", "setup"})
+ENERGY_FUNCTIONS = {
+    COUNTER: ("features.energy_total", "kWh"),
+    POWER: ("features.power_current", "W"),
+}
 
 
 @dataclass(frozen=True)
@@ -91,6 +107,7 @@ class Evidence:
     device: str
     read: dict[str, list[Any]] = field(default_factory=dict)
     steps: list[Mapping[str, Any]] = field(default_factory=list)
+    energy: list[EnergyReport] = field(default_factory=list)
 
     def observe(self, dps: Mapping[str, Any]) -> None:
         for dp, value in dps.items():
@@ -111,21 +128,37 @@ class Proposal:
 
 def load_captures(paths: Sequence[Path]) -> dict[str, Evidence]:
     """Evidence per device hash from capture files; a file of another kind is code 1."""
+    return evidence_from([(str(path), load_json(path)) for path in paths])
+
+
+def evidence_from(documents: Sequence[tuple[str, Any]]) -> dict[str, Evidence]:
+    """Evidence per device hash from ``(name, capture document)`` pairs."""
     evidence: dict[str, Evidence] = {}
-    for path in paths:
-        document = load_json(path)
+    for name, document in documents:
         if not isinstance(document, Mapping) or document.get("kind") != CAPTURE_KIND:
-            raise DeviceError("not_a_capture", path=str(path))
+            raise DeviceError("not_a_capture", path=name)
         steps = document.get("steps")
         device = document.get("device")
         if not isinstance(steps, list) or not isinstance(device, str):
-            raise DeviceError("not_a_capture", path=str(path))
+            raise DeviceError("not_a_capture", path=name)
         item = evidence.setdefault(device, Evidence(device))
         baseline = document.get("baseline")
         for snapshot in _snapshots(baseline, steps):
             item.observe(snapshot)
-        item.steps.extend(step for step in steps if isinstance(step, Mapping))
+        records = [step for step in steps if isinstance(step, Mapping)]
+        item.steps.extend(
+            {**step, "function": step_name(str(step.get("function", "")))}
+            for step in records
+            if step.get("kind") not in NOT_EVIDENCE
+        )
+        report = analyze(records)
+        if report is not None:
+            item.energy.append(report)
     return evidence
+
+
+def all_steps(evidence: Mapping[str, Evidence]) -> list[Mapping[str, Any]]:
+    return [step for item in evidence.values() for step in item.steps]
 
 
 def _snapshots(baseline: Any, steps: list[Any]) -> list[Mapping[str, Any]]:
@@ -271,7 +304,49 @@ class ProposalBuilder:
         for step in STEPS:
             self._from_capture(step)
         self._from_schema()
+        self._energy()
         return self.result
+
+    def _energy(self) -> None:
+        """Hidden energy functions from the energy sessions (module docstring)."""
+        used = {
+            str(dp)
+            for entry in self.result.datapoints.values()
+            for dp in [entry.get("dp"), *entry.get("dps", [])]
+            if dp is not None
+        }
+        for kind, (name, unit) in ENERGY_FUNCTIONS.items():
+            found = [
+                (device, candidate)
+                for device, item in sorted(self.evidence.items())
+                for report in item.energy
+                for candidate in report.candidates
+                if candidate.kind == kind and candidate.dp not in used
+            ]
+            if not found:
+                continue
+            dp = Counter(c.dp for _, c in found).most_common(1)[0][0]
+            same = [(device, c) for device, c in found if c.dp == dp]
+            scales = [c.scale for _, c in same if c.scale is not None]
+            scale = Counter(scales).most_common(1)[0][0] if scales else None
+            agreed = scale is not None and scales.count(scale) >= 2
+            entry: dict[str, Any] = {"dp": dp, "type": "integer", "writable": False}
+            if scale is not None:
+                entry["scale"] = scale
+            entry |= {
+                "hidden": True,
+                "unit": unit,
+                "confidence": READ if agreed else HYPOTHESIS,
+                "physical_confirmation": "read" if agreed else "none",
+            }
+            rises = ", ".join(f"{c.load.rise:g}" for _, c in same)
+            notes = [
+                f"energy mode: {kind}, rise under load {rises}; sessions {len(same)}",
+                "scale from the meter readings"
+                if scale is not None
+                else "scale unknown (no meter)",
+            ]
+            self._put(name, entry, sorted({device for device, _ in same}), notes)
 
     def _schema_dp(self, dp: str, devices: Iterable[str]) -> SchemaDp | None:
         for device in devices:
@@ -504,11 +579,41 @@ def check_profile_id(profile_id: str, terms: Iterable[str]) -> None:
 @dataclass(frozen=True)
 class ProposeOptions:
     captures: tuple[Path, ...]
-    profile_id: str
+    profile_id: str | None = None
     schema: Path | None = None
     out: Path | None = None
     force: bool = False
     display_name: str | None = None
+    base: Path | None = None
+
+
+def load_base(path: Path) -> dict[str, Any]:
+    """The base profile document (``--base``); unreadable or not a profile is code 1."""
+    try:
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as error:
+        raise DeviceError("base_unreadable", path=str(path)) from error
+    profile = document.get("profile") if isinstance(document, Mapping) else None
+    if not isinstance(profile, Mapping) or not isinstance(document.get("datapoints"), Mapping):
+        raise DeviceError("base_unreadable", path=str(path))
+    return dict(document)
+
+
+def compare_with_base(
+    base: Mapping[str, Any],
+    evidence: Mapping[str, Evidence],
+    proposal: Proposal,
+    sources: Sequence[str],
+) -> tuple[Comparison, str]:
+    """The comparison and the merged profile as YAML (``--base``, panel ``proposal``)."""
+    comparison = compare(base, proposal.datapoints, all_steps(evidence))
+    merged = Proposal(comparison.datapoints, dict(comparison.comments))
+    added = {f.function for f in comparison.findings if f.kind in ("new_function", "energy")}
+    for name in added:
+        merged.comments[name] = [*proposal.comments.get(name, []), *comparison.comments[name]]
+    profile = dict(base["profile"])
+    text = render_yaml(profile, merged, [f"base {profile.get('id')}", *sources])
+    return comparison, text
 
 
 def run_propose(
@@ -516,8 +621,16 @@ def run_propose(
 ) -> int:
     """Entry point of ``gateway propose-profile``."""
     terms = tuple(load_terms() if terms is None else terms)
-    check_profile_id(options.profile_id, terms)
-    out = options.out or Path("profiles") / f"{options.profile_id}.yaml"
+    base = load_base(options.base) if options.base is not None else None
+    profile_id = options.profile_id or (str(base["profile"].get("id")) if base else None)
+    if not profile_id:
+        raise UsageError("profile_id_needed")
+    check_profile_id(profile_id, terms)
+    if base is not None:
+        default = ctx.diagnostics_dir / f"proposal-{profile_id}.yaml"
+    else:
+        default = Path("profiles") / f"{profile_id}.yaml"
+    out = options.out or default
     if out.exists() and not options.force:
         raise UsageError("profile_exists", path=str(out))
     evidence = load_captures(options.captures)
@@ -526,17 +639,22 @@ def run_propose(
     if options.schema is not None and not index:
         ctx.say("proposal_unmatched_schema")
     proposal = ProposalBuilder(evidence, index).build()
-    if not any(entry.get("dp") or entry.get("dps") for entry in proposal.datapoints.values()):
-        raise DeviceError("no_evidence")
-    for key, args in proposal.warnings:
-        ctx.say(key, **args)
-    profile = {"id": options.profile_id}
-    if options.display_name:
-        profile["display_name"] = options.display_name
     sources = [path.name for path in options.captures]
     sources += [options.schema.name] if options.schema else []
-    text = render_yaml(profile, proposal, sources)
-    _, issues = profile_issues(yaml.safe_load(text), options.profile_id, terms)
+    for key, args in proposal.warnings:
+        ctx.say(key, **args)
+    if base is not None:
+        base["profile"] = {**base["profile"], "id": profile_id}
+        comparison, text = compare_with_base(base, evidence, proposal, sources)
+        say_comparison(ctx, comparison)
+    else:
+        if not any(entry.get("dp") or entry.get("dps") for entry in proposal.datapoints.values()):
+            raise DeviceError("no_evidence")
+        profile = {"id": profile_id}
+        if options.display_name:
+            profile["display_name"] = options.display_name
+        text = render_yaml(profile, proposal, sources)
+    _, issues = profile_issues(yaml.safe_load(text), profile_id, terms)
     if issues:
         raise DeviceError("profile_invalid", issues="; ".join(i.render() for i in issues))
     try:
@@ -546,3 +664,16 @@ def run_propose(
         raise DeviceError("file_write_failed", path=str(out), error=error.strerror) from error
     ctx.say("proposal_written", path=str(out))
     return EXIT_OK
+
+
+def say_comparison(ctx: CliContext, comparison: Comparison) -> None:
+    """The report of ``--base``, the most important lines first."""
+    findings = comparison.ordered()
+    ctx.say("compare_title", count=len(findings))
+    for finding in findings:
+        ctx.say(
+            f"compare_{finding.kind}",
+            function=finding.function,
+            values=", ".join(finding.values) or "-",
+            detail=finding.detail or "-",
+        )

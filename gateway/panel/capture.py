@@ -4,8 +4,19 @@ The engine (``gateway/diagnostics/capture_engine.py``) is the session model
 shared with ``gateway capture``; this driver feeds it on the panel's loop:
 
 - snapshots through C7 ``read_dps`` and raw events through
-  ``subscribe(raw=True)`` filtered by device; nothing here writes to the
-  device (BR7.5);
+  ``subscribe(raw=True)`` filtered by device; the only write is the
+  gateway source of the verify mode (``write: true`` in the start
+  request, the user's choice in the panel): the normal command path
+  (``submit_command`` with source ``panel``, so a function without
+  write evidence is refused there) and ``wait_result`` when the window ends;
+  the user then confirms what the unit did (``confirm``);
+- modes: ``discover`` (the guided script), ``verify`` (the script from the
+  device's profile, ``capture_verify.py``) and ``energy`` (off and load
+  windows with meter readings; the finished session has an ``energy``
+  report from ``energy.py``);
+- ``proposal``: a finished session compared with the device's profile
+  (``propose-profile --base`` on this one session): the findings and the
+  merged profile as YAML for review; nothing is written to the profiles;
 - one ``asyncio.Lock`` per session, held for a whole action, timer or stream
   event and the file write, so the state is checked again after the lock
   and an action that no longer fits gets 409 ``invalid_step_action`` (BR7.6);
@@ -29,27 +40,53 @@ import re
 import uuid
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Coroutine
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from gateway.clock import Clock
 from gateway.diagnostics.capture_engine import (
     BASELINE,
     COLLECTING,
-    STEPS,
+    CONFIRM_ANSWERS,
+    CONFIRMING,
     WAITING,
     Action,
     CaptureEngine,
     CaptureOptions,
+    Confirm,
     Done,
     FinishFunction,
     InvalidStepActionError,
     Next,
     Skip,
 )
+from gateway.diagnostics.capture_script import (
+    DEFAULT_ENERGY_LOAD_S,
+    DEFAULT_ENERGY_OFF_S,
+    DEFAULT_SOURCES,
+    DISCOVER,
+    ENERGY,
+    GATEWAY,
+    MODES,
+    SOURCE_CHOICES,
+    STEPS,
+    VERIFY,
+    energy_items,
+)
+from gateway.diagnostics.capture_verify import verify_items
+from gateway.diagnostics.energy import analyze
 from gateway.diagnostics.errors import DeviceError
+from gateway.diagnostics.proposal import (
+    ProposalBuilder,
+    compare_with_base,
+    evidence_from,
+    render_yaml,
+)
 from gateway.diagnostics.snapshots import Snapshot, new_file, utc_text, write_document
+from gateway.diagnostics.validate import profile_issues
 from gateway.observability.redaction import RedactionList
 from gateway.panel.adapter import ApiError, PanelCore
 from gateway.state.model import (
@@ -71,7 +108,8 @@ FINISHED_KEPT = 32
 RESULT_LIMIT = 1024 * 1024
 PAUSED = "paused_offline"
 LANGUAGES = frozenset({"en", "pl"})
-ACTIONS = frozenset({"done", "skip", "finish_function", "abort", "resume"})
+ACTIONS = frozenset({"done", "skip", "finish_function", "confirm", "abort", "resume"})
+RESULT_WAIT_S = 5.0
 
 
 async def _inline_io(function: Callable[..., Any], *args: Any) -> Any:
@@ -95,6 +133,8 @@ class CaptureHandle:
     subscription: Subscription | None = None
     before_at: str | None = None
     saved: bool = False
+    command: dict[str, Any] | None = None
+    """The gateway write of the current verify item: ``command_id`` or the refusal."""
 
     @property
     def finished(self) -> bool:
@@ -147,11 +187,33 @@ class CaptureRegistry:
         return path
 
 
+def source_choice(value: Any) -> tuple[str, ...]:
+    """``source`` of the start request: ``smart_life`` (default), ``remote`` or ``both``."""
+    if value is None:
+        return DEFAULT_SOURCES
+    if not isinstance(value, str) or value not in SOURCE_CHOICES:
+        raise ApiError(422, "validation_error", "source")
+    return SOURCE_CHOICES[value]
+
+
+def mode_choice(value: Any) -> str:
+    """``mode`` of the start request: ``discover`` (default), ``verify`` or ``energy``."""
+    if value is None:
+        return DISCOVER
+    if not isinstance(value, str) or value not in MODES:
+        raise ApiError(422, "validation_error", "mode")
+    return value
+
+
 def _action(name: str, value: Any) -> Action:
     if name == "skip":
         return Skip()
     if name == "finish_function":
         return FinishFunction()
+    if name == "confirm":
+        if value not in CONFIRM_ANSWERS:
+            raise ApiError(422, "validation_error", "value")
+        return Confirm(str(value))
     if value is not None and (isinstance(value, bool) or not isinstance(value, str | int | float)):
         raise ApiError(422, "validation_error", "value")
     return Done(value)
@@ -195,8 +257,12 @@ class PanelCaptureDriver:
         language: str = "en",
         steps: tuple[str, ...] = STEPS,
         *,
+        sources: tuple[str, ...] = DEFAULT_SOURCES,
         window_s: float | None = None,
         baseline_s: float | None = None,
+        mode: str = DISCOVER,
+        write: bool = False,
+        energy_s: tuple[float, float] = (DEFAULT_ENERGY_OFF_S, DEFAULT_ENERGY_LOAD_S),
     ) -> CaptureHandle:
         states = self.core.connection_states()
         if device_id not in states:
@@ -205,31 +271,62 @@ class PanelCaptureDriver:
             raise ApiError(409, "capture_active")
         if states[device_id] != ConnectionState.ONLINE.value:
             raise ApiError(409, "device_offline")
-        self._starting.add(device_id)
-        try:
-            return await self._start_reserved(
-                device_id, language, steps, window_s=window_s, baseline_s=baseline_s
-            )
-        finally:
-            self._starting.discard(device_id)
-
-    async def _start_reserved(
-        self,
-        device_id: str,
-        language: str,
-        steps: tuple[str, ...],
-        *,
-        window_s: float | None,
-        baseline_s: float | None,
-    ) -> CaptureHandle:
-        options = CaptureOptions(device_id, steps)
+        options = self.options(device_id, steps, sources, mode, write, energy_s)
         if window_s is not None or baseline_s is not None:
-            options = CaptureOptions(
-                device_id,
-                steps,
+            options = replace(
+                options,
                 window_s=window_s or options.window_s,
                 baseline_s=baseline_s or options.baseline_s,
             )
+        self._starting.add(device_id)
+        try:
+            return await self._start_reserved(device_id, language, options)
+        finally:
+            self._starting.discard(device_id)
+
+    def profile_id(self, device_id: str) -> str | None:
+        """The profile of a configured device whose profile the library has."""
+        library = self.core.library
+        entry = next((d for d in self.core.list_devices() if d.device_id == device_id), None)
+        if library is None or entry is None:
+            return None
+        try:
+            library.get(entry.profile_id)
+        except Exception:  # an unknown or rejected profile
+            return None
+        return entry.profile_id
+
+    def options(
+        self,
+        device_id: str,
+        steps: tuple[str, ...],
+        sources: tuple[str, ...],
+        mode: str,
+        write: bool,
+        energy_s: tuple[float, float],
+    ) -> CaptureOptions:
+        """The session options of one mode; verify needs a profile (422 ``no_profile``)."""
+        if mode == ENERGY:
+            items = energy_items(*energy_s)
+            return CaptureOptions(
+                device_id, steps, sources=("smart_life",), mode=ENERGY, items=items
+            )
+        if mode == VERIFY:
+            profile_id = self.profile_id(device_id)
+            if profile_id is None or self.core.library is None:
+                raise ApiError(422, "validation_error", "no_profile")
+            chosen = (*sources, GATEWAY) if write else sources
+            if not chosen:
+                raise ApiError(422, "validation_error", "source")
+            items = verify_items(self.core.library.get(profile_id), chosen)
+            return CaptureOptions(
+                device_id, steps, sources=chosen, mode=VERIFY, items=items, profile_id=profile_id
+            )
+        return CaptureOptions(device_id, steps, sources=sources)
+
+    async def _start_reserved(
+        self, device_id: str, language: str, options: CaptureOptions
+    ) -> CaptureHandle:
         first = await self._snapshot(device_id)
         now = self.clock.now()
         directory = self.registry.diagnostics_dir
@@ -269,13 +366,51 @@ class PanelCaptureDriver:
             elif handle.paused:
                 raise ApiError(409, "invalid_step_action")
             else:
+                action = _action(name, value)
                 try:
-                    step = handle.engine.answer(_action(name, value))
+                    step = handle.engine.answer(action)
                 except InvalidStepActionError:
                     raise ApiError(409, "invalid_step_action") from None
                 await self._advance(handle, step)
         self._progress(handle)
         return handle
+
+    def proposal(self, capture_id: str) -> dict[str, Any]:
+        """The finished session against the device's profile (``propose-profile --base``)."""
+        handle = self.registry.get(capture_id)
+        if not handle.finished:
+            raise ApiError(409, "invalid_step_action")
+        evidence = evidence_from([("session", handle.engine.document())])
+        proposal = ProposalBuilder(evidence, {}).build()
+        library = self.core.library
+        profile_id = self.profile_id(handle.device_id)
+        base = None
+        if library is not None and profile_id is not None:
+            profile = library.get(profile_id)
+            base = None if profile.diagnostic_only else profile.document
+        terms = library.forbidden_terms if library is not None else ()
+        source = handle.result_path.name
+        if base is not None:
+            comparison, text = compare_with_base(base, evidence, proposal, [source])
+            findings = [finding.to_dict() for finding in comparison.ordered()]
+            name = str(base["profile"]["id"])
+        else:
+            name = "proposal-" + re.sub(r"[^A-Za-z0-9-]", "-", handle.device_id)
+            text = render_yaml({"id": name}, proposal, [source])
+            findings = [
+                {"kind": "new_function", "function": key, "values": [], "detail": ""}
+                for key, entry in proposal.datapoints.items()
+                if entry.get("dp") or entry.get("dps")
+            ]
+        _, issues = profile_issues(yaml.safe_load(text), None, terms)
+        return {
+            "capture_id": capture_id,
+            "base_profile_id": name if base is not None else None,
+            "profile_id": name,
+            "findings": findings,
+            "issues": [issue.render() for issue in issues],
+            "yaml": self.redaction.redact(text),
+        }
 
     async def result(self, capture_id: str) -> bytes:
         path = self.registry.result_path(capture_id)
@@ -297,7 +432,7 @@ class PanelCaptureDriver:
     def dto(self, handle: CaptureHandle) -> dict[str, Any]:
         engine = handle.engine
         prompt = engine.current
-        total = len(engine.pairs)
+        total = len(engine.items)
         if prompt is not None:
             step = prompt.step
         elif handle.finished and engine.complete:
@@ -305,18 +440,27 @@ class PanelCaptureDriver:
         else:
             step = 0
         current = None
-        if prompt is not None and handle.status in (WAITING, COLLECTING, PAUSED):
+        if prompt is not None and handle.status in (WAITING, COLLECTING, CONFIRMING, PAUSED):
             current = {
                 "function": prompt.function,
                 "source": prompt.source,
                 "value_index": prompt.value_index,
                 "kind": prompt.kind,
+                "target": prompt.target,
+                "instruction": prompt.instruction,
+                "restore": prompt.restore,
+                "write": prompt.write,
+                "wait_s": prompt.wait_s or engine.options.window_s,
+                "command_status": (handle.command or {}).get("status"),
                 "before_at": handle.before_at,
             }
         return {
             "capture_id": handle.capture_id,
             "device_id": handle.device_id,
             "status": handle.status,
+            "mode": engine.options.mode,
+            "profile_id": engine.options.profile_id,
+            "sources": list(engine.options.sources),
             "step": step,
             "total_steps": total,
             "current": current,
@@ -329,11 +473,22 @@ class PanelCaptureDriver:
                     "source": item["source"],
                     "status": item["status"],
                     "changed_dps": list(item["changed_dps"]),
+                    "target": item.get("target_value"),
+                    "verdict": item.get("verdict"),
+                    "user_confirmed": item.get("user_confirmed"),
                 }
                 for item in engine.steps
             ],
+            "energy": self._energy(handle),
             "file": str(handle.result_path) if handle.saved else None,
         }
+
+    @staticmethod
+    def _energy(handle: CaptureHandle) -> dict[str, Any] | None:
+        if handle.engine.options.mode != ENERGY or not handle.finished:
+            return None
+        report = analyze(handle.engine.steps)
+        return None if report is None else report.to_dict()
 
     # --- driving the engine (the lock is held) ---------------------------------------
 
@@ -356,7 +511,10 @@ class PanelCaptureDriver:
                 step = engine.sub_step_started(snapshot)
                 continue
             if step.state == COLLECTING:
-                self._wait(handle, engine.options.window_s, self._window_done, collect=True)
+                if step.write is not None:
+                    handle.command = await self._send(handle, *step.write)
+                seconds = step.wait_s or engine.options.window_s
+                self._wait(handle, seconds, self._window_done, collect=True)
                 return
             self._wait(handle, self.idle_limit_s, self._idle, collect=False)
             return
@@ -382,10 +540,38 @@ class PanelCaptureDriver:
         if after is not None:
             await self._advance(handle, handle.engine.baseline_done(events, after))
 
+    async def _send(self, handle: CaptureHandle, function: str, value: Any) -> dict[str, Any]:
+        """The gateway write of a verify item; a refusal is a result, not a failure."""
+        try:
+            command_id = await self.core.submit_command(
+                handle.device_id, {function: value}, "panel"
+            )
+        except CoreError as error:
+            code = error.code
+            LOG.info("capture write refused capture_id=%s code=%s", handle.capture_id, code)
+            return {"status": "rejected", "reason": code}
+        LOG.warning(
+            "capture write sent capture_id=%s function=%s source=panel", handle.capture_id, function
+        )
+        return {"command_id": command_id, "status": "sent"}
+
+    async def _command_result(self, handle: CaptureHandle) -> dict[str, Any] | None:
+        command, handle.command = handle.command, None
+        if command is None or "command_id" not in command:
+            return command
+        try:
+            result = await self.core.wait_result(command["command_id"], RESULT_WAIT_S)
+        except CoreError:
+            return {**command, "status": "timeout"}
+        return {**command, "status": result.status.value, "reason": result.reason}
+
     async def _window_done(self, handle: CaptureHandle, events: list[dict[str, Any]]) -> None:
+        command = await self._command_result(handle)
+        if command is not None:
+            handle.command = command
         after = await self._snapshot_or_pause(handle)
         if after is not None:
-            await self._advance(handle, handle.engine.window_done(events, after))
+            await self._advance(handle, handle.engine.window_done(events, after, command))
 
     async def _idle(self, handle: CaptureHandle, _: list[dict[str, Any]]) -> None:
         LOG.info("capture idle limit capture_id=%s", handle.capture_id)

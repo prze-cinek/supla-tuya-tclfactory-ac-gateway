@@ -62,8 +62,8 @@ WSL: zob. punkt 8 w `docs/user/install.pl.md`.
 | S2 Kafle | jeden kafel na klimatyzator: stan, temperatura w pomieszczeniu, przycisk zasilania i −/+ dla temperatury zadanej |
 | S3 Urządzenie | pełne sterowanie: zasilanie, tryb, temperatura zadana, wentylator, swing i inne funkcje, na które pozwala profil; wartości niepotwierdzone są oznaczone |
 | S4 Status | bezpieczeństwo panelu, połączenie z SUPLA Cloud, urządzenia z uwagami, ostatnie błędy |
-| S5 Diagnostyka | surowe punkty danych jednego urządzenia na żywo, tylko odczyt |
-| S6 Kreator capture | kreator capture, ten sam co `gateway capture` (zob. `docs/user/device-discovery-and-capture.pl.md`) |
+| S5 Diagnostyka | surowe punkty danych jednego urządzenia na żywo, tylko odczyt; menu „Narzędzia diagnostyczne” otwiera kreator capture jako odkrywanie, weryfikację odczytu, weryfikację zapisu albo energię |
+| S6 Kreator capture | kreator capture, ten sam co `gateway capture`, z trybami; na końcu „Porównaj z profilem” (zob. `docs/user/device-discovery-and-capture.pl.md`) |
 | S7 Klimatyzatory | lista urządzeń, dodanie urządzenia (adres, profil, protokół, `device_id`, `local_key`), usunięcie urządzenia dodanego w panelu |
 
 Paski na górze informują o braku hasła, utracie połączenia z bramką albo o

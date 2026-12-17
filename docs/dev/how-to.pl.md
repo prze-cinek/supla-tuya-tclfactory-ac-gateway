@@ -21,7 +21,10 @@ angielska to `docs/dev/how-to.md` i ma te same sekcje.
 
    `--schema <plik>` dodaje schemat urządzenia z Tuya Cloud. Trzymaj ten plik
    poza git (surowe dane z chmury nigdy nie trafiają do wersjonowanych
-   plików).
+   plików). Dla istniejącego profilu `--base profiles/<id>.yaml` zamiast
+   tego wypisuje, co mówią o nim sesje (także `capture --mode verify` i
+   `--mode energy`), i zapisuje scaloną kopię do
+   `data/diagnostics/proposal-<id>.yaml` (`profile_compare.py`).
 3. **Popraw** `profiles/<id>.yaml` według
    `contracts/device-profile.schema.json` (typy `boolean`, `integer`, `enum`,
    `string`, `composite`). Dowody każdej funkcji opisz w komentarzu na

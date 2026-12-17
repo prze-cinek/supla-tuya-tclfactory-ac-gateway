@@ -105,28 +105,51 @@ components:
       properties:
         capture_id: {type: string, format: uuid}
         device_id: {type: string}
-        status: {enum: [baseline, waiting_for_user, collecting, paused_offline, completed, aborted]}
+        status: {enum: [baseline, waiting_for_user, collecting, confirming, paused_offline, completed, aborted]}
+        mode: {enum: [discover, verify, energy]}
+        profile_id: {type: ["string", "null"], description: "the profile checked by verify"}
+        sources: {type: array, items: {enum: [remote, smart_life, gateway]}}
         step: {type: integer}
         total_steps: {type: integer}
         current:
           type: ["object", "null"]
           properties:
             function: {type: string}
-            source: {enum: [remote, smart_life]}
+            source: {enum: [remote, smart_life, gateway]}
             value_index: {type: integer}
-            kind: {enum: [change, value, temperature]}
+            kind: {enum: [change, value, temperature, setup, observe, meter]}
+            target: {type: ["string", "number", "boolean", "null"], description: "value to set (guided script); a temperature in degrees C"}
+            instruction: {type: string, description: "text id of the guided step (capture_guide.<id>)"}
+            restore: {type: boolean, description: "the step returns the unit to the base state"}
+            write: {type: boolean, description: "verify: done sends the target through the normal command path (source panel); then the session is confirming"}
+            wait_s: {type: number, description: "seconds of the observation window of this step"}
+            command_status: {type: ["string", "null"], description: "status of the gateway write (sent, confirmed, timeout, rejected ...)"}
             before_at: {type: ["string", "null"]}
         complete: {type: boolean}
         size_limit_reached: {type: boolean}
         background_dps: {type: array, items: {type: string}}
-        results: {type: array, items: {type: object}}
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              function: {type: string}
+              source: {type: string}
+              status: {type: string}
+              changed_dps: {type: array, items: {type: string}}
+              target: {description: "the value of the step; the kWh of a meter reading"}
+              verdict: {type: ["string", "null"], enum: [match, match_with_others, already_set, not_visible, mismatch, null]}
+              user_confirmed: {type: ["string", "null"], enum: [yes, no, unsure, null]}
+        energy:
+          type: ["object", "null"]
+          description: "energy mode, finished session: numeric DPs that followed the load (energy_counter or power) and the meter kWh"
         file: {type: ["string", "null"]}
     StepAction:
       type: object
       required: [action]
       properties:
-        action: {enum: [done, skip, finish_function, abort, resume]}
-        value: {type: [string, number], description: "value name, or target_temperature in degrees C"}
+        action: {enum: [done, skip, finish_function, confirm, abort, resume]}
+        value: {type: [string, number], description: "done: optional, replaces the target of the guided step (value name, target_temperature in degrees C, meter kWh); confirm: yes, no or unsure"}
   responses:
     Error: {description: error, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
 security: [{cookie: []}, {bearer: []}]
@@ -237,7 +260,7 @@ paths:
     parameters: [{$ref: "#/components/parameters/id"}]
     post:
       summary: "Start the capture wizard (password only)"
-      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {language: {enum: [en, pl]}}}}}}
+      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {language: {enum: [en, pl]}, mode: {enum: [discover, verify, energy], default: discover}, source: {enum: [smart_life, remote, both, none], default: smart_life, description: "none only for verify with write"}, write: {type: boolean, default: false, description: "verify only: the gateway also writes each writable value of the profile (422 field no_profile without a usable profile)"}}}}}}
       responses:
         "201": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/CaptureSession"}}}}
         "404": {$ref: "#/components/responses/Error"}
@@ -250,7 +273,7 @@ paths:
   /diagnostics/capture/{capture_id}/step:
     parameters: [{$ref: "#/components/parameters/capture_id"}]
     post:
-      summary: "Step action: done, skip, finish_function, abort, resume"
+      summary: "Step action: done, skip, finish_function, confirm, abort, resume"
       requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/StepAction"}}}}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/CaptureSession"}}}}
@@ -262,6 +285,36 @@ paths:
     get:
       summary: "The result file without secrets (attachment)"
       responses: {"200": {description: "application/json"}, "404": {$ref: "#/components/responses/Error"}}
+  /diagnostics/capture/{capture_id}/proposal:
+    parameters: [{$ref: "#/components/parameters/capture_id"}]
+    get:
+      summary: "A finished session against the device's profile (propose-profile --base on this session); nothing is written"
+      parameters:
+        - {name: format, in: query, required: false, schema: {enum: [json, yaml]}, description: "yaml: the merged profile as an attachment"}
+      responses:
+        "200":
+          description: "application/json, or text/yaml with format=yaml"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  capture_id: {type: string}
+                  base_profile_id: {type: ["string", "null"], description: "null when the device has no profile with functions"}
+                  profile_id: {type: string}
+                  findings:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        kind: {enum: [mismatch, write_not_seen, write_confirmed, read_confirmed, other_dp, new_function, energy, not_checked]}
+                        function: {type: string}
+                        values: {type: array, items: {type: string}}
+                        detail: {type: string}
+                  issues: {type: array, items: {type: string}, description: "profile validation issues of the merged YAML"}
+                  yaml: {type: string}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
   /events:
     servers: [{url: "http://{host}:9040"}]
     get:

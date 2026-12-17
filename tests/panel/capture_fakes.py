@@ -1,22 +1,42 @@
 """A small C7 fake for the capture driver tests: ``read_dps``, ``subscribe`` and the state.
 
-It has no ``raw_write`` and no write path at all; ``push`` plays a device
-report (the user changed the function with the remote). Every value is a
+It has no ``raw_write``; ``push`` plays a device report (the user changed
+the function with the remote). ``submit_command`` and ``wait_result`` are
+the command path of the verify mode: they record the changes and call
+``on_command`` (``None`` means the unit does nothing). Every value is a
 fake test value.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
-from gateway.state.model import ConnectionEvent, ConnectionState, RawDpsEvent, RawDpsSnapshot
+from gateway.profiles.library import ProfileLibrary
+from gateway.state.model import (
+    CommandResult,
+    CommandStatus,
+    ConnectionEvent,
+    ConnectionState,
+    CoreError,
+    RawDpsEvent,
+    RawDpsSnapshot,
+)
 from gateway.state.statesync import Subscription
 
 FAKE_HASH = "dev-0a1b2c3d"
 
 
+@dataclass(frozen=True)
+class Entry:
+    device_id: str
+    profile_id: str
+
+
 class FakeCaptureCore:
-    library = None
+    library: ProfileLibrary | None = None
+    profile_id = "diagnostic-only"
 
     def __init__(self, device_id: str, dps: dict[str, Any], device_hash: str = FAKE_HASH) -> None:
         self.device_id = device_id
@@ -26,6 +46,26 @@ class FakeCaptureCore:
         self.subscriptions: list[Subscription] = []
         self.read_failure: BaseException | None = None
         self.reads = 0
+        self.commands: list[dict[str, Any]] = []
+        self.on_command: Callable[[dict[str, Any]], None] | None = None
+        self.refuse: CoreError | None = None
+        self.result_status = CommandStatus.CONFIRMED
+
+    def list_devices(self) -> list[Entry]:
+        return [Entry(self.device_id, self.profile_id)]
+
+    async def submit_command(
+        self, device_id: str, changes: Mapping[str, Any], source: str = "supla"
+    ) -> str:
+        if self.refuse is not None:
+            raise self.refuse
+        self.commands.append({**changes, "_source": source})
+        if self.on_command is not None:
+            self.on_command(dict(changes))
+        return f"c-{len(self.commands)}"
+
+    async def wait_result(self, command_id: str, timeout_s: float | None = None) -> CommandResult:
+        return CommandResult(command_id, self.result_status)
 
     def connection_states(self) -> dict[str, str]:
         return dict(self.states)
