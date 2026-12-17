@@ -283,6 +283,19 @@ still running when the bridge connection breaks are finished by the core;
 their results are not repeated, and the next `snapshot` shows the confirmed
 state.
 
+There is no message for "accepted" or "written": `command_result` is the
+only answer, and its status is final. Two rules keep it honest:
+
+- The core never writes a change it has already ended. A write that still
+  waits in the device queue when every command of its batch has a final
+  status (`timeout`, `device_offline`, gateway stopping) is dropped; a write
+  already running is not interrupted.
+- The SUPLA process sends one command per device at a time. When the result
+  (or its own timeout) arrives it shows the confirmed state, except on a
+  channel the user changed again meanwhile: that channel keeps the user's
+  value, and the difference to the confirmed state goes out as the next
+  command.
+
 <!-- section: msg-supla_status -->
 ## `supla_status`
 

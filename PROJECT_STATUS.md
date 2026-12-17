@@ -25,11 +25,12 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Walking skeleton (część B jednostki U1) | ukończony lokalnie; pierwszy `make e2e-cloud` autora 2026-12-11 | `skeleton: end-to-end slice with fake transport and SUPLA app` |
 | Poprawki szkieletu po teście w SUPLA Cloud i recenzji kodu (Step 26) | ukończone lokalnie; ponowny `make e2e-cloud` czeka na autora | `skeleton-fixes: main thermometer channel, stable subdevice ids, review follow-ups` |
 | Faza 5: rdzeń Pythona (jednostka U4 `u4-core-runtime`) | ukończona lokalnie; `make check` zielone | `u4-core-runtime: core runtime with registry, secret store, profiles, state sync, observability and admin socket` |
-| Fazy 2 i 4: transport Tuya LAN, badania i diagnostyka (jednostka U3 `u3-tuya-research-diagnostics`) | ukończone lokalnie; `make check` zielone; sesje P1 i P2 czekają na autora | `u3-tuya-research-diagnostics` |
+| Fazy 2 i 4: transport Tuya LAN, badania i diagnostyka (jednostka U3 `u3-tuya-research-diagnostics`) | ukończone lokalnie; `make check` zielone; sesja P1 wykonana 2026-12-13 (profil `AC-like-Fresh`), P2 czeka na autora | `u3-tuya-research-diagnostics` |
 | Fazy 3 i 7: kontrakt mostu v2, kanały dodatkowe, dokumenty i ADR 0003–0007 (jednostka U5 `u5-bridge-contract`) | ukończone lokalnie; `make check` zielone | `u5-bridge-contract` (`e828def`, `88a898b`) |
-| Faza 6: pełny proces SUPLA (jednostka U6 `u6-supla-gateway`) | ukończona lokalnie; `make check` zielone; przegląd kodu READY; sesje P1 i P2 czekają na autora | `u6-supla-gateway` (`d6b5429`) |
-| Faza 7: lokalny panel webowy (jednostka U7 `u7-local-panel`) | ukończona lokalnie; `make check` zielone; sesje P1 i P2 czekają na autora | `u7-local-panel` (`a9b0d33`) |
+| Faza 6: pełny proces SUPLA (jednostka U6 `u6-supla-gateway`) | ukończona lokalnie; `make check` zielone; przegląd kodu READY; sesja P1 wykonana 2026-12-13 (profil `AC-like-Fresh`), P2 czeka na autora | `u6-supla-gateway` (`d6b5429`) |
+| Faza 7: lokalny panel webowy (jednostka U7 `u7-local-panel`) | ukończona lokalnie; `make check` zielone; sesja P1 wykonana 2026-12-13 (profil `AC-like-Fresh`), P2 czeka na autora | `u7-local-panel` (`a9b0d33`) |
 | Fazy 8 i 9 w wersji odchudzonej: pakowanie i wydanie (jednostka U8 `u8-packaging-release`, poza workflow AI-DLC) | ukończone; repozytorium publiczne; wydanie 0.1.0 przez `release.yml` do ghcr.io (linux/amd64); SBOM i skan obrazu w CI nadal poza zakresem | `u8-packaging-release` |
+| Poprawki P1 po audycie z 2026-12-17 (poza workflow AI-DLC) | ukończone; wydanie 0.1.1; `make check` zielone; zapis funkcji innych niż `power` nadal `REQUIRES_PHYSICAL_DEVICE` | `fix: poprawki P1 po audycie` (v0.1.1) |
 
 ---
 
@@ -1346,6 +1347,128 @@ Faz 2 i 4. Kreator capture w panelu prowadzi przez te same kroki co
 Build and Test jednostki U7 (`panel_ab` z `build/resources.json`, pomiary
 na NAS), potem jednostka U8. Równolegle sesje P1 i P2 autora. Warunek
 startu: zgoda autora po podsumowaniu A–G tej fazy.
+
+---
+
+## Poprawki P1 po audycie (2026-12-17, poza workflow AI-DLC)
+
+Audyt siedmiu obszarów (idempotencja, IPC, synchronizacja stanu, panel,
+profile, wydajność, inne błędy) nie znalazł błędu P0. Ten wpis zamyka trzy
+punkty P1. Pozostałe ustalenia (P2, P3) są niżej, w „Następny etap”.
+
+### Ukończone elementy
+
+- **B1, proces SUPLA:** zmiana zrobiona w aplikacji SUPLA, gdy poprzednia
+  komenda tego klimatyzatora czekała na wynik, była nadpisywana wynikiem i
+  nigdy nie wysyłana. `GatewayApp::ApplyConfirmedAfterCommand`
+  (`supla/src/app.cc`) zostawia ją na kanale i zapamiętuje tylko stan
+  potwierdzony, więc następny `PollUserChanges` wysyła różnicę jako nową
+  komendę (termostat i kanały dodatkowe; tryb harmonogramu bez zmian).
+- **B2, rdzeń:** zapis czekający w kolejce nadzorcy mógł trafić do
+  urządzenia po tym, jak jego komenda skończyła się `timeout` (urządzenie
+  zostaje `online` do 3 błędów albo 30 s). `StateSync._drop_stale_write`
+  anuluje taki zapis, gdy każda komenda paczki ma status końcowy;
+  `DeviceSupervisor._execute` pomija anulowane zadania
+  (`gateway/state/statesync.py`, `gateway/state/supervisor.py`).
+- **B5, dokumentacja i profile:** tabela „Sprawdzone na prawdziwym
+  urządzeniu” w `README.md` i `README.pl.md` (sekcja `verification`), z
+  testem zgodności z profilem; poprawione twierdzenie o sterowaniu tylko
+  funkcjami potwierdzonymi na urządzeniu; ograniczenia: zakres 5–40 °C w
+  aplikacji SUPLA, suwak wentylatora 0 % = auto, 8 klimatyzatorów przy
+  `range_size: 16` (21 przy 6); opis szkicu Teta. Zaktualizowane:
+  `docs/user/supla*.md`, `docs/user/install*.md`, `docs/ipc-protocol*.md`,
+  `docs/architecture*.md`, ADR 0006, `docs/research/dps-evidence-table.md`,
+  `docs/dev/how-to*.md`, `CHANGELOG.md` (sekcja 0.1.1) i steering Kiro
+  (`device-profiles.md`, `testing-and-checks.md`, `architecture-map.md`).
+
+### Polecenia i testy
+
+- Nowe testy Pythona: `tests/core/test_state_sync.py`
+  (`test_stale_write_is_dropped_after_its_command_timed_out`,
+  `test_write_of_a_batch_with_a_live_command_is_kept`),
+  `tests/test_profiles.py` (ładowanie i walidacja każdego dostarczonego
+  profilu, przypięte możliwości i plan kanałów `AC-like-Fresh`, szkic Teta,
+  tabela weryfikacji w README EN i PL, parser tabeli).
+- Nowe testy C++: `U6AppTest.SecondChangeWhilePendingIsSentAfterTheResult`,
+  `...AfterATimeout`, `SecondChangeOfAnExtraChannelWhilePendingIsSent`.
+- Nowe testy B1 i B2 padały bez poprawki (sprawdzone przez cofnięcie zmian
+  w kodzie) i przechodzą z nią.
+- `make check`.
+
+### Wyniki
+
+- `make check`: OK. Python 885 passed, pokrycie 94,11 %; C++ 161/161,
+  pokrycie linii 95 %; testy przeglądarkowe panelu 17 passed; `make e2e`
+  23 passed; obraz 249,6 MB.
+
+### Ograniczenia
+
+- Zapis już przekazany do wątku nadzorcy nie jest przerywany; porzucany jest
+  tylko zapis, który jeszcze czeka w kolejce.
+- Protokół nadal ma jeden, końcowy wynik komendy (bez etapów „przyjęto” i
+  „zapisano”); opisano to w `docs/ipc-protocol.md`.
+
+### UNVERIFIED
+
+- Przyczyna zużycia CPU procesu C++ (1,6–1,9 % na WSL2 przy budżecie
+  0,5 %): najpewniej timery `supla-device` co 1 ms; wymaga pomiaru `perf`
+  albo `strace -c`, najlepiej na NAS.
+
+### REQUIRES_PHYSICAL_DEVICE
+
+- Zapis z bramki dla `target_temperature`, `mode`, `fan_speed`, `swing` i
+  `features.fresh_fan` (dziś `device_read`); wilgotność (DP 18) w każdym
+  odczycie miała 0.
+- Czas potwierdzenia przez prawdziwe urządzenie (wyznacza okno, w którym
+  działa poprawka B1).
+- Wygląd zakresu temperatury i offline podurządzenia w aplikacji SUPLA.
+
+### Następny etap
+
+P2 z audytu: zakres min/max HVAC z profilu w procesie SUPLA (B4); rosnące
+opóźnienie logowania per adres; lista dozwolonych `Host` w trybie panelu bez
+hasła; brak ponownej komendy po reconnect w trybie harmonogramu (B8);
+`cap_drop`, `no-new-privileges` i `read_only` w Compose. P3: konflikt przy
+`command_id` użytym dla innego urządzenia lub innej treści (B3), etykieta
+źródła po timeoucie (B7), zatrzymanie timerów `supla-device` przed
+zamknięciem procesu (B9), drobne poprawki IPC (B10–B12, B14), trwała lista
+wylogowań, pomiar CPU na NAS. Równolegle: test zapisu każdej funkcji Fresh
+na urządzeniu (sesja autora) i sesja P2 (rodzina A).
+
+### Podsumowanie A–G
+
+```text
+A. Podsumowanie ustaleń
+   Audyt: brak P0; P1 to B1 (zgubiona druga zmiana w SUPLI), B2 (spóźniony
+   zapis po timeoucie) i B5 (dokumentacja obiecywała więcej, niż sprawdzono
+   na sprzęcie). Wszystkie trzy poprawione i pokryte testami.
+B. Potwierdzony model SUPLA
+   Bez zmian: HVAC_THERMOSTAT_HEAT_COOL, termometr, suwaki (dimmer) dla
+   fan_speed, swing i fresh_fan, czujnik wilgotności; jedna komenda na
+   urządzenie w toku. FACT: brak setTemperatureRoomMin/Max w supla/src, więc
+   aplikacja pokazuje 5-40 °C (B4, P2).
+C. Proponowana architektura
+   Bez przebudowy. Kolejka nadzorcy porzuca zapis zakończonych komend;
+   proces SUPLA nie nadpisuje zmiany użytkownika czekającej na wysłanie.
+D. Utworzone pliki
+   Zmienione: gateway/state/statesync.py, gateway/state/supervisor.py,
+   supla/src/app.cc, supla/src/app.h, supla/tests/app_u6_test.cc,
+   tests/core/test_state_sync.py, tests/test_profiles.py, README.md,
+   README.pl.md, CHANGELOG.md, PROJECT_STATUS.md, docs/user/supla(.pl).md,
+   docs/user/install(.pl).md, docs/ipc-protocol(.pl).md,
+   docs/architecture(.pl).md, docs/adr/0006-state-synchronization.md,
+   docs/research/dps-evidence-table.md, docs/dev/how-to(.pl).md,
+   .kiro/steering/{device-profiles,testing-and-checks,architecture-map}.md.
+E. Wyniki buildów i testów
+   make check OK: Python 885 passed (94,11 %), C++ 161/161 (95 % linii),
+   panel w przeglądarce 17 passed, e2e 23 passed.
+F. Ryzyka i UNVERIFIED
+   Zapis funkcji innych niż power nie był testowany na urządzeniu; CPU
+   procesu C++ ponad budżetem na WSL2 (przyczyna niezmierzona); zakres
+   temperatury w aplikacji SUPLA do poprawy (B4).
+G. Plan następnej fazy
+   Punkty P2 z „Następny etap”. Warunek startu: zgoda autora.
+```
 
 ---
 

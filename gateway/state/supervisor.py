@@ -8,7 +8,8 @@ runs a transport call and one hanging device never takes a thread from
 another one. Only that thread calls the transport, one call at a time.
 
 Queue order (highest first): write of a closed batch, confirming read,
-admin primitive, periodic read; two periodic reads are merged into one.
+admin primitive, periodic read; two periodic reads are merged into one. A job
+whose future was cancelled while it waited (a stale write) is skipped.
 Before every call the supervisor waits until ``min_interval_ms`` has passed
 since the previous call ended. After a successful connection it reads the
 full state, starts monitoring and reads the whole state every
@@ -334,6 +335,8 @@ class DeviceSupervisor:
             sleeper.cancel()
 
     async def _execute(self, job: _Job) -> None:
+        if job.future.done():  # cancelled by StateSync while queued: never call the device
+            return
         if job.kind is JobKind.POLL:
             self._next_poll_at = self.clock.monotonic() + self.settings.poll_interval_s
         try:

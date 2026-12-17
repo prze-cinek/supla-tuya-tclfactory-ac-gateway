@@ -91,6 +91,11 @@ urządzenie nie może blokować innych (NFR1).
 - Komendy w toku przy zerwaniu mostu dokańcza rdzeń; nowy `snapshot` pokazuje
   stan potwierdzony, a proces SUPLA traktuje komendę bez wyniku jako
   `timeout`.
+- Uzupełnienie po audycie z 2026-12-17: zapis paczki, której wszystkie
+  komendy mają już status końcowy (`timeout`, `device_offline`, zatrzymanie),
+  jest usuwany z kolejki nadzorcy, zanim trafi do urządzenia (B2). Proces
+  SUPLA po wyniku komendy nie nadpisuje kanału, który użytkownik w tym
+  czasie znowu zmienił; ta zmiana idzie jako następna komenda (B1).
 - Testy rdzenia używają wstrzykiwanego zegara (`FakeClock`), więc liczniki
   czasu da się sprawdzić bez czekania.
 - Zachowanie prawdziwych urządzeń przy szybkich zmianach i przy zerwanym

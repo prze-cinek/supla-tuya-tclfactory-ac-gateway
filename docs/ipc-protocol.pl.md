@@ -283,6 +283,19 @@ dostaje `rejected_unconfirmed_function`. Komendy w toku przy zerwaniu
 połączenia mostu dokańcza rdzeń; ich wyniki nie są powtarzane, a następny
 `snapshot` pokazuje stan potwierdzony.
 
+Nie ma wiadomości „przyjęto” ani „zapisano”: `command_result` to jedyna
+odpowiedź, a jej status jest końcowy. Pilnują tego dwie zasady:
+
+- Rdzeń nigdy nie zapisuje zmiany, którą już zakończył. Zapis, który wciąż
+  czeka w kolejce urządzenia, gdy każda komenda jego paczki ma status
+  końcowy (`timeout`, `device_offline`, zatrzymanie bramki), jest
+  porzucany; zapis już wykonywany nie jest przerywany.
+- Proces SUPLA wysyła naraz jedną komendę na urządzenie. Gdy przyjdzie
+  wynik (albo minie jego własny limit czasu), pokazuje stan potwierdzony,
+  z wyjątkiem kanału, który użytkownik w tym czasie znowu zmienił: ten kanał
+  zachowuje wartość użytkownika, a różnica względem stanu potwierdzonego
+  idzie jako następna komenda.
+
 <!-- section: msg-supla_status -->
 ## `supla_status`
 

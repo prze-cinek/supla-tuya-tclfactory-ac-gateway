@@ -204,6 +204,9 @@ class GatewayApp {
                     const std::string& connection_state);
   void FinishCommand(const BridgeMessage& message);
   static void ApplyConfirmed(Device* device);
+  // After a command result or timeout: like ApplyConfirmed, but a channel the
+  // user changed while the command waited keeps that change for the next poll.
+  static void ApplyConfirmedAfterCommand(Device* device);
   static void ShowTemperature(Device* device);
   static void SetDeviceOnline(Device* device, bool online);
   [[nodiscard]] static bool DeviceOnline(const Device& device);

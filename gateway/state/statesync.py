@@ -14,8 +14,11 @@ the collecting batch of its device (``BatchBook``); the batch closes after
 300 ms of quiet, at most 1 s after its first command, and its fields are
 written through the supervisor queue. The result is known only after a
 confirming read; ``command_confirm_s`` after its creation a command without
-a result ends with ``timeout``. Every command is logged when accepted (or
-rejected) and when finished (BR6.5, OD-U4-2).
+a result ends with ``timeout``. A write job still waiting in the queue when
+every command of its batch has a final result (timeout, offline, stop) is
+cancelled, so the device never gets a change already reported as failed.
+Every command is logged when accepted (or rejected) and when finished
+(BR6.5, OD-U4-2).
 
 Events (WF9): ``subscribe`` gives a stream that starts with ``Snapshot``;
 each subscriber has its own bounded queue (1000) and is disconnected when it
@@ -240,6 +243,8 @@ class _Device:
     generation: int = 0
     raw: RawDpsSnapshot | None = None
     close_timer: asyncio.Task[None] | None = None
+    writes: dict[str, tuple[WriteBatch, asyncio.Future[Any]]] = field(default_factory=dict)
+    """Write jobs of closed batches by ``batch_id`` until they end (cancelled when stale)."""
 
     @property
     def device_id(self) -> str:
@@ -633,6 +638,8 @@ class StateSync:
             _fields(plan.to_write),
         )
         future = supervisor.submit(JobKind.WRITE, lambda transport: transport.write_dps(dps))
+        record.writes[plan.batch.batch_id] = (plan.batch, future)
+        future.add_done_callback(lambda _: record.writes.pop(plan.batch.batch_id, None))
         generation = supervisor.generation
         future.add_done_callback(lambda done: self._written(record, plan.batch, generation, done))
         deadline = plan.batch.last_command_at + self.settings.command_confirm_s
@@ -641,8 +648,15 @@ class StateSync:
     def _written(
         self, record: _Device, batch: WriteBatch, generation: int, future: asyncio.Future[Any]
     ) -> None:
-        if future.cancelled() or future.exception() is not None:
-            error = "cancelled" if future.cancelled() else type(future.exception()).__name__
+        if future.cancelled():
+            LOG.info(
+                "batch write dropped device=%s batch=%s reason=cancelled",
+                record.device_id,
+                batch.batch_id,
+            )
+            return
+        if future.exception() is not None:
+            error = type(future.exception()).__name__
             LOG.warning(
                 "batch write failed device=%s batch=%s error=%s",
                 record.device_id,
@@ -666,12 +680,29 @@ class StateSync:
         if batch in record.book.in_flight:
             self._apply_outcomes(record, record.book.expire(batch))
             record.state.pending_state = record.book.pending_state()
+        self._drop_stale_write(record, batch.batch_id)
 
     def _command_deadline(self, record: _Device, command: Command) -> None:
         if command.final:
             return
         command.status = CommandStatus.TIMEOUT
         self._finalize(record, command)
+        if command.batch_id is not None:
+            self._drop_stale_write(record, command.batch_id)
+
+    def _drop_stale_write(self, record: _Device, batch_id: str) -> None:
+        """Cancel a queued write whose commands all have a final result (audit B2).
+
+        A job the supervisor already handed to its thread is not stopped; one
+        still in the queue is skipped, so a change reported as ``timeout`` or
+        ``device_offline`` never reaches the device later.
+        """
+        entry = record.writes.get(batch_id)
+        if entry is None:
+            return
+        batch, future = entry
+        if all(command.final for command in batch.commands) and not future.done():
+            future.cancel()
 
     def _apply_outcomes(self, record: _Device, outcomes: Iterable[Outcome]) -> None:
         for outcome in outcomes:
@@ -717,6 +748,9 @@ class StateSync:
     def _end_pending(self, record: _Device, status: CommandStatus) -> None:
         """End every command of the device that has no result yet (offline, removed, stop)."""
         record.book.drop_all()
+        for _, future in list(record.writes.values()):
+            if not future.done():
+                future.cancel()
         if record.close_timer is not None:
             record.close_timer.cancel()
             record.close_timer = None

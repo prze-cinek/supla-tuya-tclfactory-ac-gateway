@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import threading
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -29,6 +30,7 @@ from gateway.state.model import (
     ConnectionState,
     DeviceOfflineError,
     Event,
+    JobKind,
     OutOfRangeError,
     ResultTimeoutError,
     SnapshotEvent,
@@ -383,3 +385,75 @@ def test_flat_and_nested_state() -> None:
     flat = flatten_changes({"power": True, "features": {"turbo": True}})
     assert flat == {"power": True, "features.turbo": True}
     assert nest_state(flat) == {"power": True, "features": {"turbo": True}}
+
+
+# --- audit B2: a queued write never goes out after its commands ended ------------------
+
+
+async def _slow_poll_then_failed_reconnect(harness: Harness, command_id: str) -> None:
+    """A poll hangs 5 s and fails, the first reconnect hangs 5 s: the command times out
+    while its write still waits in the queue and the device stays ``online`` (grace)."""
+    clock = harness.clock
+    transport = harness.transports["salon"]
+    gate1, gate2 = threading.Event(), threading.Event()
+    transport.hold = gate1
+    supervisor = harness.sync.supervisor("salon")
+    assert supervisor is not None
+    supervisor.read(JobKind.POLL)
+    await settle()
+    await harness.submit("salon", {"target_temperature": 22}, command_id=command_id)
+    await tick(clock, 0.3)  # the batch closes, its WRITE waits behind the poll
+    await tick(clock, 4.7)
+    transport.failure = TimeoutError("poll timed out")
+    transport.hold = gate2
+    gate1.set()
+    await settle(10)
+    await tick(clock, 1.5)
+    await wait_for(lambda: transport.call_names().count("connect") >= 2)
+    await tick(clock, 5.0)  # past the 10 s deadline of the command
+    await wait_for(lambda: command_id in harness.results())
+    gate2.set()
+    await settle(10)
+    transport.hold = None
+    transport.failure = None
+
+
+async def test_stale_write_is_dropped_after_its_command_timed_out(one: Harness) -> None:
+    transport = one.transports["salon"]
+    transport.echo = False
+    await _slow_poll_then_failed_reconnect(one, "late-1")
+    assert one.results()["late-1"] is CommandStatus.TIMEOUT
+    assert one.sync.device_state("salon").connection_state is ConnectionState.ONLINE
+    for _ in range(6):
+        await tick(one.clock, 1.0)
+    await wait_for(lambda: transport.call_names().count("connect") >= 3)
+    await settle(10)
+    assert transport.writes == []  # the change reported as timeout never reaches the device
+
+
+async def test_write_of_a_batch_with_a_live_command_is_kept(clock: FakeClock) -> None:
+    """The first command of a batch times out first; the later one still wants the write."""
+    settings = SyncSettings(poll_interval_s=3600.0, min_interval_ms=0, transport_call_s=30.0)
+    one = await start_harness(clock, ["salon"], settings)
+    transport = one.transports["salon"]
+    transport.echo = False
+    gate = threading.Event()
+    transport.hold = gate
+    supervisor = one.sync.supervisor("salon")
+    assert supervisor is not None
+    supervisor.read(JobKind.POLL)
+    await settle()
+    first = await one.submit("salon", {"power": True})
+    await tick(one.clock, 0.25)
+    second = await one.submit("salon", {"target_temperature": 22})
+    await tick(one.clock, 0.3)  # one batch with both commands, its WRITE queued
+    await tick(one.clock, 9.6)  # first command: 10.15 s old, second: 9.9 s old
+    await wait_for(lambda: first in one.results())
+    assert one.results()[first] is CommandStatus.TIMEOUT
+    assert second not in one.results()
+    transport.hold = None
+    gate.set()
+    await wait_for(lambda: transport.writes == [{"1": True, "2": 22}])
+    await one.sync.stop()
+    if one.collector is not None:
+        await one.collector

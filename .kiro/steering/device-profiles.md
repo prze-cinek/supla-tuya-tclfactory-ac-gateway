@@ -37,6 +37,12 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
 6. Tests: `tests/test_profiles.py`, `tests/core/test_profiles.py`,
    `tests/core/test_composite_profiles.py`, `tests/core/test_extra_channels.py`.
 7. Update `docs/research/dps-evidence-table.md`; `make research-check`.
+   For `AC-like-Fresh` also update the pinned capabilities in
+   `tests/test_profiles.py` and the table "Checked on a real device" in
+   `README.md` and `README.pl.md` (`<!-- section: verification -->`): a test
+   compares it with each function's `confidence` and
+   `physical_confirmation`. A write tested on the unit becomes
+   `device_confirmed_change` with `physical_confirmation: write`.
 8. Profiles ship in the image: `make image`.
 
 ## `AC-like-Fresh` (family B, protocol 3.3)
@@ -63,5 +69,10 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
   the last known values.
 - `dry` and `fan` modes show as `OFF` in SUPLA (library limitation 1B).
 
+Only `power` was written and checked on the unit (2026-12-11); every other
+writable function is `device_read` from capture session P1 (2026-12-13), so
+its write is `REQUIRES_PHYSICAL_DEVICE`.
+
 `AC-like-Teta` (family A) is a draft: every entry `hypothesis`, nothing
-writable until a local read and a capture session exist.
+writable until a local read and a capture session exist. Its read-only
+`features.*` booleans would still become read-only switch channels.

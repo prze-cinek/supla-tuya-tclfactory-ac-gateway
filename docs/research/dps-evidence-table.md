@@ -16,7 +16,10 @@ Opis rodzin jest w `docs/research/tcl-family-research.md`.
 Poziomy dowodu (BR6.2, decyzja Q5):
 - `device_confirmed_change`: zmiana potwierdzona na urządzeniu (poziom 3);
 - `device_schema`: DP w schemacie tego urządzenia i w odczycie (poziom 2);
-- `device_read`: DP tylko w odczycie (poziom 1); znaczenie `UNVERIFIED`;
+- `device_read`: DP w odczycie lokalnym (poziom 1); znaczenie jest
+  `UNVERIFIED`, dopóki nie zobaczy go sesja `capture` (wtedy kolumna
+  „Znaczenie” podaje wynik sesji, np. „sesja P1: …”, a profil może zrobić
+  funkcję zapisywalną);
 - `hypothesis`: DP tylko w schemacie albo przypisanie niepewne.
 
 Typ i zakres bez schematu są wywnioskowane z jednej wartości odczytu
@@ -40,8 +43,8 @@ przypuszczenie.
 | B | 103 | — | bool (inferred) | — | `false` | UNVERIFIED | `device_read` |
 | B | 105 | — | string (inferred) | — | `"off"` | inna funkcja (HYPOTHESIS) | `device_read` |
 | B | 110 | — | int (inferred) | — | `21107327` | UNVERIFIED | `device_read` |
-| B | 113 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
-| B | 114 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
+| B | 113 | — | string (inferred) | — | `"0"` | swing poziomy; sesja P1 i sprawdzenie autora: `"1"` = włączony, `"0"` = wyłączony | `device_read` |
+| B | 114 | — | string (inferred) | — | `"0"` | swing pionowy; sesja P1 i sprawdzenie autora: `"1"` = włączony, `"0"` = wyłączony | `device_read` |
 | B | 116 | — | int (inferred) | — | `5316` | UNVERIFIED | `device_read` |
 | B | 119 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
 | B | 120 | — | string (inferred) | — | `"off"` | inna funkcja (HYPOTHESIS) | `device_read` |
@@ -54,7 +57,7 @@ przypuszczenie.
 | B | 130 | — | int (inferred) | — | `26` | UNVERIFIED | `device_read` |
 | B | 131 | — | bool (inferred) | — | `false` | UNVERIFIED | `device_read` |
 | B | 132 | — | bool (inferred) | — | `false` | UNVERIFIED | `device_read` |
-| B | 133 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
+| B | 133 | — | string (inferred) | — | `"0"` | wspólny stan swingu (0/1/2), zmienia się z DP 113 i 114; bramka go nie zapisuje | `device_read` |
 | B | 134 | — | string z JSON (inferred) | — | obiekt z polami `t`, `s` (`false`), `clr` (`false`) | UNVERIFIED | `device_read` |
 | B | 135 | — | int (inferred) | — | `1` | UNVERIFIED | `device_read` |
 | B | 136 | `temp_set_f` | int, °F | — | brak w odczycie | temperatura zadana w °F | `hypothesis` |
@@ -65,12 +68,9 @@ przypuszczenie.
   24 przy `scale` 0 to 24 °C.
 - Znaczenie DP 4 = `hot` jako grzania jest `HYPOTHESIS` z nazwy kodu; poziom
   dowodu DP (`device_schema`) wynika z obecności w schemacie i w odczycie.
-- Profil `AC-like-Fresh` traktuje DP 5 ostrożniej niż ta tabela: tabela
-  opisuje sam DP (typ `string` wywnioskowany z odczytu, poziom
-  `device_read`), a profil opisuje funkcję `fan_speed` na tym DP jako `enum`
-  z jedną znaną wartością `low` i poziomem `hypothesis`, bo przypisanie
-  funkcji wentylatora nie jest potwierdzone. `fan_speed` nie jest
-  zapisywalny do potwierdzenia w sesji `capture`.
+- Przed sesją P1 profil miał `fan_speed` z jedną znaną wartością `low` i
+  poziomem `hypothesis`. Po sesji P1 (niżej) profil ma osiem wartości DP 5,
+  poziom `device_read` i zapis włączony.
 
 ### Sesja capture P1 (2026-12-13)
 
@@ -94,6 +94,13 @@ przypuszczenie.
   flagi, więc bramka go nie obsługuje.
 - Uwaga techniczna: na protokole 3.3 odczyt stanu bywa częściowy (np. tylko
   DP 134); kreator `capture` scala odczyty z ostatnimi znanymi wartościami.
+- Stan na 2026-12-17: zapis z bramki sprawdzono na urządzeniu tylko dla
+  DP 1 (`device_confirmed_change`). DP 2, 4, 5, 102, 113 i 114 są
+  zapisywalne z poziomem `device_read` (sesja P1, zmiany pilotem i w Smart
+  Life), ale zapis z bramki jest `REQUIRES_PHYSICAL_DEVICE`. DP 18
+  (wilgotność) w każdym odczycie miał 0. Tabela „Sprawdzone na prawdziwym
+  urządzeniu” w README pokazuje to samo i test
+  (`tests/test_profiles.py`) pilnuje jej zgodności z profilem.
 
 ## Rodzina A (profil `AC-like-Teta`)
 

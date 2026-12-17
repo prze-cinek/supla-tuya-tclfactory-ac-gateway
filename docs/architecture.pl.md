@@ -197,7 +197,9 @@ urządzenia; paczka zamyka się po 300 ms ciszy albo 1 s po pierwszej
 komendzie. Wątek nadzorcy zapisuje DPS, a potem ponownie odczytuje stan.
 Komendę kończy tylko stan potwierdzony: `command_result` ze statusem
 `confirmed`, `superseded`, `timeout` albo innym, i `state_update`. Bez
-potwierdzenia w czasie `command_confirm_s` wynik to `timeout`.
+potwierdzenia w czasie `command_confirm_s` wynik to `timeout`, a zapis tej
+paczki, który wciąż czeka w kolejce nadzorcy, jest porzucany, więc
+urządzenie nigdy nie dostaje zmiany zgłoszonej już jako nieudana.
 
 <!-- section: supla-process -->
 ## Proces SUPLA (U6)

@@ -48,7 +48,10 @@ angielska to `docs/dev/how-to.md` i ma te same sekcje.
 7. **Zaktualizuj** `docs/research/dps-evidence-table.md`: jeden wiersz na DP
    z typem, zakresem, wartością z odczytu, znaczeniem i poziomem dowodu oraz
    notatka `FACT` albo `UNVERIFIED` o sesji (data, źródło: pilot albo Smart
-   Life). Uruchom ponownie `make research-check`.
+   Life). Uruchom ponownie `make research-check`. Dla `AC-like-Fresh`
+   zaktualizuj też przypięte możliwości w `tests/test_profiles.py` i tabelę
+   „Sprawdzone na prawdziwym urządzeniu” w `README.md` i `README.pl.md`; test
+   porównuje ją z `confidence` i `physical_confirmation` każdej funkcji.
 8. **Wdrożenie.** Profile są kopiowane do obrazu: `make image`, potem
    aktualizacja kontenera (`docs/user/operations.pl.md`). Nowa widoczna
    funkcja dostaje nowy kanał SUPLA przy następnym starcie (kolejny przepis).

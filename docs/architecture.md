@@ -199,7 +199,9 @@ collecting batch of the device; the batch closes after 300 ms of quiet or
 reads the state again. Only the confirmed state ends the command:
 `command_result` with `confirmed`, `superseded`, `timeout` or another
 status, and `state_update`. Without confirmation within `command_confirm_s`
-the result is `timeout`.
+the result is `timeout`, and a write of that batch still waiting in the
+supervisor queue is dropped, so the device never gets a change already
+reported as failed.
 
 <!-- section: supla-process -->
 ## SUPLA process (U6)

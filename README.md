@@ -17,8 +17,10 @@ version of this file is [README.pl.md](README.pl.md).
 - No Tuya cloud is used in normal operation. You need the device id and the
   local key of each air conditioner once, to configure it.
 - What a data point (DP) of the air conditioner means comes from a device
-  profile in `profiles/`. A function is controllable only when its meaning
-  was confirmed on a real device.
+  profile in `profiles/`. A function is writable only with evidence from a
+  real device of that family: a local read, the device schema or a
+  confirmed change. Which functions were actually written on a real unit is
+  in the table [Checked on a real device](#checked-on-a-real-device).
 
 <!-- section: works -->
 ## What works
@@ -34,11 +36,37 @@ channels:
 | Fan speed (slider) | auto, silent, low, medium-low, medium, medium-high, high, turbo |
 | Swing (slider) | off, horizontal, vertical |
 | Fresh-air fan (slider) | off, low, medium, high, auto |
-| Humidity | room humidity as the unit reports it (read only) |
+| Humidity | room humidity as the unit reports it (read only; the tested unit always reported 0) |
 
 The local panel (`http://<host>:9040`) shows a tile per air conditioner,
 lets you control it, add or remove devices, look at raw data and run the
 capture wizard that helps describe a new model.
+
+<!-- section: verification -->
+## Checked on a real device
+
+Evidence levels of the profile `AC-like-Fresh`, as in
+`profiles/AC-like-Fresh.yaml` (a test keeps this table and the profile in
+step). `device_confirmed_change` with `write`: the gateway wrote the value
+and the air conditioner changed. `device_read` with `read`: the meaning was
+seen in local reads while the remote control and Smart Life changed it;
+writing it from the gateway is enabled by the project rule (evidence levels
+1–3), but was not yet tested on the unit. `device_schema`: from the device's
+own schema, read only.
+
+| Function | Evidence level | Checked on the device |
+|---|---|---|
+| `power` | `device_confirmed_change` | `write` |
+| `target_temperature` | `device_read` | `read` |
+| `current_temperature` | `device_schema` | `read` |
+| `mode` | `device_read` | `read` |
+| `fan_speed` | `device_read` | `read` |
+| `swing` | `device_read` | `read` |
+| `features.fresh_fan` | `device_read` | `read` |
+| `features.humidity_current` | `device_schema` | `read` |
+
+Until a write is checked, test each function once on your unit and look at
+the panel's last change source and the air conditioner itself.
 
 <!-- section: models -->
 ## Which air conditioners
@@ -49,7 +77,10 @@ models: Roni, Elis, Teta, Luve, Fresh, Konsi and Kasai Pro Heat+.
 
 Each model may need its own device profile, because the same function can
 sit on a different data point. Today only **Fresh** has a working profile
-(`AC-like-Fresh`); Teta has a read-only draft. Any other model starts with
+(`AC-like-Fresh`). `AC-like-Teta` is a read-only draft built only from the
+cloud schema (no local read yet, the model of that family is not confirmed);
+it would show the thermostat and six read-only switch channels (including
+eco) whose meaning is a hypothesis. Any other model starts with
 the `diagnostic-only` profile; the capture wizard in the panel helps you
 describe it (see `docs/user/device-discovery-and-capture.md`).
 
@@ -66,7 +97,17 @@ use it at your own risk (see the disclaimer below).
   unit runs in one of them, SUPLA shows the thermostat as `OFF`. To switch it
   off from SUPLA, first pick another mode (for example cool), then `OFF`.
 - **Eco** is `UNVERIFIED`: its data point is not understood yet, so the
-  gateway does not offer it.
+  `AC-like-Fresh` profile does not offer it.
+- **Temperature range in the SUPLA app.** The app offers the library
+  default range (5–40 °C); the gateway rounds a setpoint to 0.5 °C and keeps
+  it within 16–31 °C, so a value outside jumps back to 16 or 31 °C.
+- **Fan slider at 0 %.** Fan speed has no `off` value; moving the slider to
+  0 % picks the nearest step, `auto`.
+- **How many air conditioners.** One SUPLA device has at most 128 channels.
+  With the default `gateway.channels.range_size: 16` that is 8 air
+  conditioners; a Fresh unit needs 6 channels, so `range_size: 6` fits 21.
+  The range size applies to devices added later, so choose it before the
+  first start.
 - **I Feel** is not supported: it lives only in the remote control.
 - **Delay.** A change usually reaches the air conditioner about 0.9 s after
   your last tap. When the device was just being read, it can take about

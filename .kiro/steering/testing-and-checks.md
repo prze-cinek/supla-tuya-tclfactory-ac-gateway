@@ -17,7 +17,7 @@ Run from the repository root. Details:
 | Panel server (`gateway/panel/*.py`) | `uv run --locked pytest tests/panel tests/test_runtime_panel.py -m "not browser" -q`, `make cov-python` |
 | Profile in `profiles/` | `uv run --locked gateway validate-profile profiles/<id>.yaml`, `make research-check`, `uv run --locked pytest tests/test_profiles.py tests/core/test_profiles.py tests/core/test_composite_profiles.py -m "not browser" -q` |
 | Contract (`contracts/`) | `uv run --locked pytest tests/contract -q`, C++ `u5_tests`/`u6_tests`, `make repo` |
-| Docs (`docs/`, README) | `uv run --locked python tools/check_doc_sections.py`, `make repo`, `make research-check` |
+| Docs (`docs/`, README) | `uv run --locked python tools/check_doc_sections.py`, `make repo`, `make research-check`; README verification table: `uv run --locked pytest tests/test_profiles.py -q` |
 | Dependencies | `make deps audit` |
 | Dockerfile, image | `make image`, `make e2e` |
 | Anything before a commit | `make check` |

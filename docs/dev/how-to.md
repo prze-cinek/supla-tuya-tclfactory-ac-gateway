@@ -45,7 +45,10 @@ repository root. Before a commit, run
 7. **Update** `docs/research/dps-evidence-table.md`: one row per DP with type,
    range, read value, meaning and evidence level, plus a `FACT` or
    `UNVERIFIED` note for the session (date, source: remote or Smart Life).
-   Run `make research-check` again.
+   Run `make research-check` again. For `AC-like-Fresh` also update the
+   pinned capabilities in `tests/test_profiles.py` and the table "Checked on
+   a real device" in `README.md` and `README.pl.md`; a test compares it with
+   `confidence` and `physical_confirmation` of every function.
 8. **Ship.** Profiles are copied into the image: `make image`, then update
    the container (`docs/user/operations.md`). A new visible function gets a
    new SUPLA channel at the next start (next recipe).

@@ -38,7 +38,8 @@ Changes stay backward compatible (additive only).
 |---|---|
 | CLI command | `gateway/cli.py`, `gateway/diagnostics/` |
 | device connection, discovery | `gateway/transport/` |
-| state, commands, batches | `gateway/state/` |
+| state, commands, batches | `gateway/state/` (a queued write of a batch whose commands all ended is cancelled: `StateSync._drop_stale_write`) |
+| SUPLA process commands (one pending per device, user change kept after the result) | `supla/src/app.cc` (`PollUserChanges`, `FinishCommand`, `ApplyConfirmedAfterCommand`) |
 | config, channel ranges, extra channels | `gateway/registry/` |
 | secrets | `gateway/secrets/` |
 | profile meaning of DPs | `profiles/*.yaml`, `gateway/profiles/` |

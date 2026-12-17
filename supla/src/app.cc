@@ -736,7 +736,7 @@ void GatewayApp::FinishCommand(const BridgeMessage& message) {
       device.confirmed = message.state;
       ShowTemperature(&device);
     }
-    ApplyConfirmed(&device);
+    ApplyConfirmedAfterCommand(&device);
     const Level level = message.status == "confirmed" ? Level::kInfo : Level::kWarning;
     Log(level, kModule,
         "command finished command_id=" + message.command_id + " device=" + id + " status=" +
@@ -756,6 +756,42 @@ void GatewayApp::ApplyConfirmed(Device* device) {
     const auto value = ExtraOf(device->confirmed, extra.spec.function);
     extra.port->Apply(value);
     extra.synced = extra.port->Read();
+  }
+}
+
+void GatewayApp::ApplyConfirmedAfterCommand(Device* device) {
+  // A channel the user changed again while the command was waiting keeps the
+  // user's value: only the confirmed state is remembered as `synced`, so the
+  // next PollUserChanges sends the difference as a new command (audit B1).
+  // Untouched channels show the confirmed state as before.
+  device->shadow_off = ModeMap::IsShadowOff(device->confirmed);
+  bool kept = false;
+  if (device->port) {
+    const HvacSettings current = device->port->Read();
+    const auto rules = RulesFrom(device->entry.capabilities);
+    if (!device->port->ScheduleEnabled() && !(current == device->synced)) {
+      device->synced = SettingsFromState(device->confirmed, device->synced, rules);
+      kept = true;
+    } else {
+      device->port->Apply(SettingsFromState(device->confirmed, current, rules));
+      device->synced = device->port->Read();
+    }
+  }
+  for (auto& extra : device->extras) {
+    const auto value = ExtraOf(device->confirmed, extra.spec.function);
+    if (extra.port->Read() != extra.synced) {
+      extra.synced = value;
+      kept = true;
+      continue;
+    }
+    extra.port->Apply(value);
+    extra.synced = extra.port->Read();
+  }
+  if (kept) {
+    Log(Level::kInfo, kModule,
+        "channel changed again while a command was pending; the newer value is sent next "
+        "device=" +
+            device->entry.device_id);
   }
 }
 
@@ -968,7 +1004,7 @@ void GatewayApp::ExpireCommands(std::uint64_t now_ms) {
               " status=timeout elapsed_ms=" + std::to_string(now_ms - device.pending_since_ms));
       device.pending_command.reset();
       device.deduper.OnFinished();
-      ApplyConfirmed(&device);
+      ApplyConfirmedAfterCommand(&device);
     }
   }
 }

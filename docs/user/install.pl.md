@@ -160,6 +160,11 @@ Co zmienić, a co zostawić:
 - `device_id_env` i `local_key_env` to **nazwy** zmiennych w `.env`, nigdy
   same wartości.
 - `supla_server: ${SUPLA_SERVER}` bierze serwer z `.env`; zostaw tak.
+- `channels.range_size`: liczba kanałów SUPLA zarezerwowanych na jeden
+  klimatyzator. Jedno urządzenie SUPLA ma najwyżej 128 kanałów, więc 16
+  wystarcza na 8 klimatyzatorów. Fresh używa 6; przy `range_size: 6`
+  zmieści się do 21. Dotyczy tylko urządzeń dodanych później, więc ustaw to
+  przed pierwszym startem.
 
 Kolejne urządzenia: powtórz blok od `- id:` z innymi nazwami i zmiennymi.
 

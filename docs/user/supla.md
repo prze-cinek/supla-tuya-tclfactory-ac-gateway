@@ -83,17 +83,26 @@ app.
 ## 5. What each channel does in the SUPLA app
 
 Every channel shows only what the air conditioner confirmed. A change that
-the device does not confirm goes back in the app after a few seconds.
+the device does not confirm goes back in the app after a few seconds. If you
+change a channel again while the gateway still waits for the result of your
+previous change, the newer value is kept and sent right after that result.
+
+Only on/off was written and checked on a real unit so far; the other
+functions were checked by reading them while the remote control and Smart
+Life changed them (README, section "Checked on a real device"). Try each one
+once and watch the air conditioner.
 
 - **Thermostat.** On/off, mode cool (`COOL`), heat (`HEAT`) or auto (shown
   as `HEAT_COOL` with two set points; the gateway sends their middle), and
-  the target temperature 16–31 °C in 0.5 °C steps. Dry and fan-only modes
-  show as `OFF` (see section 7).
+  the target temperature 16–31 °C in 0.5 °C steps. The app itself offers
+  5–40 °C (the library default); a value outside 16–31 °C goes back to 16 or
+  31 °C. Dry and fan-only modes show as `OFF` (see section 7).
 - **Thermometer.** Room temperature from the air conditioner. It is the main
   thermometer of the thermostat.
 - **Fan speed.** Eight positions of the slider, from left to right: auto,
   silent, low, medium-low, medium, medium-high, high, turbo. Turbo and quiet
-  of the remote control are these fan speeds.
+  of the remote control are these fan speeds. There is no "off": the slider
+  at 0 % picks auto.
 - **Swing.** Slider off = swing off, middle = horizontal, full = vertical.
 - **Fresh-air fan.** Slider off = fresh air off; 25 % low, 50 % medium,
   75 % high, 100 % auto. It is also off while the unit is off.

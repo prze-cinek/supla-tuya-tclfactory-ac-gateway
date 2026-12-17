@@ -213,6 +213,59 @@ TEST(U6AppTest, TimeoutAndSupersededShowTheConfirmedState) {
   EXPECT_EQ(log.Lines("command sent command_id=s77-2", "source=user keys=target_temperature"), 1);
 }
 
+// Audit B1: a second change made while the first command waits is not overwritten by
+// the result; it becomes the next command once the first one has finished.
+TEST(U6AppTest, SecondChangeWhilePendingIsSentAfterTheResult) {
+  U6App test;
+  Build(&test);
+  ASSERT_TRUE(Start(&test));
+  auto& record = test.harness.record;
+  const CaptureLog log;
+  record.ports[0].settings.cool = 2400;
+  ASSERT_TRUE(Until(&test, [&test] { return Commands(&test) == 1; }));
+  record.ports[0].settings.cool = 2300;  // the user changes it again, s77-1 still waits
+  Idle(&test.harness, test.app.get(), 20);
+  EXPECT_EQ(Commands(&test), 1);
+  test.harness.server->Send(
+      StateUpdate("test-ac-a", R"("power":true,"mode":"cool","target_temperature":24)") +
+      Result("s77-1", "confirmed"));
+  ASSERT_TRUE(Until(&test, [&test] { return Commands(&test) == 2; }));
+  EXPECT_TRUE(test.harness.server->Received(R"("changes":{"target_temperature":23.0})"));
+  EXPECT_EQ(record.ports[0].settings.cool, 2300);
+  EXPECT_EQ(log.Lines("INFO", "channel changed again while a command was pending"), 1);
+}
+
+TEST(U6AppTest, SecondChangeWhilePendingIsSentAfterATimeout) {
+  U6App test;
+  Build(&test);
+  ASSERT_TRUE(Start(&test));
+  auto& record = test.harness.record;
+  record.ports[0].settings.cool = 2400;
+  ASSERT_TRUE(Until(&test, [&test] { return Commands(&test) == 1; }));
+  record.ports[0].settings.cool = 2600;
+  ASSERT_TRUE(Until(&test, [&test] { return Commands(&test) == 2; }));  // after 0.5 s + 2 s
+  EXPECT_TRUE(test.harness.server->Received(R"("changes":{"target_temperature":26.0})"));
+  EXPECT_EQ(record.ports[0].settings.cool, 2600);
+}
+
+TEST(U6AppTest, SecondChangeOfAnExtraChannelWhilePendingIsSent) {
+  U6App test;
+  Build(&test);
+  ASSERT_TRUE(Start(&test));
+  auto& record = test.harness.record;
+  record.extras[2].value = ExtraValue(std::string("mid"));
+  ASSERT_TRUE(Until(&test, [&test] { return Commands(&test) == 1; }));
+  record.extras[2].value = ExtraValue(std::string("high"));
+  Idle(&test.harness, test.app.get(), 20);
+  test.harness.server->Send(StateUpdate("test-ac-a",
+                                        R"("power":true,"mode":"cool","target_temperature":22,)"
+                                        R"("fan_speed":"mid")") +
+                            Result("s77-1", "confirmed"));
+  ASSERT_TRUE(Until(&test, [&test] { return Commands(&test) == 2; }));
+  EXPECT_TRUE(test.harness.server->Received(R"("changes":{"fan_speed":"high"})"));
+  EXPECT_EQ(std::get<std::string>(*record.extras[2].value), "high");
+}
+
 // T9, BR3.2-BR3.4: in schedule mode the program becomes one command (source schedule);
 // a remote control change is restored at once, then not again within 60 s.
 TEST(U6AppTest, ScheduleProgramAndRestore) {

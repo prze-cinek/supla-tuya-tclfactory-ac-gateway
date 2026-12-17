@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,10 @@ from gateway.profiles import (
     ProfileLibrary,
     check_transport,
     parse_profile,
+    validate_profile,
 )
+from gateway.registry import AllocationStatus, ChannelAllocation
+from gateway.registry.channels import assign_extra_channels
 from gateway.registry.config import TransportKind
 from gateway.transport.fake import SIMULATED_SCHEMA
 
@@ -157,3 +161,140 @@ def test_scaled_temperature_and_values_that_do_not_fit() -> None:
     assert text.to_model("x") == "x"
     assert text.to_model(1) is None
     assert text.to_dp("x") == "x"
+
+
+# --- shipped profiles and the README verification table (audit B5) ------------------
+
+REPO_ROOT = PROFILES_DIR.parent
+SHIPPED = {"AC-like-Fresh", "AC-like-Teta", "diagnostic-only", "test-sim-ac"}
+VERIFICATION_ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|")
+
+
+def _plan(profile_id: str, range_size: int) -> tuple[list[tuple[str, int, str]], list[str]]:
+    capabilities = ProfileLibrary().get(profile_id).capabilities()
+    allocation = ChannelAllocation("test-ac-1", 0, range_size, AllocationStatus.ACTIVE, "t", 1)
+    updated, warnings = assign_extra_channels(allocation, capabilities)
+    slots = [(slot.function, slot.offset, slot.kind.value) for slot in updated.extra_channels]
+    return slots, [f"{warning.code}:{warning.function}" for warning in warnings]
+
+
+def test_every_shipped_profile_loads_and_validates() -> None:
+    """A broken profile is only logged at run time; here it fails the build."""
+    library = ProfileLibrary()
+    assert library.errors() == {}
+    assert set(library.profiles()) == SHIPPED
+    for profile in library.profiles().values():
+        assert validate_profile(profile) == [], profile.profile_id
+
+
+def test_fresh_profile_capabilities_are_pinned() -> None:
+    """A change of the Fresh profile must be a deliberate change of this test and the docs."""
+    assert ProfileLibrary().get("AC-like-Fresh").capabilities() == {
+        "power": {"access": "writable", "type": "boolean"},
+        "target_temperature": {
+            "access": "writable",
+            "type": "integer",
+            "minimum": 16,
+            "maximum": 31,
+            "step": 0.5,
+        },
+        "current_temperature": {"access": "read_only", "type": "integer"},
+        "mode": {
+            "access": "writable",
+            "type": "enum",
+            "values": ["cool", "heat", "dry", "fan", "auto"],
+        },
+        "fan_speed": {
+            "access": "writable",
+            "type": "enum",
+            "values": [
+                "auto",
+                "silent",
+                "low",
+                "medium_low",
+                "medium",
+                "medium_high",
+                "high",
+                "turbo",
+            ],
+        },
+        "swing": {
+            "access": "writable",
+            "type": "composite",
+            "values": ["off", "horizontal", "vertical"],
+        },
+        "features.fresh_fan": {
+            "access": "writable",
+            "type": "enum",
+            "values": ["off", "low", "medium", "high", "auto"],
+        },
+        "features.humidity_current": {"access": "read_only", "type": "integer"},
+    }
+
+
+def test_fresh_channel_plan_needs_six_channels() -> None:
+    expected = [
+        ("fan_speed", 2, "level"),
+        ("swing", 3, "level"),
+        ("features.fresh_fan", 4, "level"),
+        ("features.humidity_current", 5, "measurement"),
+    ]
+    assert _plan("AC-like-Fresh", 16) == (expected, [])
+    assert _plan("AC-like-Fresh", 6) == (expected, [])
+    slots, warnings = _plan("AC-like-Fresh", 5)  # too small: humidity is left out
+    assert slots == expected[:3]
+    assert warnings == ["extra_channel_range_full:features.humidity_current"]
+
+
+def test_teta_draft_is_read_only_everywhere() -> None:
+    profile = ProfileLibrary().get("AC-like-Teta")
+    capabilities = profile.capabilities()
+    assert capabilities
+    assert {item["access"] for item in capabilities.values()} == {"read_only"}
+    slots, _ = _plan("AC-like-Teta", 16)
+    assert {kind for _, _, kind in slots} == {"switch"}
+    assert "features.eco" in {function for function, _, _ in slots}
+
+
+def _verification_table(path: Path) -> dict[str, tuple[str, str]]:
+    text = path.read_text(encoding="utf-8")
+    start = text.index("<!-- section: verification -->")
+    end = text.index("<!-- section:", start + 1)
+    rows: dict[str, tuple[str, str]] = {}
+    for line in text[start:end].splitlines():
+        match = VERIFICATION_ROW.match(line)
+        if match:
+            rows[match.group(1)] = (match.group(2), match.group(3))
+    return rows
+
+
+@pytest.mark.parametrize("name", ["README.md", "README.pl.md"])
+def test_readme_verification_table_matches_the_fresh_profile(name: str) -> None:
+    """Every Fresh function with its evidence level and physical check, as the profile says."""
+    profile = ProfileLibrary().get("AC-like-Fresh")
+    expected = {
+        function: (mapping.confidence, mapping.physical_confirmation)
+        for function, mapping in profile.datapoints.items()
+        if mapping.access is not Access.HIDDEN
+    }
+    assert _verification_table(REPO_ROOT / name) == expected
+
+
+def test_verification_table_parser_ignores_other_rows(tmp_path: Path) -> None:
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        "<!-- section: verification -->\n"
+        "| Function | Evidence | On the device |\n|---|---|---|\n"
+        "| `power` | `device_confirmed_change` | `write` |\n"
+        "| plain text | x | y |\n"
+        "<!-- section: next -->\n| `mode` | `device_read` | `read` |\n",
+        encoding="utf-8",
+    )
+    assert _verification_table(readme) == {"power": ("device_confirmed_change", "write")}
+
+
+def test_verification_table_without_section_fails(tmp_path: Path) -> None:
+    readme = tmp_path / "README.md"
+    readme.write_text("# no table\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        _verification_table(readme)

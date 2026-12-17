@@ -19,8 +19,11 @@ panel webowy. Wersja angielska tego pliku to [README.md](README.md).
   (`device_id`) i klucz lokalny (`local_key`) każdego klimatyzatora są
   potrzebne raz, do konfiguracji.
 - Znaczenie punktów danych (DP) klimatyzatora pochodzi z profilu urządzenia
-  w `profiles/`. Funkcją da się sterować tylko wtedy, gdy jej znaczenie
-  potwierdzono na prawdziwym urządzeniu.
+  w `profiles/`. Funkcja jest zapisywalna tylko z dowodem z prawdziwego
+  urządzenia tej rodziny: odczytem lokalnym, schematem urządzenia albo
+  potwierdzoną zmianą. Które funkcje naprawdę zapisano na prawdziwym
+  urządzeniu, pokazuje tabela
+  [Sprawdzone na prawdziwym urządzeniu](#sprawdzone-na-prawdziwym-urządzeniu).
 
 <!-- section: works -->
 ## Co działa
@@ -35,11 +38,37 @@ klimatyzator jest w SUPLI podurządzeniem z tymi kanałami:
 | Wentylator (suwak) | auto, cichy, niski, średnio-niski, średni, średnio-wysoki, wysoki, turbo |
 | Nawiew, swing (suwak) | wyłączony, poziomy, pionowy |
 | Świeże powietrze (suwak) | wyłączony, niski, średni, wysoki, auto |
-| Wilgotność | wilgotność w pomieszczeniu, tak jak podaje ją urządzenie (tylko odczyt) |
+| Wilgotność | wilgotność w pomieszczeniu, tak jak podaje ją urządzenie (tylko odczyt; testowane urządzenie zawsze podawało 0) |
 
 Lokalny panel (`http://<host>:9040`) pokazuje kafelek każdego klimatyzatora,
 pozwala nim sterować, dodawać i usuwać urządzenia, oglądać surowe dane i
 uruchomić kreator capture, który pomaga opisać nowy model.
+
+<!-- section: verification -->
+## Sprawdzone na prawdziwym urządzeniu
+
+Poziomy dowodów profilu `AC-like-Fresh`, tak jak w
+`profiles/AC-like-Fresh.yaml` (test pilnuje zgodności tej tabeli z
+profilem). `device_confirmed_change` z `write`: bramka zapisała wartość i
+klimatyzator się zmienił. `device_read` z `read`: znaczenie widać było w
+odczytach lokalnych, gdy zmieniał je pilot i Smart Life; zapis z bramki
+włącza reguła projektu (poziomy dowodów 1–3), ale nie był jeszcze testowany
+na urządzeniu. `device_schema`: ze schematu samego urządzenia, tylko odczyt.
+
+| Funkcja | Poziom dowodu | Sprawdzone na urządzeniu |
+|---|---|---|
+| `power` | `device_confirmed_change` | `write` |
+| `target_temperature` | `device_read` | `read` |
+| `current_temperature` | `device_schema` | `read` |
+| `mode` | `device_read` | `read` |
+| `fan_speed` | `device_read` | `read` |
+| `swing` | `device_read` | `read` |
+| `features.fresh_fan` | `device_read` | `read` |
+| `features.humidity_current` | `device_schema` | `read` |
+
+Dopóki zapis nie jest sprawdzony, przetestuj każdą funkcję raz na swoim
+urządzeniu i porównaj źródło ostatniej zmiany w panelu z samym
+klimatyzatorem.
 
 <!-- section: models -->
 ## Jakie klimatyzatory
@@ -50,7 +79,11 @@ modelami Rotenso: Roni, Elis, Teta, Luve, Fresh, Konsi i Kasai Pro Heat+.
 
 Każdy model może wymagać osobnego profilu urządzenia, bo ta sama funkcja
 może siedzieć w innym punkcie danych. Dziś działający profil ma tylko
-**Fresh** (`AC-like-Fresh`); Teta ma szkic tylko do odczytu. Każdy inny
+**Fresh** (`AC-like-Fresh`). `AC-like-Teta` to szkic tylko do odczytu,
+zbudowany wyłącznie ze schematu chmurowego (bez odczytu lokalnego, model tej
+rodziny nie jest potwierdzony); pokazałby termostat i sześć kanałów
+przełączników tylko do odczytu (w tym eco), których znaczenie jest
+hipotezą. Każdy inny
 model startuje z profilem `diagnostic-only`; kreator capture w panelu pomaga
 go opisać (zob. `docs/user/device-discovery-and-capture.pl.md`).
 
@@ -67,7 +100,18 @@ używasz go na własną odpowiedzialność (zob. zastrzeżenie niżej).
   pracuje, SUPLA pokazuje termostat jako `OFF`. Żeby wyłączyć klimatyzator z
   SUPLI, wybierz najpierw inny tryb (np. chłodzenie), a potem `OFF`.
 - **Eco** ma status `UNVERIFIED`: jego punkt danych nie jest jeszcze
-  zrozumiany, więc bramka go nie oferuje.
+  zrozumiany, więc profil `AC-like-Fresh` go nie oferuje.
+- **Zakres temperatury w aplikacji SUPLA.** Aplikacja pokazuje domyślny
+  zakres biblioteki (5–40 °C); bramka zaokrągla temperaturę zadaną do
+  0,5 °C i trzyma ją w 16–31 °C, więc wartość spoza zakresu wraca do 16 albo
+  31 °C.
+- **Suwak wentylatora na 0 %.** Prędkość wentylatora nie ma wartości `off`;
+  suwak ustawiony na 0 % wybiera najbliższy krok, czyli `auto`.
+- **Ile klimatyzatorów.** Jedno urządzenie SUPLA ma najwyżej 128 kanałów.
+  Przy domyślnym `gateway.channels.range_size: 16` to 8 klimatyzatorów;
+  Fresh potrzebuje 6 kanałów, więc `range_size: 6` mieści 21. Rozmiar
+  zakresu dotyczy urządzeń dodanych później, więc wybierz go przed pierwszym
+  startem.
 - **I Feel** nie jest obsługiwany: działa tylko w pilocie.
 - **Opóźnienie.** Zmiana zwykle dociera do klimatyzatora ok. 0,9 s po
   ostatnim stuknięciu. Gdy urządzenie było właśnie odczytywane, trwa to ok.

@@ -159,6 +159,10 @@ What to change and what to keep:
 - `device_id_env` and `local_key_env` are **names** of variables in `.env`,
   never the values themselves.
 - `supla_server: ${SUPLA_SERVER}` takes the server from `.env`; leave it so.
+- `channels.range_size`: SUPLA channels reserved per air conditioner. One
+  SUPLA device has at most 128 channels, so 16 gives room for 8 air
+  conditioners. A Fresh unit uses 6; with `range_size: 6` up to 21 fit. It
+  applies only to devices added later, so set it before the first start.
 
 More devices: repeat the block from `- id:` with other names and variables.
 

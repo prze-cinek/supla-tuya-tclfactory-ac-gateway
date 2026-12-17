@@ -82,17 +82,27 @@ w aplikacji.
 ## 5. Co robi każdy kanał w aplikacji SUPLA
 
 Każdy kanał pokazuje tylko to, co potwierdził klimatyzator. Zmiana, której
-urządzenie nie potwierdzi, wraca w aplikacji po kilku sekundach.
+urządzenie nie potwierdzi, wraca w aplikacji po kilku sekundach. Jeśli
+zmienisz kanał ponownie, zanim bramka dostanie wynik poprzedniej zmiany,
+nowsza wartość zostaje i jest wysłana zaraz po tym wyniku.
+
+Na prawdziwym urządzeniu zapisano i sprawdzono dotąd tylko włącz/wyłącz;
+pozostałe funkcje sprawdzono odczytem, gdy zmieniał je pilot i Smart Life
+(README, punkt „Sprawdzone na prawdziwym urządzeniu”). Wypróbuj każdą raz i
+patrz na klimatyzator.
 
 - **Termostat.** Włącz/wyłącz, tryb chłodzenie (`COOL`), grzanie (`HEAT`)
   albo auto (widoczny jako `HEAT_COOL` z dwiema nastawami; bramka wysyła ich
-  środek) i temperatura zadana 16–31 °C co 0,5 °C. Tryby osuszania i
-  wentylatora są pokazywane jako `OFF` (zob. punkt 7).
+  środek) i temperatura zadana 16–31 °C co 0,5 °C. Sama aplikacja pokazuje
+  5–40 °C (domyślny zakres biblioteki); wartość spoza 16–31 °C wraca do 16
+  albo 31 °C. Tryby osuszania i wentylatora są pokazywane jako `OFF` (zob.
+  punkt 7).
 - **Termometr.** Temperatura w pomieszczeniu z klimatyzatora. To główny
   termometr termostatu.
 - **Wentylator.** Osiem pozycji suwaka, od lewej: auto, cichy, niski,
   średnio-niski, średni, średnio-wysoki, wysoki, turbo. Turbo i quiet z
-  pilota to właśnie te prędkości wentylatora.
+  pilota to właśnie te prędkości wentylatora. Nie ma „wyłączony”: suwak na
+  0 % wybiera auto.
 - **Nawiew (swing).** Suwak wyłączony = swing wyłączony, połowa = poziomy,
   pełny = pionowy.
 - **Świeże powietrze.** Suwak wyłączony = świeże powietrze wyłączone; 25 %
