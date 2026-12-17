@@ -157,7 +157,7 @@ potem grzanie 30 °C z wentylatorem `strong`.
   wyłączeniu chłodzenia). Autor odczytał z gniazdka 0,30 kWh na starcie i
   0,43 kWh na końcu (ok. 10 minut, średnio ok. 0,8 kW); ten rząd wielkości
   zgadza się ze skalą 0,1 W. Odczyty gniazdka nie trafiły do pliku sesji
-  (błąd panelu, poprawiony po 0.1.2), więc skala to tylko szacunek.
+  (błąd panelu, poprawiony w 0.1.3), więc skala to tylko szacunek.
 - Do potwierdzenia: druga sesja z domyślnymi oknami (6 i 10 minut) i
   wszystkimi odczytami gniazdka. Dwie sesje z tą samą skalą dają
   `features.power_current` (`hidden: true`, `unit: W`) z poziomem

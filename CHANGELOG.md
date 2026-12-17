@@ -8,6 +8,9 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-17
+
+New look of the panel and of the capture wizard, fixes of the energy mode.
 The data format and the SUPLA channels do not change. Rollback: the image
 of 0.1.2.
 

@@ -33,6 +33,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Poprawki P1 po audycie z 2026-12-17 (poza workflow AI-DLC) | ukończone; wydanie 0.1.1; `make check` zielone; zapis funkcji innych niż `power` nadal `REQUIRES_PHYSICAL_DEVICE` | `fix: poprawki P1 po audycie` (v0.1.1) |
 | Prowadzący kreator capture (poza workflow AI-DLC) | ukończony; `make check` zielone; sesja na urządzeniu czeka na autora | wydanie 0.1.2 (v0.1.2) |
 | Tryby diagnostyki: weryfikacja, energia, `--base` (poza workflow AI-DLC) | ukończone; `make check` zielone; sesje na urządzeniu czekają na autora | wydanie 0.1.2 (v0.1.2) |
+| Poprawki trybu energii i nowy wygląd panelu (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 909, 94 %; C++ 161/161; panel JS 53; przeglądarka 18; e2e 23) | wydanie 0.1.3 (v0.1.3) |
 
 ---
 
@@ -1557,7 +1558,7 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - Druga sesja energii z gniazdkiem z pomiarem, z domyślnymi oknami 6 i
   10 minut i wszystkimi odczytami (skala DP 116; hipoteza 0,1 W).
 
-### Pierwsza sesja energii i poprawki (2026-12-17, po 0.1.2)
+### Pierwsza sesja energii i poprawki (2026-12-17, wydanie 0.1.3)
 
 - Sesja z panelu: DP 116 nie jest licznikiem, zmienia się co 2 minuty z
   obciążeniem (73 wyłączony, 33048 grzanie); wpis w
@@ -1569,7 +1570,7 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - Domyślne okna 6 i 10 minut; skala z odczytów na starcie i po obciążeniu,
   gdy brak środkowego (`meter_window` `off_load`); raport z wartościami DP.
 
-### Nowy wygląd panelu i kreatora (2026-12-17, po 0.1.2)
+### Nowy wygląd panelu i kreatora (2026-12-17, wydanie 0.1.3)
 
 - Kreator capture: tytuł z nazwą trybu, podtytuł z nazwą klimatyzatora,
   ponumerowane sekcje ekranu startowego, karta „Co teraz zrobić” w każdym
