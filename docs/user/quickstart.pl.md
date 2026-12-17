@@ -456,11 +456,12 @@ czy klimatyzator ją wykonał.
 | `docker compose ps` nie pokazuje `healthy`, kontener się restartuje | `docker compose logs --tail 50`. Kod 78 i słowo `chown`: wykonaj ponownie D5 i `docker compose up -d`. Błąd `gateway.yaml`: porównaj plik z D3 (wcięcia to spacje) |
 | Panel się nie otwiera | Sprawdź adres i port `9040`, czy komputer jest w tej samej sieci i czy w `.env` jest `GATEWAY_PANEL_PASSWORD` (bez hasła panel działa tylko na samym komputerze z bramką) |
 | „Szukaj w sieci” nic nie znajduje | Klimatyzator musi być włączony do prądu i w tej samej sieci (nie w sieci gości). Zapora komputera musi przepuszczać UDP 6666, 6667 i 7000. Dodaj urządzenie ręcznie z adresem z routera |
-| Test połączenia: „Błędny klucz lokalny” | Klucz zmienił się po ponownym parowaniu albo jest przepisany z błędem. Pobierz go jeszcze raz (B4). W panelu usuń urządzenie i dodaj ponownie |
+| Test połączenia: „Błędny klucz lokalny” | Klucz zmienił się po ponownym parowaniu albo jest przepisany z błędem. Pobierz go jeszcze raz (B4). Dla działającego już urządzenia: Diagnostyka → **Stan i dziennik urządzenia** → **Zmień klucz lub adres** (kanały w SUPLI zostają) |
 | Test połączenia: „Brak odpowiedzi pod adresem…” | Zły adres IP albo klimatyzator zmienił adres. Sprawdź adres w routerze i ustaw rezerwację DHCP (B5) |
 | „Nie udało się ustalić wersji protokołu” | Wróć do kroku 1 okna dodawania i wybierz wersję ręcznie: kolejno `3.3`, `3.4`, `3.5` |
 | Urządzenie raz działa, raz nie, gdy Smart Life jest otwarte | Zamknij Smart Life na telefonach w domu; aplikacja może zajmować połączenie lokalne |
 | Klimatyzatora nie ma na liście urządzeń projektu Tuya (B3) | Inny region w projekcie niż w koncie Smart Life albo klimatyzator jest w aplikacji producenta (część A) |
+| Komenda z SUPLI „wraca” albo klimatyzator czasem nie reaguje | Diagnostyka → **Stan i dziennik urządzenia**: dziennik pokazuje każdą komendę z wynikiem i czasem potwierdzenia, a pasek dostępności przerwy w połączeniu. Do zgłoszenia problemu dołącz **Paczkę dla zgłoszenia** |
 | Bramka nie pojawia się w SUPLI | Włącz rejestrację nowych urządzeń w SUPLA Cloud i uruchom `docker compose restart`; sprawdź `SUPLA_EMAIL` i `SUPLA_SERVER` |
 
 Więcej przypadków: `docs/user/troubleshooting.pl.md`.

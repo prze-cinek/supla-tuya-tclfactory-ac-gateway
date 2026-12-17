@@ -324,6 +324,92 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
         "409": {description: "secret_store_locked, panel_file_unusable"}
         "422": {description: "validation_error (field profile_id: not a diagnostic device, unknown or diagnostic profile; a gateway.yaml device)"}
+  /devices/{id}/journal:
+    parameters:
+      - {$ref: "#/components/parameters/id"}
+      - {name: from, in: query, required: false, description: "Start, seconds since 1970 (UTC); default: 24 hours before to", schema: {type: integer, minimum: 0}}
+      - {name: to, in: query, required: false, description: "End, seconds since 1970 (UTC); default: now", schema: {type: integer, minimum: 0}}
+      - {name: kinds, in: query, required: false, description: "Comma-separated: dp, state, command, connection; default: all", schema: {type: string}}
+    get:
+      summary: "Device journal: DP changes, state changes with their source, commands with the result and the confirmation time, connection changes; newest first, kept 7 days (password only)"
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, from, to, retention_days, limit, events, truncated]
+                properties:
+                  enabled: {type: boolean, description: "false when the history is off (GATEWAY_HISTORY_DAYS=0)"}
+                  from: {type: integer}
+                  to: {type: integer}
+                  retention_days: {type: integer}
+                  limit: {type: integer}
+                  truncated: {type: boolean}
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      required: [ts, kind, data]
+                      properties:
+                        ts: {type: integer, description: "milliseconds since 1970 (UTC)"}
+                        kind: {type: string, enum: [dp, state, command, connection]}
+                        data: {type: object}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /devices/{id}/journal/export:
+    parameters:
+      - {$ref: "#/components/parameters/id"}
+      - {name: from, in: query, required: false, schema: {type: integer, minimum: 0}}
+      - {name: to, in: query, required: false, schema: {type: integer, minimum: 0}}
+      - {name: kinds, in: query, required: false, schema: {type: string}}
+    get:
+      summary: "The journal of a window as CSV, oldest first (password only)"
+      responses:
+        "200": {description: ok, content: {text/csv: {schema: {type: string}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /devices/{id}/quality:
+    parameters:
+      - {$ref: "#/components/parameters/id"}
+      - {name: hours, in: query, required: false, schema: {type: integer, enum: [1, 6, 24, 72, 168], default: 24}}
+    get:
+      summary: "Connection quality: call times, failures by kind, reconnections and the availability of the last hours (password only)"
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {type: object, required: [connection_state, calls, hours, availability, online_share, disconnects]}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /devices/{id}/comparison:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get:
+      summary: "The device, the gateway and SUPLA side by side: confirmed, wanted, pending and published fields; planned against registered channels (password only)"
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {type: object, required: [device, fields, supla]}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /devices/{id}/check-connection:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      summary: "A timed read of an online device, or a reconnection of an offline one (password only)"
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {type: object, required: [outcome, ok, duration_ms, connection_state]}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {description: "busy, abandoned_threads_limit"}
+  /devices/{id}/connection:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      summary: "A new local_key (after pairing again in the app), Tuya device id or address of a panel device; the channels stay. An offline device is tested first and nothing is saved when the test fails (password only)"
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {local_key: {type: string}, device_id: {type: string}, address: {type: string}}}}}}
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {type: object, required: [saved, probe], properties: {saved: {type: boolean}, probe: {type: ["object", "null"]}}}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {description: "secret_store_locked, panel_file_unusable"}
+        "422": {description: "validation_error (a gateway.yaml device, nothing to change, a wrong value)"}
+  /diagnostics/bundle:
+    get:
+      summary: "Support bundle: a ZIP with the status, recent errors and per device the quality, the comparison and the journal of 24 hours; anonymised (password only)"
+      responses:
+        "200": {description: ok, content: {application/zip: {schema: {type: string, format: binary}}}}
   /discovery:
     post:
       summary: "New-device wizard: listen for Tuya devices on the LAN (UDP) (password only)"

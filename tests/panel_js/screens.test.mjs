@@ -43,6 +43,7 @@ import {
   programSummary,
   quarterTime,
 } from "../../gateway/panel/static/js/components/schedule.js";
+import { journalText, seconds, shown } from "../../gateway/panel/static/js/screens/device-health.js";
 import { mergeRawDps } from "../../gateway/panel/static/js/screens/diagnostics.js";
 import {
   functionLabel,
@@ -84,6 +85,9 @@ test("the router sends to S1, S2 or the locked notice by mode and session", () =
   assert.equal(resolveRoute("#/new-device", user).name, "new-device");
   assert.deepEqual(resolveRoute("#/new-device/new-unit", user).params, ["new-unit"]);
   assert.equal(resolveRoute("#/new-device/a/b", user).redirect, "#/");
+  assert.equal(resolveRoute("#/diagnostics/ac-1/health", user).name, "device-health");
+  assert.deepEqual(resolveRoute("#/diagnostics/ac-1/health", user).params, ["ac-1"]);
+  assert.equal(resolveRoute("#/diagnostics/ac-1/health/x", user).redirect, "#/");
 });
 
 test("step 1 checks id, name, IPv4, profile and protocol version (BR6.1)", () => {
@@ -419,4 +423,37 @@ test("new device: profile names and function labels", () => {
   assert.equal(functionLabel(i18n, "power"), "zasilanie");
   assert.equal(functionLabel(i18n, "features.humidity_current"), "wilgotność");
   assert.equal(functionLabel(i18n, "features.unknown_thing"), "unknown_thing");
+});
+
+test("device health: values, times and journal lines", () => {
+  assert.equal(shown(null), "-");
+  assert.equal(shown(undefined), "-");
+  assert.equal(shown("cool"), "cool");
+  assert.equal(shown(22.5), "22.5");
+  assert.equal(shown({ a: 1 }), '{"a":1}');
+  assert.equal(seconds(null), "-");
+  assert.equal(seconds(420), "420 ms");
+  assert.equal(seconds(1250), "1.25 s");
+  assert.equal(seconds(12_340), "12.3 s");
+  const i18n = new I18n("pl", {
+    "source.supla": "SUPLA",
+    "source.external": "poza bramką",
+    "conn.auth_error": "błąd klucza",
+    "conn.online": "połączony",
+    "health.command_status.timeout": "brak potwierdzenia",
+    "health.journal_command": "{source}: {changes} – {status} po {s} s",
+    "health.journal_state": "{source}: {changes}",
+    "health.journal_dp": "{changes}",
+    "health.journal_connection_error": "{state} ({kind})",
+  });
+  const command = { ts: 0, kind: "command", data: { source: "supla", changes: { power: true }, status: "timeout", duration_ms: 10_000 } };
+  assert.equal(journalText(i18n, command), "SUPLA: power=true – brak potwierdzenia po 10.0 s");
+  const state = { ts: 0, kind: "state", data: { source: "external", changed: { mode: "cool", target_temperature: 22 } } };
+  assert.equal(journalText(i18n, state), "poza bramką: mode=cool, target_temperature=22");
+  assert.equal(journalText(i18n, { ts: 0, kind: "dp", data: { changed: { 1: false } } }), "1=false");
+  assert.equal(journalText(i18n, { ts: 0, kind: "connection", data: { state: "online" } }), "połączony");
+  const lost = { ts: 0, kind: "connection", data: { state: "auth_error", error_kind: "auth" } };
+  assert.equal(journalText(i18n, lost), "błąd klucza (auth)");
+  // an unknown status keeps its raw value
+  assert.match(journalText(i18n, { ...command, data: { ...command.data, status: "new_status" } }), /new_status/);
 });

@@ -8,6 +8,31 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- Panel: device health screen (S9, `#/diagnostics/{id}/health`, password
+  only) with the connection quality (answer times, errors by kind,
+  reconnections, an availability bar of 1 h to 7 days), a timed connection
+  check that reconnects an offline device, a new `local_key`, Tuya id or
+  address for a panel device without losing its SUPLA channels (an offline
+  device is tested first), the device, the gateway and SUPLA side by side
+  (confirmed, wanted and published fields; planned against registered
+  channels) and the device journal (commands with result and confirmation
+  time, state changes with their source, raw DP changes, connection
+  changes; 7 days, filter, CSV).
+- Panel: support bundle (ZIP: status, recent errors, per device quality,
+  comparison and 24 h of journal), anonymised and redacted.
+- API: `GET /devices/{id}/journal`, `/journal/export`, `/quality`,
+  `/comparison`, `POST /devices/{id}/check-connection`,
+  `POST /devices/{id}/connection`, `GET /diagnostics/bundle`.
+
+### Changed
+
+- `data/history.sqlite3` gets the table `events` (the journal, kept 7 days);
+  the history settings switch it on and off.
+- Light theme: the success colour is darker (contrast of the badges in
+  tables).
+
 ## [0.1.6] - 2026-12-17
 
 Temperature history, the "New device" wizard and a quick start for SUPLA

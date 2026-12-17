@@ -38,6 +38,13 @@ API_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/devices/{id}/history", "get_history"),
     ("GET", "/devices/{id}/history/export", "export_history"),
     ("POST", "/devices/{id}/profile", "change_device_profile"),
+    ("GET", "/devices/{id}/journal", "get_journal"),
+    ("GET", "/devices/{id}/journal/export", "export_journal"),
+    ("GET", "/devices/{id}/quality", "get_quality"),
+    ("GET", "/devices/{id}/comparison", "get_comparison"),
+    ("POST", "/devices/{id}/check-connection", "check_connection"),
+    ("POST", "/devices/{id}/connection", "update_connection"),
+    ("GET", "/diagnostics/bundle", "support_bundle"),
     ("POST", "/discovery", "discover_devices"),
     ("GET", "/diagnostics/{id}/onboarding", "onboarding"),
     ("GET", "/diagnostics/{id}/report", "device_report"),
@@ -74,6 +81,13 @@ PASSWORD_ONLY: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/diagnostics/{id}/onboarding"),
         ("GET", "/diagnostics/{id}/report"),
         ("POST", "/diagnostics/capture/{capture_id}/profile"),
+        ("GET", "/devices/{id}/journal"),
+        ("GET", "/devices/{id}/journal/export"),
+        ("GET", "/devices/{id}/quality"),
+        ("GET", "/devices/{id}/comparison"),
+        ("POST", "/devices/{id}/check-connection"),
+        ("POST", "/devices/{id}/connection"),
+        ("GET", "/diagnostics/bundle"),
     }
 )
 """BR2.1: S5, S6 and S7 need a panel password (403 ``password_required`` without)."""

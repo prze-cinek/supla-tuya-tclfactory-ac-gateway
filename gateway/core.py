@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import re
 import sqlite3
@@ -61,8 +62,10 @@ from gateway.history import (
     SAMPLE_S,
     HistorySettings,
     HistoryStore,
+    availability,
     sample_from_state,
 )
+from gateway.journal import JournalRecorder
 from gateway.observability.errors import ErrorEvent, ErrorLog
 from gateway.observability.redaction import RedactionList
 from gateway.observability.status import (
@@ -128,9 +131,11 @@ from gateway.state.model import (
     ConnectionState,
     CoreError,
     DeviceBusyError,
+    DeviceOfflineError,
     DeviceView,
     RawDpsSnapshot,
     ResetResult,
+    SubscriptionOverflowError,
     UnknownDeviceError,
 )
 from gateway.state.statesync import (
@@ -150,6 +155,11 @@ LOG = logging.getLogger("gateway.core")
 HISTORY_SOURCE = "history"
 
 YAML_DEFINED = "device defined in gateway.yaml; edit the file and restart"
+REGISTERED_CHANNELS_FILE = "channels-registered.json"
+FIXED_CHANNEL_OFFSETS = 2
+"""Offsets 0 (HVAC) and 1 (thermometer) are planned apart from the extra channels."""
+CHECK_WAIT_FACTOR = 3
+CHECK_POLL_S = 0.5
 PROFILE_FILE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{1,63}")
 MIN_DISCOVERY_S = 1
 MAX_DISCOVERY_S = 60
@@ -390,6 +400,7 @@ class CoreRuntime:
         self.history: HistoryStore | None = None
         """Temperature and humidity history (``data/history.sqlite3``); ``None`` when off."""
         self._history_task: asyncio.Task[None] | None = None
+        self._journal_task: asyncio.Task[None] | None = None
         self._devices: dict[str, DeviceConfig] = {}
         self._rejected: list[RejectedDevice] = []
         self._hashes: dict[str, str] = {}
@@ -640,16 +651,22 @@ class CoreRuntime:
         return build
 
     def start(self) -> None:
-        self._sync().start()
+        sync = self._sync()
+        if self.history is not None:
+            recorder = JournalRecorder(self.history, self._now_ms)
+            sync.command_observer = recorder.on_command
+            self._journal_task = asyncio.create_task(self._record_journal(recorder))
+        sync.start()
         if self.history is not None:
             self._history_task = asyncio.create_task(self._record_history())
 
     async def close(self) -> None:
-        if self._history_task is not None:
-            self._history_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._history_task
-            self._history_task = None
+        for task in (self._history_task, self._journal_task):
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+        self._history_task = self._journal_task = None
         if self.sync is not None:
             await self.sync.stop()
         if self.history is not None:
@@ -720,6 +737,69 @@ class CoreRuntime:
             samples += 1
             if samples % per_flush == 0:
                 await self.flush_history(prune=samples % per_prune == 0)
+
+    def _now_ms(self) -> int:
+        return int(self.clock.now().timestamp() * 1000)
+
+    async def _record_journal(self, recorder: JournalRecorder) -> None:
+        """Every core event into the journal; a new subscription after an overflow."""
+        sync = self._sync()
+        while True:
+            subscription = sync.subscribe(raw=True)
+            try:
+                async for event in subscription:
+                    recorder.on_event(event)
+            except SubscriptionOverflowError:
+                LOG.warning("journal fell behind the events, subscribing again")
+            finally:
+                subscription.close()
+
+    async def device_journal(
+        self, device_id: str, start_ms: int, end_ms: int, kinds: tuple[str, ...]
+    ) -> list[dict[str, Any]] | None:
+        """Journal entries of the window, newest first; ``None`` when the history is off."""
+        self._sync().device_state(device_id)
+        store = self.history
+        if store is None:
+            return None
+        return await asyncio.to_thread(store.events, device_id, start_ms, end_ms, kinds)
+
+    async def connection_quality(self, device_id: str, hours: int) -> dict[str, Any]:
+        """Call times, failures, reconnections and the availability of the last ``hours``."""
+        sync = self._sync()
+        state = sync.device_state(device_id)
+        now_ms = self._now_ms()
+        start_ms = now_ms - hours * 3_600_000
+        result: dict[str, Any] = {
+            "connection_state": state.connection_state.value,
+            "protocol_version": state.protocol_version,
+            "last_read_at": state.last_read_at,
+            "error_kind": state.error_kind.value if state.error_kind is not None else None,
+            "hint": state.hint,
+            "calls": sync.call_stats(device_id),
+            "hours": hours,
+            "from": start_ms,
+            "to": now_ms,
+            "availability": None,
+            "online_share": None,
+            "disconnects": None,
+        }
+        store = self.history
+        if store is None:
+            return result
+        events, first = await asyncio.to_thread(
+            lambda: (
+                store.events(device_id, start_ms, now_ms, ("connection",)),
+                store.last_event(device_id, "connection", start_ms),
+            )
+        )
+        stretches = availability(events, first, start_ms, now_ms)
+        known = sum(end - begin for begin, end, _ in stretches)
+        online = sum(end - begin for begin, end, value in stretches if value == "online")
+        result["availability"] = stretches
+        result["online_share"] = round(online / known, 4) if known else None
+        result["disconnects"] = sum(1 for event in events if event["data"].get("state") != "online")
+        return result
 
     async def device_history(self, device_id: str, start: int, end: int) -> dict[str, Any] | None:
         """Averaged points of the window, or ``None`` when the history is off."""
@@ -942,6 +1022,213 @@ class CoreRuntime:
         self._sync().add_device(spec)
         LOG.info("device profile changed device=%s profile=%s", device_id, profile_id)
         return self._view(device_id)
+
+    # --- diagnostics of a configured device ----------------------------------------------
+
+    def device_comparison(self, device_id: str) -> dict[str, Any]:
+        """The device, the gateway and SUPLA side by side (the panel's comparison card)."""
+        sync = self._sync()
+        state = sync.full_state(device_id)
+        view = next((item for item in self.snapshot() if item.device_id == device_id), None)
+        raw = sync.last_raw(device_id)
+        published = state.last_published_state
+        names = sorted(
+            set(state.confirmed_state) | set(state.pending_state) | set(state.desired_state)
+        )
+        fields = []
+        for name in names:
+            confirmed = state.confirmed_state.get(name)
+            sent = None if published is None else published.get(name)
+            if name in state.pending_state:
+                status = "pending"
+            elif published is None or sent != confirmed:
+                status = "not_published"
+            elif name in state.desired_state and state.desired_state[name] != confirmed:
+                status = "differs"
+            else:
+                status = "ok"
+            fields.append(
+                {
+                    "field": name,
+                    "device": confirmed,
+                    "desired": state.desired_state.get(name),
+                    "pending": state.pending_state.get(name),
+                    "published": sent,
+                    "status": status,
+                }
+            )
+        gateway = self.status()
+        return {
+            "device": {
+                "connection_state": state.connection_state.value,
+                "last_read_at": state.last_read_at,
+                "raw_read_at": raw.read_at if raw is not None else None,
+                "dps": dict(raw.dps) if raw is not None else None,
+            },
+            "fields": fields,
+            "supla": {
+                "cloud_connection": gateway.supla.get("cloud_connection"),
+                "registration": gateway.supla.get("registration"),
+                "bridge_connected": gateway.bridge_connected,
+                "diagnostic_only": bool(view and view.diagnostic_only),
+                "bridge_excluded": bool(view and view.bridge_excluded),
+                "channels": self._channel_check(view),
+            },
+        }
+
+    def _channel_check(self, view: DeviceView | None) -> list[dict[str, Any]]:
+        """Planned channels of the device against ``channels-registered.json``."""
+        if view is None or view.diagnostic_only or view.bridge_excluded:
+            return []
+        planned = [(0, "hvac")]
+        if view.channel_size >= 2:
+            planned.append((1, "thermometer"))
+        planned += [
+            (extra.offset, extra.function)
+            for extra in view.extra_channels
+            if extra.offset >= FIXED_CHANNEL_OFFSETS
+        ]
+        registered = self._registered_channels()
+        rows = []
+        for offset, role in planned:
+            number = view.channel_first + offset
+            entry = None if registered is None else registered.get(number)
+            if registered is None:
+                check = "unknown"
+            elif entry is None:
+                check = "missing"
+            elif entry.get("subdevice_id") != view.subdevice_id:
+                check = "conflict"
+            else:
+                check = "ok"
+            rows.append({"number": number, "role": role, "status": check})
+        return rows
+
+    def _registered_channels(self) -> dict[int, dict[str, Any]] | None:
+        """``channels-registered.json`` of the SUPLA process by number; ``None``: unreadable."""
+        path = self.paths.data_dir / "supla" / REGISTERED_CHANNELS_FILE
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            return None
+        channels = document.get("channels") if isinstance(document, dict) else None
+        if not isinstance(channels, list):
+            return None
+        return {
+            int(item["number"]): item
+            for item in channels
+            if isinstance(item, dict) and isinstance(item.get("number"), int)
+        }
+
+    async def check_connection(self, device_id: str) -> dict[str, Any]:
+        """A fresh read of an online device (timed), or a reconnection of an offline one."""
+        sync = self._sync()
+        state = sync.device_state(device_id)
+        started = self.clock.monotonic()
+        if state.connection_state is ConnectionState.ONLINE:
+            try:
+                snapshot = await sync.read_dps(device_id)
+            except (DeviceOfflineError, DeviceBusyError) as error:
+                return self._check_result(device_id, "read_failed", started, str(error))
+            return self._check_result(device_id, "read", started, None, len(snapshot.dps))
+        await sync.reset_device(device_id)
+        polls = int(CHECK_WAIT_FACTOR * self._config().transport_call_s / CHECK_POLL_S) + 1
+        for _ in range(polls):
+            if sync.device_state(device_id).connection_state is ConnectionState.ONLINE:
+                return self._check_result(device_id, "reconnected", started, None)
+            await asyncio.sleep(CHECK_POLL_S)
+        return self._check_result(device_id, "still_offline", started, None)
+
+    def _check_result(
+        self,
+        device_id: str,
+        outcome: str,
+        started: float,
+        detail: str | None,
+        dps_count: int | None = None,
+    ) -> dict[str, Any]:
+        state = self._sync().device_state(device_id)
+        return {
+            "outcome": outcome,
+            "ok": outcome in ("read", "reconnected"),
+            "duration_ms": round((self.clock.monotonic() - started) * 1000),
+            "dps_count": dps_count,
+            "connection_state": state.connection_state.value,
+            "protocol_version": state.protocol_version,
+            "error_kind": state.error_kind.value if state.error_kind is not None else None,
+            "hint": state.hint,
+            "detail": detail,
+        }
+
+    async def update_connection(
+        self,
+        device_id: str,
+        *,
+        local_key: str | None = None,
+        tuya_device_id: str | None = None,
+        address: str | None = None,
+    ) -> dict[str, Any]:
+        """New ``local_key`` (after pairing again in the app) or address of a panel device.
+
+        The channels and the SubDeviceId stay. An offline device is probed
+        with the new values first and nothing is saved when the probe fails;
+        an online one already has a working connection, so a probe would
+        compete with it: the values are saved and the device reconnects.
+        """
+        device = self._devices.get(device_id)
+        if device is None:
+            raise UnknownDeviceError(f"device {device_id} is not configured")
+        if device.origin is DeviceOrigin.YAML:
+            raise CoreValidationError(YAML_DEFINED)
+        if not (local_key or tuya_device_id or address):
+            raise CoreValidationError(
+                "nothing to change", [ValidationIssue("local_key", "a new key or address")]
+            )
+        store = self._secret_store()
+        if store.status is StoreStatus.LOCKED:
+            raise SecretStoreLockedError("secret store locked")
+        self._panel_writable()
+        stored = store.get(device_id)
+        new_id = tuya_device_id or (stored.tuya_device_id if stored is not None else "")
+        new_key = local_key or (stored.local_key if stored is not None else "")
+        candidate = NewDevice(
+            device_id,
+            device.name,
+            device.profile_id,
+            address or device.address,
+            new_id,
+            new_key,
+            device.protocol_version,
+        )
+        self._validate_new(candidate)
+        sync = self._sync()
+        probe: TestConnectionResult | None = None
+        if sync.device_state(device_id).connection_state is not ConnectionState.ONLINE:
+            probe = await self.test_connection(candidate)
+            if not probe.ok:
+                return {"saved": False, "probe": probe.to_dict()}
+        moved = replace(device, address=candidate.address)
+        secrets_changed = stored is None or (new_id, new_key) != (
+            stored.tuya_device_id,
+            stored.local_key,
+        )
+        if secrets_changed:
+            await self.writer.run(lambda: store.put(device_id, new_id, new_key))
+        if moved != device:
+            data = self._panel_devices(extra=moved, without=device_id)
+            await self.writer.run(lambda: self._write_panel(data))
+            self._devices[device_id] = moved
+        builder = self._builder(moved, DeviceSecrets(new_id, new_key))
+        await sync.replace_transport(device_id, moved, builder)
+        LOG.info(
+            "device connection updated device=%s key=%s address=%s",
+            device_id,
+            "changed" if secrets_changed else "same",
+            "changed" if moved != device else "same",
+        )
+        return {"saved": True, "probe": probe.to_dict() if probe is not None else None}
 
     def _protocol_version(self, device_id: str) -> str | None:
         """The detected version, else the configured one (``auto`` gives ``None``)."""

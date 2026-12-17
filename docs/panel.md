@@ -198,3 +198,10 @@ changes.
   profile to `data/profiles/`. A saved profile passes the same validation as
   the image profiles, never replaces one (an existing id is refused) and
   follows the write rule (levels 1-3 only).
+- **New key from the panel, journal and support bundle.** With a password, a
+  logged-in user can replace the `local_key`, Tuya id or address of a panel
+  device (S9); the key goes only to the encrypted store and is never sent
+  back. The journal keeps DP values and commands for 7 days in
+  `data/history.sqlite3` (only the panel's device id). The support bundle is
+  anonymised (no Tuya ids, keys, MAC or IP addresses) and redacted, but it
+  holds device names and states: the user decides whom to send it.

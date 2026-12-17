@@ -459,11 +459,12 @@ conditioner did it.
 | `docker compose ps` does not show `healthy`, the container restarts | `docker compose logs --tail 50`. Code 78 and the word `chown`: repeat D5 and `docker compose up -d`. A `gateway.yaml` error: compare the file with D3 (indentation is spaces) |
 | The panel does not open | Check the address and port `9040`, that the computer is in the same network and that `.env` has `GATEWAY_PANEL_PASSWORD` (without a password the panel works only on the gateway computer itself) |
 | "Search the network" finds nothing | The air conditioner must be powered and in the same network (not a guest network). The firewall of the computer must let UDP 6666, 6667 and 7000 through. Add the device by hand with the address from the router |
-| Connection test: "Wrong local key" | The key changed after a new pairing or has a typo. Read it again (B4). In the panel remove the device and add it again |
+| Connection test: "Wrong local key" | The key changed after a new pairing or has a typo. Read it again (B4). For a device that already works: Diagnostics → **Device health and journal** → **Change key or address** (the SUPLA channels stay) |
 | Connection test: "No answer at …" | Wrong IP address, or the air conditioner got another address. Check the address in the router and set the DHCP reservation (B5) |
 | "The protocol version could not be found" | Go back to step 1 of the add window and choose the version yourself: `3.3`, then `3.4`, then `3.5` |
 | The device works on and off while Smart Life is open | Close Smart Life on the phones at home; the app may hold the local connection |
 | The air conditioner is not in the device list of the Tuya project (B3) | The project has another region than the Smart Life account, or the air conditioner is in the maker's app (part A) |
+| A command from SUPLA "jumps back" or the air conditioner sometimes does not react | Diagnostics → **Device health and journal**: the journal shows each command with its result and confirmation time, the availability bar shows breaks in the connection. Attach the **Support bundle** to a problem report |
 | The gateway does not appear in SUPLA | Turn on the registration of new devices in SUPLA Cloud and run `docker compose restart`; check `SUPLA_EMAIL` and `SUPLA_SERVER` |
 
 More cases: `docs/user/troubleshooting.md`.

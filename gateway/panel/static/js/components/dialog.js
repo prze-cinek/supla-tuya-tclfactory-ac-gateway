@@ -57,8 +57,11 @@ export function createModal(options) {
  *   confirmLabel: string,
  *   testid: string,
  *   requireTypedId?: string,
+ *   fields?: HTMLElement[],
+ *   primary?: boolean,
  *   onConfirm: (typed: string) => Promise<string | null>
- * }} options `onConfirm` resolves to an error text, or `null` to close.
+ * }} options `onConfirm` resolves to an error text, or `null` to close; `fields`
+ * (form fields) follow the text, `primary` gives a plain confirm button.
  */
 export function openConfirmDialog(i18n, options) {
   const modal = createModal({ role: "alertdialog", testid: options.testid, onCancel: () => true });
@@ -72,7 +75,7 @@ export function openConfirmDialog(i18n, options) {
   });
   const confirm = h("button", {
     type: "button",
-    class: "btn btn-danger",
+    class: options.primary ? "btn btn-primary" : "btn btn-danger",
     "data-testid": `${options.testid}-confirm`,
     text: options.confirmLabel,
   });
@@ -82,6 +85,7 @@ export function openConfirmDialog(i18n, options) {
   const children = [
     h("h2", { id: modal.titleId, text: options.title }),
     ...options.body.map((text) => h("p", { text })),
+    ...(options.fields ?? []),
   ];
   if (options.requireTypedId !== undefined) {
     const inputId = uid("confirm-id");

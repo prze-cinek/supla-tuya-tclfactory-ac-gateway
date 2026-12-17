@@ -2,7 +2,8 @@
 // follow `raw_dps` of a second stream `/events?raw_device={id}`; a changed row
 // says "zmieniono" for 3 s. Row changes are not announced (aria-live).
 // The tools menu opens the capture wizard in one of its modes (discover,
-// verify the reading, verify the writing, energy).
+// verify the reading, verify the writing, energy), the device health screen
+// (connection, comparison with SUPLA, journal) and the support bundle.
 
 import { h, icon, render, timeText, uid } from "../components/dom.js";
 import { dataTable } from "../components/table.js";
@@ -60,6 +61,20 @@ export function createDiagnosticsScreen(ctx) {
     );
   const wizard = toolCard("discover", "diagnostics-capture-link", "diag.wizard");
   const tools = TOOLS.slice(1).map((mode) => toolCard(mode, `diagnostics-tool-${mode}`, `diag.tool.${mode}`));
+  const health = h(
+    "a",
+    { class: "tool-card", "data-testid": "diagnostics-health" },
+    icon("activity"),
+    h("span", { class: "tool-title", text: i18n.t("diag.tool.health") }),
+    h("span", { class: "tool-desc", text: i18n.t("diag.tool_desc.health") }),
+  );
+  const bundle = h(
+    "a",
+    { class: "tool-card", href: "/api/v1/diagnostics/bundle", download: true, "data-testid": "diagnostics-bundle" },
+    icon("download"),
+    h("span", { class: "tool-title", text: i18n.t("diag.tool.bundle") }),
+    h("span", { class: "tool-desc", text: i18n.t("diag.tool_desc.bundle") }),
+  );
   const toolsId = uid("diag-tools");
   const tableArea = h("div", { class: "dps-area", "data-testid": "dps-area" });
   const el = h(
@@ -88,8 +103,10 @@ export function createDiagnosticsScreen(ctx) {
           h("span", { class: "tool-title", text: i18n.t("diag.tool.new_device") }),
           h("span", { class: "tool-desc", text: i18n.t("diag.tool_desc.new_device") }),
         ),
+        health,
         wizard,
         ...tools,
+        bundle,
       ),
     ),
     tableArea,
@@ -144,6 +161,7 @@ export function createDiagnosticsScreen(ctx) {
     selected = deviceId;
     ctx.memory.set("diagDevice", deviceId);
     wizard.setAttribute("href", `#/diagnostics/${encodeURIComponent(deviceId)}/capture`);
+    health.setAttribute("href", `#/diagnostics/${encodeURIComponent(deviceId)}/health`);
     for (const tool of tools) {
       tool.setAttribute("href", `#/diagnostics/${encodeURIComponent(deviceId)}/capture/${tool.dataset.mode}`);
     }

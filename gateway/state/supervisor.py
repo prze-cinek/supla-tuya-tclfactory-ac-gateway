@@ -33,6 +33,7 @@ import itertools
 import logging
 import queue
 import threading
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -49,6 +50,8 @@ from gateway.transport.base import (
 )
 
 LOG = logging.getLogger("gateway.state.supervisor")
+
+CALL_SAMPLES = 100
 
 TransportCall = Callable[[TuyaTransport], Any]
 STOP_WAIT_S = 5.0
@@ -68,6 +71,41 @@ class SupervisorHost(Protocol):
     def supervisor_connection(self, device_id: str, generation: int) -> None: ...
 
     def supervisor_thread_exited(self, device_id: str, ident: int) -> None: ...
+
+
+@dataclass
+class CallStats:
+    """Transport calls of one device across supervisors (the panel's connection quality).
+
+    ``durations_ms`` holds the last ``CALL_SAMPLES`` successful calls;
+    ``failures`` counts failed calls by error kind; ``connects`` counts
+    (re)connections since the gateway started.
+    """
+
+    durations_ms: deque[float] = field(default_factory=lambda: deque(maxlen=CALL_SAMPLES))
+    calls: int = 0
+    failures: dict[str, int] = field(default_factory=dict)
+    connects: int = 0
+
+    def call(self, duration_ms: float, ok: bool) -> None:
+        self.calls += 1
+        if ok:
+            self.durations_ms.append(duration_ms)
+
+    def failed(self, kind: str) -> None:
+        self.failures[kind] = self.failures.get(kind, 0) + 1
+
+    def to_dict(self) -> dict[str, Any]:
+        ordered = sorted(self.durations_ms)
+        return {
+            "calls": self.calls,
+            "connects": self.connects,
+            "failures": dict(sorted(self.failures.items())),
+            "last_ms": round(self.durations_ms[-1]) if ordered else None,
+            "median_ms": round(ordered[len(ordered) // 2]) if ordered else None,
+            "max_ms": round(ordered[-1]) if ordered else None,
+            "samples": len(ordered),
+        }
 
 
 @dataclass(frozen=True)
@@ -191,6 +229,8 @@ class DeviceSupervisor:
         self.call_started_at: float | None = None
         self.abandoned = False
         self.calls = 0
+        self.stats: CallStats | None = None
+        """Set by StateSync: the device's call statistics, kept across generations."""
         self._jobs: list[_Job] = []
         self._sequence = itertools.count()
         self._wake = asyncio.Event()
@@ -358,12 +398,17 @@ class DeviceSupervisor:
     async def _call(self, call: TransportCall, *, rate_limited: bool = True) -> Any:
         if rate_limited:
             await self._rate_limit()
-        self.call_started_at = self.clock.monotonic()
+        started = self.call_started_at = self.clock.monotonic()
         self.calls += 1
+        ok = False
         try:
-            return await self.thread.submit(call)
+            result = await self.thread.submit(call)
+            ok = True
+            return result
         finally:
             self.call_started_at = None
+            if self.stats is not None:
+                self.stats.call((self.clock.monotonic() - started) * 1000, ok)
             if rate_limited:
                 self._last_call_end = self.clock.monotonic()
 
@@ -378,6 +423,8 @@ class DeviceSupervisor:
 
     async def _failed(self, error: BaseException) -> None:
         kind = error_kind(error)
+        if self.stats is not None:
+            self.stats.failed(kind.value)
         before = self.tracker.state
         now = self.clock.monotonic()
         delay = self.tracker.failed(now, kind)

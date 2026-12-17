@@ -151,6 +151,25 @@ class PanelCore(Protocol):
         self, device_id: str, after: int, end: int
     ) -> list[tuple[Any, ...]]: ...
 
+    async def device_journal(
+        self, device_id: str, start_ms: int, end_ms: int, kinds: tuple[str, ...]
+    ) -> list[dict[str, Any]] | None: ...
+
+    async def connection_quality(self, device_id: str, hours: int) -> dict[str, Any]: ...
+
+    def device_comparison(self, device_id: str) -> dict[str, Any]: ...
+
+    async def check_connection(self, device_id: str) -> dict[str, Any]: ...
+
+    async def update_connection(
+        self,
+        device_id: str,
+        *,
+        local_key: str | None = None,
+        tuya_device_id: str | None = None,
+        address: str | None = None,
+    ) -> dict[str, Any]: ...
+
 
 # --- errors ------------------------------------------------------------------------
 

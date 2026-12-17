@@ -65,6 +65,7 @@ WSL: zob. punkt 8 w `docs/user/install.pl.md`.
 | S5 Diagnostyka | surowe punkty danych jednego urządzenia na żywo, tylko odczyt; karty „Narzędzia diagnostyczne” otwierają kreator jako odkrywanie funkcji, weryfikację odczytu, weryfikację zapisu albo pomiar energii |
 | S6 Kreator diagnostyczny | kreator capture, ten sam co `gateway capture`, z trybami; na końcu „Porównaj z profilem” (zob. `docs/user/device-discovery-and-capture.pl.md`) |
 | S7 Urządzenia | lista urządzeń, dodanie urządzenia (adres, profil, protokół, `device_id`, `local_key`), usunięcie urządzenia dodanego w panelu; „Nowy model” otwiera S8 |
+| S9 Stan urządzenia | jakość połączenia (czasy odpowiedzi, błędy, ponowne połączenia, pasek dostępności), sprawdzenie połączenia, nowy `local_key` albo adres urządzenia z panelu, porównanie urządzenia, bramki i SUPLI oraz dziennik urządzenia (zob. niżej) |
 | S8 Nowe urządzenie | prowadzona ścieżka dla modelu bez profilu: wyszukanie w sieci, dodanie jako nieznany model, porównanie ze znanymi profilami, lista funkcji, zapis profilu i przełączenie, raport do udostępnienia (zob. niżej) |
 
 Paski na górze informują o braku hasła, utracie połączenia z bramką albo o
@@ -128,6 +129,31 @@ Warto wiedzieć:
   `diagnostic-only`; dostaje wtedy kanały SUPLA w swoim zakresie kanałów.
   Urządzenie z `gateway.yaml` zmienia profil w pliku (restart). Wyszukiwanie
   i kreator nigdy nie zapisują niczego do klimatyzatora.
+- **Stan i dziennik urządzenia** (S9, wymaga hasła panelu; karta „Stan i
+  dziennik urządzenia” w S5 dla wybranego urządzenia):
+  - *Połączenie*: stan, protokół, typowy i najdłuższy czas odpowiedzi,
+    zapytania, połączenia i błędy od startu oraz dostępność z ostatniej
+    godziny do 7 dni jako pasek (zielony połączony, czerwony brak połączenia
+    albo błąd klucza, żółty łączenie). „Sprawdź połączenie” odczytuje
+    urządzenie i podaje czas; rozłączone urządzenie łączy ponownie.
+    „Zmień klucz lub adres” (urządzenie dodane w panelu) przyjmuje nowy
+    `local_key` po ponownym parowaniu w Smart Life, nowy adres IP albo nowy
+    identyfikator Tuya. Kanały w SUPLI zostają. Rozłączone urządzenie jest
+    najpierw testowane z nowymi danymi i nic nie jest zapisywane, gdy test
+    się nie uda.
+  - *Urządzenie, bramka i SUPLA*: dla każdej funkcji wartość potwierdzona
+    przez klimatyzator, wartość, którą chce ustawić bramka, i wysłana do
+    SUPLI oraz to, czy planowane kanały SUPLA są zarejestrowane.
+  - *Dziennik*: komendy z SUPLI i panelu z wynikiem i czasem do
+    potwierdzenia przez urządzenie, zmiany stanu ze źródłem (SUPLA, panel,
+    poza bramką: pilot albo Smart Life), zmiany surowych DP i połączenia.
+    Trzymany 7 dni w `data/history.sqlite3` (wyłączony przez
+    `GATEWAY_HISTORY_DAYS=0`), filtr rodzajów, pobieranie CSV.
+- **Paczka dla zgłoszenia** (karta w S5): ZIP ze stanem bramki, ostatnimi
+  błędami i dla każdego urządzenia jakością połączenia, porównaniem i
+  dziennikiem z 24 godzin. Identyfikatory urządzeń, klucze, adresy MAC i IP
+  są usunięte; przejrzyj ją przed udostępnieniem. Logu kontenera w niej nie
+  ma.
 
 <!-- section: https -->
 ## 4. HTTPS (opcjonalnie)

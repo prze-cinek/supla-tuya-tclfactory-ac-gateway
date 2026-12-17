@@ -88,7 +88,7 @@ from gateway.state.model import (
     flatten_changes,
     nest_state,
 )
-from gateway.state.supervisor import DeviceSupervisor, SupervisorSettings
+from gateway.state.supervisor import CallStats, DeviceSupervisor, SupervisorSettings
 from gateway.state.tracker import HUNG_HINT, Backoff, ConnectionTracker
 from gateway.state.watchdog import AbandonedThreads, HangWatchdog, Watched
 from gateway.transport.base import Dps, TransportError, TuyaTransport
@@ -245,6 +245,8 @@ class _Device:
     close_timer: asyncio.Task[None] | None = None
     writes: dict[str, tuple[WriteBatch, asyncio.Future[Any]]] = field(default_factory=dict)
     """Write jobs of closed batches by ``batch_id`` until they end (cancelled when stale)."""
+    stats: CallStats = field(default_factory=CallStats)
+    """Transport call statistics across supervisor generations (connection quality)."""
 
     @property
     def device_id(self) -> str:
@@ -280,6 +282,8 @@ class StateSync:
             self._devices[spec.config.device_id] = self._record(spec)
         self._memory = CommandMemory()
         self._subscribers: list[Subscription] = []
+        self.command_observer: Callable[[Command, int], None] | None = None
+        """Called with every finished command and its duration (the core's journal)."""
         self._timers: set[asyncio.Task[None]] = set()
         self.abandoned = AbandonedThreads()
         self.watchdog = HangWatchdog(
@@ -350,6 +354,7 @@ class StateSync:
             self.clock,
             self.random,
         )
+        supervisor.stats = record.stats
         record.supervisor = supervisor
         supervisor.start()
         self._sync_connection(record)
@@ -743,7 +748,21 @@ class StateSync:
                 duration,
                 command.superseded_by or "",
             )
+        if self.command_observer is not None:
+            duration_ms = (self.clock.monotonic() - command.created_monotonic) * 1000
+            try:
+                self.command_observer(command, round(duration_ms))
+            except Exception:  # the journal must never break a command
+                LOG.exception("command observer failed device=%s", command.device_id)
         self._publish(CommandResultEvent(record.device_id, result))
+
+    def call_stats(self, device_id: str) -> dict[str, Any]:
+        """The device's transport call statistics (``CallStats.to_dict``)."""
+        return self._require(device_id).stats.to_dict()
+
+    def full_state(self, device_id: str) -> DeviceState:
+        """The full state model of a device (confirmed, pending, last published)."""
+        return self._require(device_id).state
 
     def _end_pending(self, record: _Device, status: CommandStatus) -> None:
         """End every command of the device that has no result yet (offline, removed, stop)."""
@@ -769,6 +788,7 @@ class StateSync:
             return
         if protocol_version:
             record.state.protocol_version = protocol_version
+        record.stats.connects += 1
         self._sync_connection(record, force=True)
         LOG.info("device online device=%s generation=%d", device_id, generation)
         self._apply_reading(record, dps, full=True)
@@ -903,6 +923,24 @@ class StateSync:
             )
             return
         self._start_supervisor(record, fresh=False)
+
+    def last_raw(self, device_id: str) -> RawDpsSnapshot | None:
+        """The last raw DPS the device reported, without a new read."""
+        return self._require(device_id).raw
+
+    async def replace_transport(
+        self, device_id: str, config: DeviceConfig, factory: TransportFactory
+    ) -> ResetResult:
+        """New secrets or address: the same channels, a new supervisor (``reset_device``)."""
+        record = self._require(device_id)
+        record.spec = replace(
+            record.spec,
+            config=config,
+            transport_factory=factory,
+            initial_state=ConnectionState.CONNECTING,
+            validation_error=None,
+        )
+        return await self.reset_device(device_id)
 
     async def reset_device(self, device_id: str) -> ResetResult:
         """A fresh supervisor with a new tracker, without restarting the gateway (C7 Admin)."""

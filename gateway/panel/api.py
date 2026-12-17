@@ -18,6 +18,7 @@ import io
 import json
 import re
 import uuid
+import zipfile
 from datetime import UTC, datetime
 from typing import Any
 
@@ -26,7 +27,7 @@ from aiohttp import web
 from gateway.core import NewDevice
 from gateway.diagnostics.anonymize import anonymize
 from gateway.diagnostics.capture_engine import dp_key
-from gateway.history import MAX_DAYS
+from gateway.history import JOURNAL_DAYS, JOURNAL_KINDS, JOURNAL_LIMIT, MAX_DAYS
 from gateway.panel.adapter import (
     ApiError,
     connection_result_dto,
@@ -699,4 +700,204 @@ async def capture_result(request: web.Request) -> web.StreamResponse:
         body=data,
         content_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+# --- diagnostics of a configured device (journal, quality, comparison, bundle) ------
+
+JOURNAL_COLUMNS = ("time", "kind", "details")
+QUALITY_HOURS = (1, 6, 24, 72, 168)
+BUNDLE_JOURNAL_HOURS = 24
+BUNDLE_JOURNAL_LIMIT = 500
+BUNDLE_ERRORS = 200
+BUNDLE_README = """\
+Diagnostic bundle of the SUPLA gateway for Tuya air conditioners.
+
+Made by the panel ({created}). Tuya device ids, keys, MAC and IP addresses
+were removed or replaced before the file was written, and the redaction list
+of the gateway ran over everything once more. Read it before you share it.
+
+status.json   the gateway status (versions, SUPLA connection, devices)
+errors.json   the most recent errors
+devices.json  per device: connection quality, the comparison of the
+              device, the gateway and SUPLA, and the journal of the last
+              {hours} hours (at most {limit} entries)
+
+The container log is not in the bundle. When asked for it, add the output of
+  docker compose logs --tail 500 gateway
+and read it first: the log is redacted too, but your network names are not.
+"""
+
+
+def _journal_kinds(request: web.Request) -> tuple[str, ...]:
+    raw = request.query.get("kinds")
+    if raw is None:
+        return JOURNAL_KINDS
+    kinds = tuple(item for item in raw.split(",") if item)
+    if not kinds or any(kind not in JOURNAL_KINDS for kind in kinds):
+        raise ApiError(422, "validation_error", "kinds")
+    return kinds
+
+
+def _journal_window(request: web.Request, now: int) -> tuple[int, int]:
+    start, end = _window(request, now)
+    if end - start > (JOURNAL_DAYS + 1) * DAY_S:
+        raise ApiError(422, "validation_error", "from")
+    return start, end
+
+
+async def get_journal(request: web.Request) -> web.StreamResponse:
+    """DP changes, state changes, commands and connection changes of a window, newest first."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _known_device(context, device_id)
+    start, end = _journal_window(request, int(context.clock.now().timestamp()))
+    kinds = _journal_kinds(request)
+    events = await context.core.device_journal(device_id, start * 1000, end * 1000 + 999, kinds)
+    body: dict[str, Any] = {
+        "enabled": events is not None,
+        "from": start,
+        "to": end,
+        "retention_days": JOURNAL_DAYS,
+        "limit": JOURNAL_LIMIT,
+        "events": events or [],
+        "truncated": events is not None and len(events) >= JOURNAL_LIMIT,
+    }
+    return json_response(body, context.redaction)
+
+
+async def export_journal(request: web.Request) -> web.StreamResponse:
+    """The journal of a window as CSV (local time of the gateway), oldest first."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _known_device(context, device_id)
+    start, end = _journal_window(request, int(context.clock.now().timestamp()))
+    kinds = _journal_kinds(request)
+    events = await context.core.device_journal(device_id, start * 1000, end * 1000 + 999, kinds)
+    rows: list[tuple[Any, ...]] = [JOURNAL_COLUMNS]
+    for event in reversed(events or []):
+        when = datetime.fromtimestamp(event["ts"] / 1000, UTC).astimezone()
+        details = json.dumps(event["data"], ensure_ascii=False, sort_keys=True)
+        rows.append((when.isoformat(timespec="milliseconds"), event["kind"], details))
+    text = context.redaction.redact(_csv_lines(rows).decode("utf-8"))
+    day = datetime.fromtimestamp(end, UTC).astimezone().date().isoformat()
+    safe_id = re.sub(r"[^A-Za-z0-9_-]", "_", device_id)
+    return web.Response(
+        text=text,
+        content_type="text/csv",
+        charset="utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="journal-{safe_id}-{day}.csv"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+async def get_quality(request: web.Request) -> web.StreamResponse:
+    """Call times, failures, reconnections and the availability of the last hours."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _known_device(context, device_id)
+    raw = request.query.get("hours", "24")
+    if not raw.isdigit() or int(raw) not in QUALITY_HOURS:
+        raise ApiError(422, "validation_error", "hours")
+    quality = await context.core.connection_quality(device_id, int(raw))
+    return json_response(quality, context.redaction)
+
+
+async def get_comparison(request: web.Request) -> web.StreamResponse:
+    """The device, the gateway and SUPLA side by side."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _known_device(context, device_id)
+    return json_response(context.core.device_comparison(device_id), context.redaction)
+
+
+async def check_connection(request: web.Request) -> web.StreamResponse:
+    """A timed read of an online device, or a reconnection of an offline one."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _known_device(context, device_id)
+    return json_response(await context.core.check_connection(device_id), context.redaction)
+
+
+async def update_connection(request: web.Request) -> web.StreamResponse:
+    """A new ``local_key`` (or Tuya id, or address) for a panel device; channels stay."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _configured(context, device_id)
+    body = await read_json(request)
+    values: dict[str, str | None] = {}
+    for name in ("local_key", "device_id", "address"):
+        value = body.get(name)
+        if value is not None and not isinstance(value, str):
+            raise ApiError(422, "validation_error", name)
+        values[name] = (value if name != "address" else value.strip()) if value else None
+    _require_unlocked(context)
+    result = await context.core.update_connection(
+        device_id,
+        local_key=values["local_key"],
+        tuya_device_id=values["device_id"],
+        address=values["address"],
+    )
+    return json_response(result, context.redaction)
+
+
+async def bundle_document(context: PanelContext) -> dict[str, Any]:
+    """Everything that goes into the support bundle, anonymised (no ids, keys, addresses)."""
+    core = context.core
+    now = int(context.clock.now().timestamp())
+    devices = []
+    for view in core.snapshot():
+        device_id = view.device_id
+        config = next((d for d in core.list_devices() if d.device_id == device_id), None)
+        journal = await core.device_journal(
+            device_id, (now - BUNDLE_JOURNAL_HOURS * 3600) * 1000, now * 1000, JOURNAL_KINDS
+        )
+        devices.append(
+            {
+                "device_id": device_id,
+                "profile_id": config.profile_id if config is not None else None,
+                "origin": config.origin if config is not None else None,
+                "diagnostic_only": view.diagnostic_only,
+                "quality": await core.connection_quality(device_id, 24),
+                "comparison": core.device_comparison(device_id),
+                "journal": (journal or [])[:BUNDLE_JOURNAL_LIMIT],
+            }
+        )
+    return {
+        "status": anonymize(core.status().to_dict(context.redaction)),
+        "errors": anonymize([event.to_dict() for event in core.recent_errors(BUNDLE_ERRORS)]),
+        "devices": anonymize(devices),
+    }
+
+
+async def support_bundle(request: web.Request) -> web.StreamResponse:
+    """A ZIP to attach to a problem report: status, errors, quality, comparison, journal."""
+    context = _context(request)
+    document = await bundle_document(context)
+    created = datetime.now(UTC)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "README.txt",
+            BUNDLE_README.format(
+                created=created.isoformat(timespec="seconds"),
+                hours=BUNDLE_JOURNAL_HOURS,
+                limit=BUNDLE_JOURNAL_LIMIT,
+            ),
+        )
+        for name in ("status", "errors", "devices"):
+            text = json.dumps(
+                context.redaction.redact_obj(document[name]), ensure_ascii=False, indent=2
+            )
+            archive.writestr(f"{name}.json", text + "\n")
+    day = created.strftime("%Y-%m-%d")
+    return web.Response(
+        body=buffer.getvalue(),
+        content_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="gateway-diagnostics-{day}.zip"',
+            "Cache-Control": "no-store",
+        },
     )

@@ -47,6 +47,7 @@ SCREENS = (
     ("S7", "#/devices", "device-table"),
     ("S8", "#/new-device", "newdev-scan"),
     ("S8-device", "#/new-device/ac-1", "newdev-checklist"),
+    ("S9", "#/diagnostics/ac-1/health", "health-journal-table"),
 )
 
 
@@ -105,6 +106,9 @@ async def test_screens_have_no_serious_wcag_violations(
                 )
             if screen == "S8-device":
                 await expect(page.get_by_test_id("newdev-matches")).to_be_visible()
+            if screen == "S9":  # quality, comparison and journal loaded
+                await expect(page.get_by_test_id("health-availability")).to_be_visible()
+                await expect(page.get_by_test_id("health-fields")).to_be_visible()
             runs.append(await _audit(page, screen, source, width))
     finally:
         await context.close()

@@ -1639,6 +1639,29 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - `UNVERIFIED` / `REQUIRES_PHYSICAL_DEVICE`: wyszukiwanie UDP z kontenera na
   NAS (`network_mode: host`) i pełna ścieżka na nowym fizycznym modelu;
   pojawienie się kanałów w SUPLA Cloud po przełączeniu bez restartu.
+
+### Narzędzia diagnostyczne działającego urządzenia (2026-12-17, niewydane)
+
+- Ekran S9 (`#/diagnostics/{id}/health`, karta w S5): jakość połączenia
+  (`CallStats` w nadzorcy: czasy wywołań, błędy według rodzaju, połączenia;
+  pasek dostępności z dziennika), sprawdzenie połączenia (odczyt C7 albo
+  `reset_device`), nowy `local_key` / identyfikator Tuya / adres urządzenia
+  z panelu bez zmiany kanałów (`StateSync.replace_transport`; rozłączone
+  urządzenie najpierw testowane), porównanie urządzenia, bramki i SUPLI
+  (pola potwierdzone, oczekiwane, opublikowane; kanały planowane wobec
+  `channels-registered.json`) i dziennik urządzenia.
+- Dziennik: `gateway/journal.py` (subskrypcja zdarzeń rdzenia z surowymi
+  DP i obserwator zakończonych komend w StateSync), tabela `events` w
+  `data/history.sqlite3`, 7 dni, wyłączany razem z historią.
+- Paczka dla zgłoszenia: `GET /diagnostics/bundle` (ZIP; `anonymize` +
+  redakcja).
+- API (wszystkie w `PASSWORD_ONLY`): `/devices/{id}/journal`,
+  `/journal/export`, `/quality`, `/comparison`, `/check-connection`,
+  `/connection`, `/diagnostics/bundle`.
+- Testy: `tests/test_journal.py`, `tests/panel/test_device_health.py`, testy
+  JS S9, axe dla S9.
+- `REQUIRES_PHYSICAL_DEVICE`: wymiana klucza po ponownym parowaniu na
+  prawdziwym klimatyzatorze; stan kanałów wobec działającego procesu SUPLA.
 ---
 
 ## Dokumentacja (poza AI-DLC)

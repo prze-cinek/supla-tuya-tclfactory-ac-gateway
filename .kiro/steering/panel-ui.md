@@ -72,6 +72,12 @@ User guide: `docs/user/panel.md`; technical: `docs/panel.md`; API:
   any other C5 call (`tests/panel/test_api.py`). The new-device wizard
   never writes a DP; saving a profile and switching a device need a
   password (`PASSWORD_ONLY`) and follow the level 1-3 write rule.
+- S9 device health (`device-health.js`, all routes in `PASSWORD_ONLY`) uses
+  no C5 call: the connection check is a C7 read of an online device or
+  `reset_device`; a new `local_key` goes only to the secret store and is
+  never returned. The support bundle passes `anonymize` and the redaction
+  list. Status badges in tables must keep 4.5:1 on `--surface-raised` in
+  both themes (axe runs S9 at 320 px).
 
 ## Tests
 

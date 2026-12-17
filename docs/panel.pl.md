@@ -196,3 +196,12 @@ zmienia.
   samą walidację co profile z obrazu, nigdy go nie zastępuje (istniejący
   identyfikator jest odrzucany) i podlega zasadzie zapisu (tylko poziomy
   1–3).
+- **Nowy klucz z panelu, dziennik i paczka dla zgłoszenia.** Z hasłem
+  zalogowany użytkownik może wymienić `local_key`, identyfikator Tuya albo
+  adres urządzenia z panelu (S9); klucz trafia tylko do zaszyfrowanego
+  magazynu i nigdy nie wraca w odpowiedzi. Dziennik trzyma wartości DP i
+  komendy przez 7 dni w `data/history.sqlite3` (tylko identyfikator
+  urządzenia z panelu). Paczka dla zgłoszenia jest zanonimizowana (bez
+  identyfikatorów Tuya, kluczy, adresów MAC i IP) i przepuszczona przez
+  redakcję, ale zawiera nazwy i stany urządzeń: użytkownik decyduje, komu ją
+  wyśle.

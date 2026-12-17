@@ -66,6 +66,7 @@ of the gateway keeps running. On Windows with WSL see section 8 of
 | S5 Diagnostics | raw data points of one device, live, read only; the "Diagnostic tools" cards open the wizard as discover the functions, verify the reading, verify the writing or energy measurement |
 | S6 Diagnostic wizard | the capture wizard, the same as `gateway capture` with its modes; at the end "Compare with the profile" (see `docs/user/device-discovery-and-capture.md`) |
 | S7 Devices | list of devices, add a device (address, profile, protocol, `device_id`, `local_key`), remove a device added in the panel; "New model" opens S8 |
+| S9 Device health | connection quality (answer times, errors, reconnections, availability bar), a timed check, a new `local_key` or address for a panel device, the device, the gateway and SUPLA side by side, and the device journal (see below) |
 | S8 New device | the guided path for a model without a profile: search the network, add it as an unknown model, compare it with the known profiles, the function checklist, save a profile and switch to it, a report to share (see below) |
 
 Bars at the top tell you about a missing password, a lost connection to the
@@ -127,6 +128,29 @@ Good to know:
   runs `diagnostic-only`; it creates its SUPLA channels in its own channel
   range. A device from `gateway.yaml` changes its profile in the file
   (restart). The search and the wizard never write to the air conditioner.
+- **Device health and journal** (S9, needs a panel password; the S5 card
+  "Device health and journal" for the chosen device):
+  - *Connection*: state, protocol, typical and longest answer time, requests,
+    connections and errors since the start, the availability of the last
+    1 h to 7 days as a bar (green connected, red no connection or key error,
+    yellow connecting). "Check the connection" reads the device and says how
+    long it took; a disconnected device is connected again.
+    "Change key or address" (a device added in the panel) takes the new
+    `local_key` after pairing again in Smart Life, a new IP address or a new
+    Tuya id. The channels in SUPLA stay. A disconnected device is tested
+    with the new values first and nothing is saved when the test fails.
+  - *Device, gateway and SUPLA*: for each function the value the air
+    conditioner confirmed, what the gateway wants to set and what was sent
+    to SUPLA, and whether the planned SUPLA channels are registered.
+  - *Journal*: commands from SUPLA and the panel with the result and the
+    time until the device confirmed them, state changes with their source
+    (SUPLA, panel, outside the gateway: remote or Smart Life), raw DP
+    changes and connection changes. Kept 7 days in `data/history.sqlite3`
+    (off with `GATEWAY_HISTORY_DAYS=0`), filter by kind, CSV download.
+- **Support bundle** (S5 card): a ZIP with the gateway status, the recent
+  errors and, per device, the connection quality, the comparison and the
+  journal of 24 hours. Device ids, keys, MAC and IP addresses are removed;
+  read it before you share it. The container log is not in it.
 
 <!-- section: https -->
 ## 4. HTTPS (optional)

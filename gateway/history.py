@@ -21,11 +21,12 @@ new one is started; the problem is reported, the core never stops for it.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import sqlite3
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,12 @@ STEPS_S = (60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
 GAP_S = 5 * SAMPLE_S
 EXPORT_BATCH = 2000
 SCALE = 10
+# The device journal (diagnostics): DP changes, state changes, commands and
+# connection changes, in milliseconds, kept JOURNAL_DAYS days.
+JOURNAL_DAYS = 7
+JOURNAL_KINDS = ("dp", "state", "command", "connection")
+JOURNAL_PENDING_MAX = 20_000
+JOURNAL_LIMIT = 2000
 
 SCHEMA = (
     "CREATE TABLE IF NOT EXISTS devices (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)",
@@ -56,6 +63,9 @@ SCHEMA = (
     " device INTEGER NOT NULL, ts INTEGER NOT NULL,"
     " current INTEGER, target INTEGER, humidity INTEGER, power INTEGER, mode TEXT,"
     " PRIMARY KEY (device, ts)) WITHOUT ROWID",
+    "CREATE TABLE IF NOT EXISTS events ("
+    " device INTEGER NOT NULL, ts INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS events_by_time ON events (device, ts)",
 )
 
 
@@ -162,6 +172,8 @@ class HistoryStore:
         self._db: sqlite3.Connection | None = None
         self._ids: dict[str, int] = {}
         self._pending: list[Sample] = []
+        self._events: list[JournalEvent] = []
+        self.dropped_events = 0
         self.problem: str | None = None
 
     # --- open / close ---------------------------------------------------------------
@@ -218,6 +230,14 @@ class HistoryStore:
             with self._lock:
                 self._pending.append(sample)
 
+    def add_event(self, event: JournalEvent) -> None:
+        """Keep a journal event in memory until the next ``flush``; the oldest go over the cap."""
+        with self._lock:
+            self._events.append(event)
+            if len(self._events) > JOURNAL_PENDING_MAX:
+                del self._events[0]
+                self.dropped_events += 1
+
     def _device_key(self, db: sqlite3.Connection, device_id: str) -> int:
         key = self._ids.get(device_id)
         if key is None:
@@ -230,9 +250,10 @@ class HistoryStore:
     def flush(self) -> int:
         """Write the samples kept in memory in one transaction; how many were written."""
         with self._lock:
-            if self._db is None or not self._pending:
+            if self._db is None or not (self._pending or self._events):
                 return 0
             pending, self._pending = self._pending, []
+            events, self._events = self._events, []
             db = self._db
             try:
                 db.execute("BEGIN")
@@ -249,13 +270,25 @@ class HistoryStore:
                     for item in pending
                 ]
                 db.executemany("INSERT OR REPLACE INTO samples VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+                db.executemany(
+                    "INSERT INTO events VALUES (?, ?, ?, ?)",
+                    [
+                        (
+                            self._device_key(db, item.device_id),
+                            item.ts_ms,
+                            item.kind,
+                            json.dumps(item.data, ensure_ascii=False, separators=(",", ":")),
+                        )
+                        for item in events
+                    ],
+                )
                 db.execute("COMMIT")
             except sqlite3.Error:
                 if db.in_transaction:
                     db.execute("ROLLBACK")
                 self._ids = {}
                 raise
-            return len(rows)
+            return len(rows) + len(events)
 
     def size_bytes(self) -> int:
         with self._lock:
@@ -272,6 +305,8 @@ class HistoryStore:
         with self._lock:
             db = self._conn()
             removed += db.execute("DELETE FROM samples WHERE ts < ?", (cutoff,)).rowcount
+            journal_cutoff = (now_ts - JOURNAL_DAYS * 86400) * 1000
+            removed += db.execute("DELETE FROM events WHERE ts < ?", (journal_cutoff,)).rowcount
         while self.size_bytes() > self.settings.max_bytes:
             with self._lock:
                 db = self._conn()
@@ -291,11 +326,13 @@ class HistoryStore:
         """Delete the history of a removed device."""
         with self._lock:
             self._pending = [item for item in self._pending if item.device_id != device_id]
+            self._events = [item for item in self._events if item.device_id != device_id]
             db = self._conn()
             row = db.execute("SELECT id FROM devices WHERE name = ?", (device_id,)).fetchone()
             if row is not None:
                 db.execute("BEGIN")
                 db.execute("DELETE FROM samples WHERE device = ?", (row[0],))
+                db.execute("DELETE FROM events WHERE device = ?", (row[0],))
                 db.execute("DELETE FROM devices WHERE id = ?", (row[0],))
                 db.execute("COMMIT")
             self._ids.pop(device_id, None)
@@ -358,6 +395,44 @@ class HistoryStore:
         result["periods"] = _periods(changes, last)
         return result
 
+    def events(
+        self,
+        device_id: str,
+        start_ms: int,
+        end_ms: int,
+        kinds: Iterable[str] = JOURNAL_KINDS,
+        limit: int = JOURNAL_LIMIT,
+    ) -> list[dict[str, Any]]:
+        """Journal events of ``[start_ms, end_ms]``, the newest first (disk and memory)."""
+        wanted = tuple(kind for kind in JOURNAL_KINDS if kind in set(kinds))
+        if not wanted:
+            return []
+        # Always four placeholders (the kinds repeated), so the SQL text is fixed.
+        padded = (wanted * len(JOURNAL_KINDS))[: len(JOURNAL_KINDS)]
+        with self._lock:
+            db = self._conn()
+            rows = db.execute(
+                "SELECT e.ts, e.kind, e.data FROM events e JOIN devices d ON d.id = e.device"
+                " WHERE d.name = ? AND e.ts BETWEEN ? AND ? AND e.kind IN (?, ?, ?, ?)"
+                " ORDER BY e.ts DESC LIMIT ?",
+                (device_id, start_ms, end_ms, *padded, limit),
+            ).fetchall()
+            memory = [
+                (item.ts_ms, item.kind, item.data)
+                for item in self._events
+                if item.device_id == device_id
+                and start_ms <= item.ts_ms <= end_ms
+                and item.kind in wanted
+            ]
+        found = [(ts, kind, json.loads(data)) for ts, kind, data in rows] + memory
+        found.sort(key=lambda item: item[0], reverse=True)
+        return [{"ts": ts, "kind": kind, "data": data} for ts, kind, data in found[:limit]]
+
+    def last_event(self, device_id: str, kind: str, before_ms: int) -> dict[str, Any] | None:
+        """The newest event of ``kind`` before ``before_ms`` (the state at a window start)."""
+        found = self.events(device_id, 0, before_ms - 1, (kind,), 1)
+        return found[0] if found else None
+
     def export_batch(self, device_id: str, after: int, end: int) -> list[tuple[Any, ...]]:
         """Up to ``EXPORT_BATCH`` raw samples with ``after < ts <= end``, oldest first."""
         with self._lock:
@@ -386,6 +461,40 @@ class HistoryStore:
         while rows := self.export_batch(device_id, after, end):
             yield from rows
             after = rows[-1][0]
+
+
+@dataclass(frozen=True)
+class JournalEvent:
+    """One journal entry: ``kind`` is ``dp``, ``state``, ``command`` or ``connection``."""
+
+    device_id: str
+    ts_ms: int
+    kind: str
+    data: Mapping[str, Any]
+
+
+def availability(
+    events: list[dict[str, Any]], first: dict[str, Any] | None, start_ms: int, end_ms: int
+) -> list[list[Any]]:
+    """``[start, end, state]`` stretches of the connection state over the window.
+
+    ``events`` are ``connection`` journal events (any order); ``first`` is the
+    last one before the window (``None``: the state at the start is unknown).
+    """
+    stretches: list[list[Any]] = []
+    state = first["data"].get("state") if first is not None else None
+    at = start_ms
+    for event in sorted(events, key=lambda item: item["ts"]):
+        new = event["data"].get("state")
+        if new == state:
+            continue
+        if event["ts"] > at:
+            stretches.append([at, event["ts"], state])
+        at = max(at, event["ts"])
+        state = new
+    if end_ms > at:
+        stretches.append([at, end_ms, state])
+    return [item for item in stretches if item[2] is not None]
 
 
 def _periods(changes: list[tuple[Any, ...]], last: int | None) -> list[list[Any]]:

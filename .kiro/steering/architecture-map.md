@@ -43,6 +43,7 @@ Changes stay backward compatible (additive only).
 | config, channel ranges, extra channels | `gateway/registry/` |
 | secrets | `gateway/secrets/` |
 | profile meaning of DPs | `profiles/*.yaml`, `gateway/profiles/` (profiles saved from the panel: `/data/profiles/`) |
+| device health (S9), journal, support bundle | `gateway/panel/static/js/screens/device-health.js`, API in `gateway/panel/api.py` (`get_journal`, `export_journal`, `get_quality`, `get_comparison`, `check_connection`, `update_connection`, `support_bundle`), journal `gateway/journal.py` + table `events` in `gateway/history.py`, call stats `CallStats` in `gateway/state/supervisor.py`, core `device_journal` / `connection_quality` / `device_comparison` / `check_connection` / `update_connection` |
 | new-device wizard (S8) | `gateway/panel/static/js/screens/new-device.js`, API in `gateway/panel/api.py` (`discover_devices`, `onboarding`, `save_capture_profile`, `change_device_profile`, `device_report`), profile match `gateway/profiles/matching.py`, core `save_profile` / `change_profile` |
 | temperature history | `gateway/history.py` (SQLite), core `record_history_sample`, panel `components/history.js` |
 | capture wizard | `gateway/diagnostics/capture_engine.py` (shared with the panel), steps and base state in `gateway/diagnostics/capture_script.py`, verify script `capture_verify.py`, energy analysis `energy.py`; CLI driver `capture.py`, panel driver `gateway/panel/capture.py` |

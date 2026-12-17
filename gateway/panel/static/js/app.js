@@ -47,6 +47,7 @@ export const ROUTES = [
   { name: "devices", pattern: /^#\/devices$/, locked: true, titleKey: "devices.title" },
   { name: "diagnostics", pattern: /^#\/diagnostics$/, locked: true, titleKey: "diag.title" },
   { name: "capture", pattern: /^#\/diagnostics\/([^/]+)\/capture(?:\/([a-z_]+))?$/, locked: true, titleKey: "capture.title" },
+  { name: "device-health", pattern: /^#\/diagnostics\/([^/]+)\/health$/, locked: true, titleKey: "health.title_short" },
   { name: "new-device", pattern: /^#\/new-device(?:\/([^/]+))?$/, locked: true, titleKey: "newdev.title" },
   { name: "help", pattern: /^#\/help\/([a-z-]+)$/, locked: false, titleKey: "help.password.title" },
 ];
@@ -106,6 +107,7 @@ const LAZY_SCREENS = {
   diagnostics: () => import("./screens/diagnostics.js").then((module) => module.createDiagnosticsScreen),
   capture: () => import("./screens/capture.js").then((module) => module.createCaptureScreen),
   "new-device": () => import("./screens/new-device.js").then((module) => module.createNewDeviceScreen),
+  "device-health": () => import("./screens/device-health.js").then((module) => module.createDeviceHealthScreen),
 };
 
 /**
