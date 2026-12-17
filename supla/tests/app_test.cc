@@ -388,5 +388,78 @@ TEST(AppTest, LostBridgeTakesChannelsOfflineAndUndoesChanges) {
   app->Stop();
 }
 
+ScheduleView SampleSchedule() {
+  ScheduleView schedule;
+  schedule.enabled = true;
+  ScheduleProgramView program;
+  program.id = 1;
+  program.mode = "heat";
+  program.heat = 21.0;
+  schedule.programs.push_back(program);
+  schedule.days.assign(7, std::string(24, '0') + std::string(64, '1') + std::string(8, '0'));
+  return schedule;
+}
+
+std::size_t ScheduleLines(Harness* harness, const std::string& device_id) {
+  std::size_t count = 0;
+  for (const auto& line : harness->server->Lines()) {
+    if (line.find(R"("type":"schedule")") != std::string::npos &&
+        line.find(R"("device_id":")" + device_id + R"(")") != std::string::npos) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+TEST(AppTest, WeeklyScheduleIsSentAfterRegistrationAndAgainOnlyWhenItChanges) {
+  Harness harness;
+  Prepare(&harness, true);
+  harness.record.ports[16].weekly = SampleSchedule();
+  auto app = MakeApp(&harness);
+  // A long heartbeat limit: the test server sends no heartbeats and the test runs ~15 s.
+  ASSERT_TRUE(Connect(&harness, app.get(), testing::Snapshot(), Welcome(0.5, 1000)));
+  // Before registration the library may not have the schedule yet: not read, not sent.
+  RunUntil(
+      &harness, app.get(), [] { return false; }, 100);
+  EXPECT_EQ(harness.record.ports[16].schedule_reads, 0);
+  EXPECT_EQ(ScheduleLines(&harness, "bedroom"), 0U);
+
+  harness.record.status = 17;
+  ASSERT_TRUE(RunUntil(&harness, app.get(),
+                       [&harness] { return ScheduleLines(&harness, "bedroom") == 1; }));
+  EXPECT_TRUE(harness.server->Received(R"("device_id":"bedroom","enabled":true)"));
+  EXPECT_TRUE(
+      harness.server->Received(R"("programs":[{"cool":null,"heat":21.0,"id":1,"mode":"heat"}])"));
+
+  // Unchanged: checked again, not sent again.
+  const int reads = harness.record.ports[16].schedule_reads;
+  RunUntil(
+      &harness, app.get(), [] { return false; }, 1200);
+  EXPECT_GT(harness.record.ports[16].schedule_reads, reads);
+  EXPECT_EQ(ScheduleLines(&harness, "bedroom"), 1U);
+
+  // Switched to manual mode in the SUPLA app: sent again.
+  harness.record.ports[16].weekly->enabled = false;
+  ASSERT_TRUE(RunUntil(
+      &harness, app.get(), [&harness] { return ScheduleLines(&harness, "bedroom") == 2; }, 1200));
+  EXPECT_TRUE(harness.server->Received(R"("device_id":"bedroom","enabled":false)"));
+  app->Stop();
+}
+
+TEST(AppTest, ChannelWithoutAScheduleSendsNothing) {
+  Harness harness;
+  Prepare(&harness, true);
+  auto app = MakeApp(&harness);
+  // A long heartbeat limit: the test server sends no heartbeats and the test runs ~15 s.
+  ASSERT_TRUE(Connect(&harness, app.get(), testing::Snapshot(), Welcome(0.5, 1000)));
+  harness.record.status = 17;
+  ASSERT_TRUE(RunUntil(&harness, app.get(), [&harness] {
+    return harness.record.ports[16].schedule_reads > 0 &&
+           harness.record.ports[0].schedule_reads > 0;
+  }));
+  EXPECT_FALSE(harness.server->Received(R"("type":"schedule")"));
+  app->Stop();
+}
+
 }  // namespace
 }  // namespace gateway

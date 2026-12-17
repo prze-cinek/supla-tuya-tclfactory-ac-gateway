@@ -91,6 +91,7 @@ from gateway.registry.config import (
     panel_document,
 )
 from gateway.registry.storage import VolumeWriter, ensure_data_dirs, write_atomic
+from gateway.schedules import ScheduleBook, ScheduleRecord, record_from
 from gateway.secrets.env import (
     RUN_SECRETS_DIR,
     DeviceSecrets,
@@ -349,6 +350,8 @@ class CoreRuntime:
         self.random = random or system_random()
         self.writer = VolumeWriter(paths.data_dir)
         self.board = StatusBoard()
+        self.schedules = ScheduleBook()
+        """SUPLA weekly schedules per device, read only (panel preview)."""
         self.channels = ChannelStore(paths.data_dir)
         self.registry: DeviceRegistry | None = None
         self.bridge_line_limit = bridge_line_limit
@@ -921,6 +924,7 @@ class CoreRuntime:
             raise StorageError(f"device {device_id} removal not saved: {error}") from None
         finally:
             del self._devices[device_id]
+            self.schedules.forget(device_id)
             self._sync().publish_removed(device_id, reserved=True)
         LOG.info("device removed device=%s range=reserved", device_id)
 
@@ -1062,6 +1066,32 @@ class CoreRuntime:
 
     def recent_errors(self, limit: int = 100) -> list[ErrorEvent]:
         return self.error_log.recent(limit)
+
+    def report_schedule(self, device_id: str, schedule: Mapping[str, Any]) -> None:
+        """Called by the bridge after a ``schedule`` message: keep the device's weekly schedule.
+
+        Read only: the panel shows it, nothing here acts on it (the SUPLA
+        process runs the schedule). A device the core does not have is skipped.
+        """
+        if device_id not in self._devices:
+            LOG.debug("supla schedule of an unknown device skipped device=%s", device_id)
+            return
+        try:
+            record = record_from(schedule, self.clock.now().isoformat())
+        except (KeyError, TypeError, ValueError) as error:
+            LOG.warning("supla schedule not kept device=%s error=%s", device_id, error)
+            return
+        if self.schedules.report(device_id, record):
+            LOG.info(
+                "supla schedule device=%s enabled=%s programs=%d",
+                device_id,
+                record.enabled,
+                len(record.programs),
+            )
+
+    def schedule(self, device_id: str) -> ScheduleRecord | None:
+        """The last weekly schedule of the device, or ``None`` before the SUPLA process sent one."""
+        return self.schedules.get(device_id)
 
     def report_supla_status(self, status: Mapping[str, Any]) -> None:
         """Called by the bridge (U5) after a ``supla_status`` message.

@@ -1590,6 +1590,18 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - Teksty prędkości wentylatora i wentylatora świeżego powietrza w obu
   językach; wartość bez tekstu pokazana czytelnie.
 
+### Podgląd harmonogramu SUPLA (2026-12-17, niewydane)
+
+- Proces SUPLA po rejestracji czyta harmonogram tygodniowy kanału HVAC
+  (`HvacBase`) i wysyła go mostkiem (nowa wiadomość `schedule`, przypadki
+  kontraktu w `contracts/bridge-cases/schedule.jsonl`), potem tylko po
+  zmianie (co 5 s) i po nowej sesji mostka.
+- Rdzeń trzyma harmonogram tylko w pamięci (`gateway/schedules.py`); panel
+  pokazuje go w S3 (karta „Harmonogram SUPLA”, `GET
+  /api/v1/devices/{id}/schedule`), tylko do odczytu.
+- `UNVERIFIED`: odczyt harmonogramu z prawdziwego konta SUPLA (dni, strefa
+  czasowa, zmiana w aplikacji widoczna w panelu).
+
 ---
 
 ## Dokumentacja (poza AI-DLC)

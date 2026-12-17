@@ -34,6 +34,7 @@ API_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("DELETE", "/devices/{id}", "remove_device"),
     ("POST", "/devices/{id}/commands", "submit_command"),
     ("POST", "/devices/{id}/reset", "reset_device"),
+    ("GET", "/devices/{id}/schedule", "get_schedule"),
     ("GET", "/channel-reservations", "list_reservations"),
     ("DELETE", "/channel-reservations/{id}", "release_reservation"),
     ("GET", "/profiles", "list_profiles"),

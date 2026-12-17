@@ -20,7 +20,7 @@ swojego połączenia. Bramka jest jedynym źródłem prawdy o stanie urządzeń
 
 | Kierunek | Wiadomości |
 |---|---|
-| proces SUPLA do bramki | `hello`, `heartbeat`, `command`, `supla_status` |
+| proces SUPLA do bramki | `hello`, `heartbeat`, `command`, `supla_status`, `schedule` |
 | bramka do procesu SUPLA | `welcome`, `heartbeat`, `snapshot`, `device_added`, `device_removed`, `state_update`, `command_result`, `error` |
 
 <!-- section: transport -->
@@ -91,7 +91,7 @@ stateDiagram-v2
     Connected --> Closed: hello bez v2 / unsupported_version
     Connected --> Closed: brak hello 15 s albo EOF
     Connected --> Connected: inna wiadomosc albo zla linia / error
-    Ready --> Ready: heartbeat, command, supla_status, zla linia / error
+    Ready --> Ready: heartbeat, command, supla_status, schedule, zla linia / error
     Ready --> Closed: brak heartbeatu 15 s albo EOF
     Closed --> [*]
 ```
@@ -319,6 +319,30 @@ Bramka zapamiętuje ostatni status i pokazuje go w `gateway status` razem z
 CLI pokazuje instrukcję po angielsku albo po polsku (`--lang`). Odrzucona
 rejestracja nie zmienia healthchecku. Wiadomość nigdy nie zawiera GUID ani
 AUTHKEY.
+
+<!-- section: msg-schedule -->
+## `schedule`
+
+Proces SUPLA do bramki: harmonogram tygodniowy kanału HVAC urządzenia, tylko
+do odczytu, na podgląd w panelu (S3). Wysyłany po rejestracji
+(`registered`), potem tylko po zmianie (sprawdzanej co 5 sekund) i ponownie
+po nowej sesji mostka.
+
+```json
+{"v": 2, "type": "schedule", "device_id": "test-ac-1", "enabled": true,
+ "programs": [{"id": 1, "mode": "heat", "heat": 21.0, "cool": null}],
+ "days": ["000...111...000", "...7 napisów po 96 znaków"]}
+```
+
+- `enabled`: kanał działa według harmonogramu (`false`: tryb ręczny).
+- `programs`: najwyżej 4, `id` 1-4, `mode` jak w stanie (`off` dla programu
+  wyłączonego), `heat` i `cool` w °C albo `null`.
+- `days`: 7 napisów od poniedziałku, każdy 96 znaków `0`-`4`: program każdego
+  kwadransa (`0`: brak programu). Czas lokalny kontenera (`TZ`).
+
+Bramka trzyma ostatni harmonogram każdego urządzenia tylko w pamięci i nic
+nie zapisuje z powrotem: harmonogram zmienia się w aplikacji SUPLA.
+Harmonogram bez 7 dni po 96 kwadransów jest odrzucany (`malformed_json`).
 
 <!-- section: msg-error -->
 ## `error`

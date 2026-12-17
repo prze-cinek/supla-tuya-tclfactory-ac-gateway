@@ -106,6 +106,14 @@ EXAMPLES: list[dict[str, Any]] = [
         "registration": "rejected_registration_disabled",
         "last_error": "registration disabled",
     },
+    {
+        "v": 2,
+        "type": "schedule",
+        "device_id": "test-ac-1",
+        "enabled": True,
+        "programs": [{"id": 1, "mode": "heat", "heat": 21.0, "cool": None}],
+        "days": ["0" * 24 + "1" * 64 + "0" * 8] * 7,
+    },
     {"v": 2, "type": "error", "code": "unknown_type", "message": "send hello first"},
 ]
 

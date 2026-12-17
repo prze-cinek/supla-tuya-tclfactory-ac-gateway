@@ -128,6 +128,10 @@ Kanał termostatu obsługuje harmonogram tygodniowy SUPLI.
   klimatyzator.
 - Harmonogram używa strefy czasowej kontenera: `TZ` w `.env` (domyślnie
   `Europe/Warsaw`). Ustaw tę samą strefę co na koncie SUPLA.
+- Podgląd harmonogramu jest w panelu, w szczegółach klimatyzatora (karta
+  „Harmonogram SUPLA”): czy działa, program teraz i cały tydzień. Panel tylko
+  pokazuje harmonogram; zmienisz go w aplikacji SUPLA. Pojawia się po
+  połączeniu bramki z SUPLA Cloud.
 - Działanie na prawdziwym klimatyzatorze jest `UNVERIFIED`.
 
 <!-- section: modes -->

@@ -31,6 +31,8 @@ struct PortState {
   std::uint8_t subdevice_id = 0;
   bool schedule = false;
   std::optional<ProgramPoint> program;
+  std::optional<ScheduleView> weekly;  // what Schedule() returns
+  int schedule_reads = 0;
 };
 
 struct ThermometerState {
@@ -88,6 +90,10 @@ class FakePort : public HvacPort {
   bool ScheduleEnabled() override { return state_->schedule; }
   std::optional<ProgramPoint> CurrentProgram() override {
     return state_->schedule ? state_->program : std::nullopt;
+  }
+  std::optional<ScheduleView> Schedule() override {
+    ++state_->schedule_reads;
+    return state_->weekly;
   }
 
  private:

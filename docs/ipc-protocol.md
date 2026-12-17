@@ -20,7 +20,7 @@ the only source of truth for device state (ADR 0006).
 
 | Direction | Messages |
 |---|---|
-| SUPLA process to gateway | `hello`, `heartbeat`, `command`, `supla_status` |
+| SUPLA process to gateway | `hello`, `heartbeat`, `command`, `supla_status`, `schedule` |
 | gateway to SUPLA process | `welcome`, `heartbeat`, `snapshot`, `device_added`, `device_removed`, `state_update`, `command_result`, `error` |
 
 <!-- section: transport -->
@@ -92,7 +92,7 @@ stateDiagram-v2
     Connected --> Closed: hello without v2 / unsupported_version
     Connected --> Closed: no hello for 15 s, or EOF
     Connected --> Connected: other message or bad line / error
-    Ready --> Ready: heartbeat, command, supla_status, bad line / error
+    Ready --> Ready: heartbeat, command, supla_status, schedule, bad line / error
     Ready --> Closed: no heartbeat for 15 s, or EOF
     Closed --> [*]
 ```
@@ -320,6 +320,31 @@ one warning with the English instruction to the log for each change of
 `registration`; the CLI shows the instruction in English or Polish
 (`--lang`). A rejected registration does not change the health check. The
 message never contains the GUID or AUTHKEY.
+
+<!-- section: msg-schedule -->
+## `schedule`
+
+SUPLA process to gateway: the weekly schedule of a device's HVAC channel,
+read only, for the preview in the panel (S3). It is sent after the
+registration (`registered`), then only when it changed (checked every 5
+seconds), and again after a new bridge session.
+
+```json
+{"v": 2, "type": "schedule", "device_id": "test-ac-1", "enabled": true,
+ "programs": [{"id": 1, "mode": "heat", "heat": 21.0, "cool": null}],
+ "days": ["000...111...000", "...7 strings of 96 characters"]}
+```
+
+- `enabled`: the channel works by the schedule (`false`: manual mode).
+- `programs`: at most 4, `id` 1-4, `mode` as in the state (`off` for an
+  off program), `heat` and `cool` in °C or `null`.
+- `days`: 7 strings, Monday first, 96 characters `0`-`4` each: the program
+  of every quarter of an hour (`0`: no program). Local time of the
+  container (`TZ`).
+
+The gateway keeps the last schedule of each device in memory only and never
+writes anything back: the schedule is changed in the SUPLA app. A schedule
+without 7 days of 96 quarters is rejected (`malformed_json`).
 
 <!-- section: msg-error -->
 ## `error`

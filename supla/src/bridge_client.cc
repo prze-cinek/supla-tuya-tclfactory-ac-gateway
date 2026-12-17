@@ -305,6 +305,34 @@ std::string SuplaStatusMessage(const std::string& cloud_connection, const std::s
   return Line(message);
 }
 
+bool operator==(const ScheduleProgramView& left, const ScheduleProgramView& right) {
+  return left.id == right.id && left.mode == right.mode && left.heat == right.heat &&
+         left.cool == right.cool;
+}
+
+bool operator==(const ScheduleView& left, const ScheduleView& right) {
+  return left.enabled == right.enabled && left.programs == right.programs &&
+         left.days == right.days;
+}
+
+bool operator!=(const ScheduleView& left, const ScheduleView& right) { return !(left == right); }
+
+std::string ScheduleMessage(const std::string& device_id, const ScheduleView& schedule) {
+  json programs = json::array();
+  for (const auto& program : schedule.programs) {
+    programs.push_back({{"id", program.id},
+                        {"mode", program.mode},
+                        {"heat", program.heat ? json(*program.heat) : json(nullptr)},
+                        {"cool", program.cool ? json(*program.cool) : json(nullptr)}});
+  }
+  return Line({{"v", kVersion},
+               {"type", "schedule"},
+               {"device_id", device_id},
+               {"enabled", schedule.enabled},
+               {"programs", programs},
+               {"days", schedule.days}});
+}
+
 void LineBuffer::Append(const char* data, std::size_t size) {
   buffer_.append(data, size);
   if (buffer_.find('\n') == std::string::npos && buffer_.size() > max_line_) {

@@ -250,6 +250,9 @@ async def run_gateway_case(case_path: Path, socket_path: Path) -> None:
         timeouts["command_confirm_s"],
         core.statuses.append,
         (timeouts["heartbeat_interval_s"], timeouts["heartbeat_timeout_s"]),
+        on_schedule=lambda device_id, schedule: core.statuses.append(
+            {"device_id": device_id, **schedule}
+        ),
     )
     await server.start()
     peer = await Peer.open(socket_path)

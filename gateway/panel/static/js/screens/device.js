@@ -1,8 +1,9 @@
 // S3 DeviceDetailScreen (BR4.2-BR4.6, BR5.5): controls only for writable
 // functions, read-only values with "niepotwierdzona", hidden ones left out.
 // Layout: a main card (room temperature, mode, target temperature, the
-// round power button), a card "Ustawienia" with the selectors and a card
-// "Funkcje" with the feature switches and the read-only values.
+// round power button), a card "Ustawienia" with the selectors, a card
+// "Funkcje" with the feature switches and the read-only values, and the card
+// of the SUPLA weekly schedule (read only).
 
 import {
   accentFor,
@@ -18,6 +19,7 @@ import {
   valueLabel,
 } from "../components/controls.js";
 import { h, icon, timeText, toggleAttr } from "../components/dom.js";
+import { createScheduleCard } from "../components/schedule.js";
 import { configErrorText, lastReadAt } from "../components/tile.js";
 import { controlsEnabled, findDevice, shownValue } from "../services/state.js";
 
@@ -264,6 +266,7 @@ export function createDeviceScreen(ctx, params) {
   const extrasTitle = h("h2", { class: "card-title", text: i18n.t("detail.features") });
   const extrasList = h("div", { class: "feature-grid" });
   const extras = h("div", { class: "detail-card detail-extras" }, extrasTitle, extrasList);
+  const schedule = createScheduleCard(ctx, deviceId);
   const lastChange = h("span", { "data-testid": "detail-last-change" });
   const lastLine = h("p", { class: "last-change" }, icon("info-circle"), lastChange);
   const body = h(
@@ -273,6 +276,7 @@ export function createDeviceScreen(ctx, params) {
     configPanel,
     hero,
     h("div", { class: "detail-grid" }, settings, extras),
+    schedule.el,
     lastLine,
   );
   const el = h(
@@ -357,7 +361,9 @@ export function createDeviceScreen(ctx, params) {
         part.update(state, device, enabled);
       }
       lastChange.textContent = lastChangeText(device);
+      schedule.update(state);
     },
     focusTarget: () => back,
+    destroy: () => schedule.destroy(),
   };
 }

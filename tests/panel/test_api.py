@@ -192,6 +192,50 @@ async def test_devices_list_and_one_device(make_panel: PanelFactory) -> None:
     assert (await harness.client.get("/api/v1/devices")).status == 401
 
 
+SCHEDULE: dict[str, Any] = {
+    "enabled": True,
+    "programs": [{"id": 1, "mode": "heat", "heat": 21.0, "cool": None}],
+    "days": ["0" * 24 + "1" * 64 + "0" * 8] * 7,
+}
+
+
+async def test_device_schedule_comes_from_the_supla_process_and_is_read_only(
+    make_panel: PanelFactory, panel_core: CoreRuntime
+) -> None:
+    harness = await _logged_in(make_panel)
+    url = f"/api/v1/devices/{DEVICE_ID}/schedule"
+    before = await (await harness.client.get(url)).json()
+    assert before["available"] is False
+    assert set(before["now"]) == {"day", "minute"}
+
+    panel_core.report_schedule(DEVICE_ID, SCHEDULE)
+    answer = await harness.client.get(url)
+    assert answer.status == 200
+    schedule = await answer.json()
+    assert schedule["available"] is True and schedule["enabled"] is True
+    assert schedule["programs"] == SCHEDULE["programs"]
+    now = schedule["now"]
+    assert schedule["current_program"] == int(schedule["days"][now["day"]][now["minute"] // 15])
+    # Only GET: the schedule is changed in the SUPLA app.
+    assert (await harness.post(url, {})).status == 405
+
+
+async def test_schedule_of_an_unknown_device_or_a_broken_one_is_not_kept(
+    make_panel: PanelFactory, panel_core: CoreRuntime
+) -> None:
+    harness = await _logged_in(make_panel)
+    assert await _code(await harness.client.get("/api/v1/devices/none/schedule")) == (
+        404,
+        "not_found",
+    )
+    panel_core.report_schedule("none", SCHEDULE)
+    assert panel_core.schedule("none") is None
+    panel_core.report_schedule(DEVICE_ID, SCHEDULE)
+    panel_core.report_schedule(DEVICE_ID, {**SCHEDULE, "days": SCHEDULE["days"][:6]})
+    kept = panel_core.schedule(DEVICE_ID)
+    assert kept is not None and len(kept.days) == 7
+
+
 async def test_rejected_entry_shows_its_config_error(
     make_panel: PanelFactory, panel_core: CoreRuntime
 ) -> None:

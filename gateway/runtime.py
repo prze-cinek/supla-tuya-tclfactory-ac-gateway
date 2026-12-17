@@ -791,7 +791,11 @@ class Gateway:
         os.chmod(self.paths.run_dir, RUN_DIR_MODE)
         core.start()
         self.bridge = BridgeServer(
-            self.paths.bridge_socket, core, config.command_confirm_s, self._on_supla_status
+            self.paths.bridge_socket,
+            core,
+            config.command_confirm_s,
+            self._on_supla_status,
+            on_schedule=core.report_schedule,
         )
         await self.bridge.start()
         bridge = self.bridge

@@ -176,5 +176,44 @@ TEST(GatewayHvacTest, TurnOnFromSuplaPicksAutoAndOnlyPowerIsKept) {
   EXPECT_EQ(hvac.Read().mode, SUPLA_HVAC_MODE_COOL);
 }
 
+TEST(WeeklySchedule, ProgramsGetModeNamesAndSetPointsInDegrees) {
+  const ScheduleProgramView heat = ProgramView(1, SUPLA_HVAC_MODE_HEAT, 2150, kNoSetpoint);
+  EXPECT_EQ(heat.id, 1);
+  EXPECT_EQ(heat.mode, "heat");
+  EXPECT_EQ(heat.heat, std::optional<double>(21.5));
+  EXPECT_FALSE(heat.cool.has_value());
+  const ScheduleProgramView both = ProgramView(3, SUPLA_HVAC_MODE_HEAT_COOL, 2000, 2400);
+  EXPECT_EQ(both.mode, "auto");
+  EXPECT_EQ(both.cool, std::optional<double>(24.0));
+  // Off and "not set" are both off; an off program has no set points.
+  EXPECT_EQ(ProgramView(2, SUPLA_HVAC_MODE_OFF, kNoSetpoint, kNoSetpoint).mode, "off");
+  EXPECT_EQ(ProgramView(4, SUPLA_HVAC_MODE_NOT_SET, kNoSetpoint, kNoSetpoint).mode, "off");
+}
+
+// SUPLA: day 0 is Sunday. Sunday is program 1, Monday program 2 from 6:00,
+// Wednesday an id SUPLA never uses (shown as no program).
+int SampleProgramAt(int index) {
+  const int day = index / kQuartersPerDay;
+  const int quarter = index % kQuartersPerDay;
+  if (day == 0) {
+    return 1;
+  }
+  if (day == 1) {
+    return quarter >= 24 ? 2 : 0;
+  }
+  return day == 3 ? 9 : 0;
+}
+
+TEST(WeeklySchedule, DaysStartOnMondayAndKeepOnlyProgramIds) {
+  const auto days = DaysFromQuarters(SampleProgramAt);
+  ASSERT_EQ(days.size(), 7U);
+  EXPECT_EQ(days[6], std::string(kQuartersPerDay, '1'));  // Sunday is the last day
+  EXPECT_EQ(days[0], std::string(24, '0') + std::string(72, '2'));
+  EXPECT_EQ(days[2], std::string(kQuartersPerDay, '0'));  // Wednesday (SUPLA day 3)
+  for (const auto& day : days) {
+    EXPECT_EQ(day.size(), static_cast<std::size_t>(kQuartersPerDay));
+  }
+}
+
 }  // namespace
 }  // namespace gateway

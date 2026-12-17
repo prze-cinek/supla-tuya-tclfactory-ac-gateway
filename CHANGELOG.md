@@ -8,6 +8,16 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- Panel: the device details show the SUPLA weekly schedule, read only:
+  whether it is running or the channel is in manual mode, the program now
+  and until when, the programs with their mode and temperature, and the
+  week as seven coloured bars with the current time marked. The SUPLA
+  process sends it over the bridge (new message `schedule`) and the panel
+  reads it from `GET /api/v1/devices/{id}/schedule`. Verification on a real
+  SUPLA account is `UNVERIFIED`.
+
 ### Changed
 
 - Development: clang-tidy in `make check` checks the files in parallel

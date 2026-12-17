@@ -42,6 +42,10 @@ User guide: `docs/user/panel.md`; technical: `docs/panel.md`; API:
 - The capture wizard: one card "Co teraz zrobić" per step with one big
   instruction; while it watches (baseline, a window) only "Przerwij i
   zapisz" is offered; the "Done" value is read when clicked (`doneValue`).
+- The SUPLA schedule card in S3 (`components/schedule.js`) is read only:
+  never add a control that changes the schedule; it is changed in the SUPLA
+  app. Colours come from `data-accent` / `data-program` in CSS, never from
+  inline styles.
 - Keys typed in the add-device wizard stay masked and in the closure only;
   never store them in `localStorage` or logs.
 

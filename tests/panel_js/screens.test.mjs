@@ -25,6 +25,12 @@ import {
 } from "../../gateway/panel/static/js/screens/capture.js";
 import { optionText, valueGroup, valueLabel } from "../../gateway/panel/static/js/components/controls.js";
 import { featureIcon } from "../../gateway/panel/static/js/screens/device.js";
+import {
+  currentPeriod,
+  daySegments,
+  programSummary,
+  quarterTime,
+} from "../../gateway/panel/static/js/components/schedule.js";
 import { mergeRawDps } from "../../gateway/panel/static/js/screens/diagnostics.js";
 import { I18n } from "../../gateway/panel/static/js/services/i18n.js";
 import { fail } from "./helpers.mjs";
@@ -220,4 +226,44 @@ test("the panel dictionaries have a text for every fan speed of the profiles", a
       assert.ok(dict[`fan.${value}`], `${lang} fan.${value}`);
     }
   }
+});
+
+test("schedule: a day becomes periods of the same program", () => {
+  const day = "0".repeat(24) + "1".repeat(64) + "2".repeat(8);
+  assert.deepEqual(daySegments(day), [
+    { program: 0, start: 0, end: 24 },
+    { program: 1, start: 24, end: 88 },
+    { program: 2, start: 88, end: 96 },
+  ]);
+  // One program all day is one period; an unknown character is "no program".
+  assert.deepEqual(daySegments("3".repeat(96)), [{ program: 3, start: 0, end: 96 }]);
+  assert.deepEqual(daySegments("x".repeat(96)), [{ program: 0, start: 0, end: 96 }]);
+  assert.equal(quarterTime(0), "0:00");
+  assert.equal(quarterTime(25), "6:15");
+  assert.equal(quarterTime(96), "24:00");
+});
+
+test("schedule: the period now and when it ends", () => {
+  const days = Array(7).fill("0".repeat(24) + "1".repeat(64) + "0".repeat(8));
+  assert.deepEqual(currentPeriod({ available: true, days, now: { day: 2, minute: 6 * 60 } }), {
+    program: 1,
+    until: 88,
+  });
+  assert.deepEqual(currentPeriod({ available: true, days, now: { day: 6, minute: 1439 } }), {
+    program: 0,
+    until: 96,
+  });
+  // No days (no schedule yet) or a day out of range: nothing.
+  assert.equal(currentPeriod({ available: false, now: { day: 0, minute: 0 } }), null);
+  assert.equal(currentPeriod({ available: true, days, now: { day: 9, minute: 0 } }), null);
+});
+
+test("schedule: a program says its mode and set points", () => {
+  const i18n = new I18n("pl", { "mode.heat": "Grzanie", "mode.auto": "Auto", "schedule.off": "Wyłączony" });
+  const heat = { id: 1, mode: "heat", heat: 21, cool: null };
+  assert.equal(programSummary(i18n, heat, "C"), "Grzanie 21,0 °C");
+  assert.equal(programSummary(i18n, { id: 2, mode: "auto", heat: 20, cool: 24 }, "C"), "Auto 20,0 °C – 24,0 °C");
+  assert.equal(programSummary(i18n, { id: 3, mode: "off", heat: null, cool: null }, "C"), "Wyłączony");
+  assert.equal(programSummary(i18n, undefined, "C"), "Wyłączony");
+  assert.match(programSummary(i18n, heat, "F"), /°F$/);
 });

@@ -160,6 +160,8 @@ class GatewayApp {
     std::optional<std::string> pending_command;
     std::uint64_t pending_since_ms = 0;
     bool details_sent = false;
+    // The weekly schedule last sent to the gateway (read only, for the panel).
+    std::optional<ScheduleView> schedule_sent;
   };
 
   struct Placeholder {
@@ -185,6 +187,8 @@ class GatewayApp {
 
   void OnMessage(const BridgeMessage& message);
   void OnConnection(bool connected);
+  // Sends a device's weekly schedule when it changed (checked every few seconds).
+  void SendSchedules(std::uint64_t now_ms);
   std::vector<Planned> PlanFor(const DeviceEntry& entry);
   void CreateChannels(const std::vector<DeviceEntry>& devices);
   void BuildDevice(const DeviceEntry& entry, const std::vector<Planned>& plan,
@@ -245,6 +249,7 @@ class GatewayApp {
   std::optional<std::uint64_t> window_end_ms_;
   std::size_t pending_new_channels_ = 0;
   std::optional<std::uint64_t> first_iterate_ms_;
+  std::optional<std::uint64_t> schedule_checked_ms_;  // last check of the weekly schedules
   std::uint64_t now_ms_ = 0;
   std::uint64_t command_counter_ = 0;
   std::string command_prefix_;

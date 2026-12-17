@@ -8,8 +8,8 @@
 //   expect.client_sends lists (heartbeats aside) and pass on what expect.parsed
 //   says through on_message_;
 // - to_gateway lines with "origin": "supla" are compared field by field with the
-//   message the client builds (hello as sent on connect; heartbeat, command and
-//   supla_status from the message builders);
+//   message the client builds (hello as sent on connect; heartbeat, command,
+//   supla_status and schedule from the message builders);
 // - wait_s moves the simulated time, disconnect closes the server side, closed
 //   expects the client to have dropped the session; core_event lines and other
 //   to_gateway lines belong to the gateway side.
@@ -180,6 +180,23 @@ json BuiltByClient(const json& message) {
     line = SuplaStatusMessage(message.at("cloud_connection").get<std::string>(),
                               message.at("registration").get<std::string>(),
                               message.value("last_error", ""));
+  } else if (type == "schedule") {
+    ScheduleView schedule;
+    schedule.enabled = message.at("enabled").get<bool>();
+    for (const auto& item : message.at("programs")) {
+      ScheduleProgramView program;
+      program.id = item.at("id").get<int>();
+      program.mode = item.at("mode").get<std::string>();
+      if (!item.at("heat").is_null()) {
+        program.heat = item.at("heat").get<double>();
+      }
+      if (!item.at("cool").is_null()) {
+        program.cool = item.at("cool").get<double>();
+      }
+      schedule.programs.push_back(program);
+    }
+    schedule.days = message.at("days").get<std::vector<std::string>>();
+    line = ScheduleMessage(message.at("device_id").get<std::string>(), schedule);
   } else {
     line = HelloMessage();
   }

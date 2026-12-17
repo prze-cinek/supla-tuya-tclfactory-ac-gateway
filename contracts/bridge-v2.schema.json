@@ -14,6 +14,7 @@
     {"$ref": "#/$defs/command"},
     {"$ref": "#/$defs/command_result"},
     {"$ref": "#/$defs/supla_status"},
+    {"$ref": "#/$defs/schedule"},
     {"$ref": "#/$defs/error"}
   ],
   "$defs": {
@@ -236,6 +237,35 @@
           ]
         },
         "last_error": {"type": "string"}
+      }
+    },
+    "ScheduleProgram": {
+      "type": "object",
+      "required": ["id", "mode", "heat", "cool"],
+      "description": "One program of the SUPLA weekly schedule: its mode (a model mode name, or off) and set points in degrees C (null when the program has none).",
+      "properties": {
+        "id": {"type": "integer", "minimum": 1, "maximum": 4},
+        "mode": {"type": "string", "minLength": 1},
+        "heat": {"type": ["number", "null"]},
+        "cool": {"type": ["number", "null"]}
+      }
+    },
+    "schedule": {
+      "type": "object",
+      "required": ["v", "type", "device_id", "enabled", "programs", "days"],
+      "description": "SUPLA process -> gateway: the weekly schedule of a device's HVAC channel as SUPLA Cloud set it, read only (shown in the panel). Sent after registration and whenever it changes. days[0] is Monday; each day has 96 quarters of an hour, one character each: 0 is off (no program), 1-4 the program id. Times are the local time of the container (TZ).",
+      "properties": {
+        "v": {"const": 2},
+        "type": {"const": "schedule"},
+        "device_id": {"type": "string"},
+        "enabled": {"type": "boolean"},
+        "programs": {"type": "array", "maxItems": 4, "items": {"$ref": "#/$defs/ScheduleProgram"}},
+        "days": {
+          "type": "array",
+          "minItems": 7,
+          "maxItems": 7,
+          "items": {"type": "string", "pattern": "^[0-4]{96}$"}
+        }
       }
     },
     "error": {

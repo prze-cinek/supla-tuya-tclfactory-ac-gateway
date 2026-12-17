@@ -60,7 +60,7 @@ WSL: zob. punkt 8 w `docs/user/install.pl.md`.
 |---|---|
 | S1 Logowanie | wpisujesz hasło panelu |
 | S2 Sterowanie | jeden kafel na klimatyzator: nazwa i stan połączenia, okrągły przycisk zasilania (pod nim „włączone”/„wyłączone”), temperatura w pomieszczeniu, tryb jako kolorowa plakietka i −/+ dla temperatury zadanej; włączony kafel ma kolor swojego trybu, wyłączony jest szary |
-| S3 Urządzenie | pełne sterowanie: karta główna z temperaturą w pomieszczeniu, trybem, temperaturą zadaną (−/+ i suwak) i przyciskiem zasilania; karta „Ustawienia” z trybem, wentylatorem, wachlowaniem i innymi wyborami, na które pozwala profil, z podświetlonym wybranym; karta „Funkcje i odczyty” z przełącznikami i wartościami niepotwierdzonymi (oznaczonymi) |
+| S3 Urządzenie | pełne sterowanie: karta główna z temperaturą w pomieszczeniu, trybem, temperaturą zadaną (−/+ i suwak) i przyciskiem zasilania; karta „Ustawienia” z trybem, wentylatorem, wachlowaniem i innymi wyborami, na które pozwala profil, z podświetlonym wybranym; karta „Funkcje i odczyty” z przełącznikami i wartościami niepotwierdzonymi (oznaczonymi); karta „Harmonogram SUPLA” z podglądem harmonogramu tygodniowego tylko do odczytu (działa albo tryb ręczny, program teraz, tydzień) |
 | S4 Status | bezpieczeństwo panelu, połączenie z SUPLA Cloud, urządzenia z uwagami, ostatnie błędy |
 | S5 Diagnostyka | surowe punkty danych jednego urządzenia na żywo, tylko odczyt; karty „Narzędzia diagnostyczne” otwierają kreator jako odkrywanie funkcji, weryfikację odczytu, weryfikację zapisu albo pomiar energii |
 | S6 Kreator diagnostyczny | kreator capture, ten sam co `gateway capture`, z trybami; na końcu „Porównaj z profilem” (zob. `docs/user/device-discovery-and-capture.pl.md`) |

@@ -13,6 +13,8 @@ namespace gateway {
 namespace {
 
 constexpr const char* kModule = "app";
+// How often the weekly schedules are compared with the last ones sent.
+constexpr std::uint64_t kScheduleCheckMs = 5000;
 
 // SuplaDevice.h status codes used below (kept here so the mapping is testable alone).
 constexpr int kStatusUnknownServerAddress = 3;
@@ -227,8 +229,35 @@ void GatewayApp::Iterate(std::uint64_t now_ms) {
   if (channels_created_) {
     PollUserChanges(now_ms);
     ExpireCommands(now_ms);
+    SendSchedules(now_ms);
   }
   TickChannelSet(now_ms);
+}
+
+void GatewayApp::SendSchedules(std::uint64_t now_ms) {
+  // Only after registration: then the library has the schedule SUPLA Cloud sent.
+  if (!bridge_.Connected() || status_.registration != "registered") {
+    return;
+  }
+  if (schedule_checked_ms_ && now_ms - *schedule_checked_ms_ < kScheduleCheckMs) {
+    return;
+  }
+  schedule_checked_ms_ = now_ms;
+  for (auto& [id, device] : devices_) {
+    if (!device.port || device.removed) {
+      continue;
+    }
+    const std::optional<ScheduleView> schedule = device.port->Schedule();
+    if (!schedule || (device.schedule_sent && *device.schedule_sent == *schedule)) {
+      continue;
+    }
+    if (bridge_.Send(ScheduleMessage(id, *schedule))) {
+      device.schedule_sent = schedule;
+      Log(Level::kDebug, kModule,
+          "weekly schedule sent device=" + id + " enabled=" + (schedule->enabled ? "1" : "0") +
+              " programs=" + std::to_string(schedule->programs.size()));
+    }
+  }
 }
 
 void GatewayApp::Stop() { bridge_.Disconnect(); }
@@ -265,7 +294,9 @@ void GatewayApp::OnConnection(bool connected) {
     }
     return;
   }
+  schedule_checked_ms_.reset();
   for (auto& [id, device] : devices_) {
+    device.schedule_sent.reset();  // the gateway gets it again after the next hello
     SetDeviceOnline(&device, false);
     if (device.pending_command) {
       device.pending_command.reset();

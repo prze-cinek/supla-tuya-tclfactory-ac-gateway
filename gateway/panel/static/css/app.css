@@ -655,6 +655,10 @@ button:disabled,
   --accent: var(--accent-auto);
 }
 
+[data-accent="off"] {
+  --accent: var(--border);
+}
+
 /* --- S2 tiles -------------------------------------------------------------- */
 
 .tile-grid {
@@ -1190,6 +1194,176 @@ button:disabled,
   display: grid;
   grid-template-columns: 1fr;
   gap: var(--space-2);
+}
+
+/* --- S3 SUPLA weekly schedule (read only) ---------------------------------- */
+
+.schedule-card {
+  margin-top: var(--space-4);
+  gap: var(--space-3);
+}
+
+.schedule-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.schedule-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.schedule-body .section-lead {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.schedule-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-raised));
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border-soft));
+}
+
+.schedule-now-icon {
+  display: inline-flex;
+  color: var(--accent);
+}
+
+/* Full text colour: muted grey is too faint on the tinted background. */
+.schedule-now-label,
+.schedule-until {
+  color: var(--text);
+}
+
+.schedule-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 12px 4px 8px;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  font-size: var(--font-small);
+}
+
+.legend-name {
+  font-weight: 600;
+}
+
+.legend-what {
+  color: var(--text-muted);
+}
+
+.swatch {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 4px;
+}
+
+/* The colour of a program: its mode; programs 2-4 lighter, so two programs
+   of the same mode stay apart. Quarters without a program are plain. */
+.swatch,
+.schedule-bar .q {
+  --strength: 85%;
+  background: color-mix(in srgb, var(--accent) var(--strength), var(--surface));
+}
+
+[data-program="2"] {
+  --strength: 60%;
+}
+
+[data-program="3"] {
+  --strength: 42%;
+}
+
+[data-program="4"] {
+  --strength: 28%;
+}
+
+.swatch[data-program="0"],
+.schedule-bar .q[data-program="0"] {
+  background: var(--surface-raised);
+}
+
+.swatch[data-program="0"] {
+  border: 1px solid var(--border-soft);
+}
+
+.schedule-week {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.schedule-row {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.schedule-day {
+  font-size: var(--font-small);
+  color: var(--text-muted);
+}
+
+.schedule-row.is-today .schedule-day {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.schedule-hours {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.schedule-bar {
+  display: flex;
+  height: 26px;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+}
+
+.schedule-row.is-today .schedule-bar {
+  border-color: var(--text-muted);
+}
+
+.schedule-bar .q {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* A thin line every 6 hours. */
+.schedule-bar .q:nth-child(24n):not(:last-child) {
+  box-shadow: inset -1px 0 0 var(--bg);
+}
+
+.schedule-bar .q.is-now {
+  box-shadow:
+    inset 2px 0 0 var(--text),
+    inset -2px 0 0 var(--text);
 }
 
 /* --- S5 diagnostics tools --------------------------------------------------- */

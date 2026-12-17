@@ -34,6 +34,7 @@ from gateway.panel.capture import mode_choice, source_choice
 from gateway.panel.context import CONTEXT, PanelContext
 from gateway.panel.middleware import PUBLIC_ORIGIN, SESSION
 from gateway.panel.tokens import IssuedToken, Session
+from gateway.schedules import schedule_payload
 from gateway.secrets.store import StoreStatus
 
 BODY_TIMEOUT_S = 15.0
@@ -176,6 +177,16 @@ async def get_device(request: web.Request) -> web.StreamResponse:
         if device["id"] == device_id:
             return json_response(device, context.redaction)
     raise ApiError(404, "not_found")
+
+
+async def get_schedule(request: web.Request) -> web.StreamResponse:
+    """The SUPLA weekly schedule of a device, read only, with ``now`` in the container's time."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    if all(view.device_id != device_id for view in context.core.snapshot()):
+        raise ApiError(404, "not_found")
+    payload = schedule_payload(context.core.schedule(device_id), context.clock.now())
+    return json_response(payload, context.redaction)
 
 
 def _command_id(body: dict[str, Any]) -> str:

@@ -125,6 +125,10 @@ The thermostat channel supports the weekly schedule of SUPLA.
   conditioner confirmed.
 - The schedule uses the time zone of the container: `TZ` in `.env`
   (`Europe/Warsaw` by default). Use the same zone as your SUPLA account.
+- The panel shows the schedule in the device details (card "SUPLA
+  schedule"): whether it is running, the program now and the whole week.
+  The panel only shows it; you change it in the SUPLA app. It appears once
+  the gateway is connected to SUPLA Cloud.
 - The behaviour on a real air conditioner is `UNVERIFIED`.
 
 <!-- section: modes -->

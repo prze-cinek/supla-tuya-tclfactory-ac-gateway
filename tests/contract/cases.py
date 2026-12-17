@@ -12,7 +12,7 @@ one step:
   ``message`` that is off the schema on purpose has ``"valid": false``.
   ``to_gateway`` lines have ``expect``, the list of messages the gateway
   answers (compared by the given fields, heartbeats skipped; an empty list
-  means no answer), optionally ``reported`` (the status the bridge passes to
+  means no answer), optionally ``reported`` (the status or schedule the bridge passes to
   the core), and with ``"origin": "supla"`` also ``fields``: the C++ client
   builds that message and the C++ runner compares those fields.
   ``to_supla`` lines have ``expect`` with ``connected``, ``client_sends`` and
@@ -74,7 +74,7 @@ PARSED_KEYS = frozenset(
 )
 """What the C++ runner can read back from ``BridgeMessage`` (first device for a snapshot
 or ``device_added``; U6 adds ``extra_channels``, the extra functions and ``reserved``)."""
-SUPLA_BUILT = frozenset({"hello", "heartbeat", "command", "supla_status"})
+SUPLA_BUILT = frozenset({"hello", "heartbeat", "command", "supla_status", "schedule"})
 """Messages the C++ client builds today (BR5.6)."""
 
 

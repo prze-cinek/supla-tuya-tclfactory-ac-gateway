@@ -29,6 +29,15 @@ from panel_browser.conftest import (
 pytestmark = pytest.mark.browser
 
 BLOCKING = frozenset({"critical", "serious"})
+# S3 is audited with the SUPLA weekly schedule card filled in.
+SCHEDULE = {
+    "enabled": True,
+    "programs": [
+        {"id": 1, "mode": "heat", "heat": 21.0, "cool": None},
+        {"id": 2, "mode": "cool", "heat": None, "cool": 26.0},
+    ],
+    "days": ["0" * 24 + "1" * 32 + "2" * 32 + "0" * 8] * 7,
+}
 SCREENS = (
     ("S2", "#/", "device-grid"),
     ("S3", "#/device/ac-1", "device-detail"),
@@ -70,6 +79,7 @@ async def test_screens_have_no_serious_wcag_violations(
 ) -> None:
     source = axe_source()
     server = await panel_server(mode="protected", names=["Living room", "Bedroom"])
+    server.core.report_schedule("ac-1", SCHEDULE)
     context, page = await new_page(browser, width=width, theme=theme)
     runs: list[dict[str, Any]] = []
     try:
@@ -80,6 +90,8 @@ async def test_screens_have_no_serious_wcag_violations(
         await login(page, server)
         for screen, route, testid in SCREENS:
             await _screen(page, server, route, testid)
+            if screen == "S3":
+                await expect(page.get_by_test_id("schedule-week")).to_be_visible()
             runs.append(await _audit(page, screen, source, width))
     finally:
         await context.close()

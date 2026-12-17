@@ -43,6 +43,27 @@ bool operator==(const HvacState& left, const HvacState& right);
 bool operator!=(const HvacState& left, const HvacState& right);
 bool IsEmpty(const HvacState& state);
 
+// One program of the SUPLA weekly schedule (C3 ScheduleProgram): a model mode
+// name or "off", set points in degrees C (nullopt: the program has none).
+struct ScheduleProgramView {
+  int id = 0;
+  std::string mode;
+  std::optional<double> heat;
+  std::optional<double> cool;
+};
+
+// The weekly schedule of a channel as SUPLA Cloud set it (C3 schedule, read only).
+// days[0] is Monday; 96 characters a day, '0' no program, '1'-'4' the program id.
+struct ScheduleView {
+  bool enabled = false;
+  std::vector<ScheduleProgramView> programs;
+  std::vector<std::string> days;
+};
+
+bool operator==(const ScheduleProgramView& left, const ScheduleProgramView& right);
+bool operator==(const ScheduleView& left, const ScheduleView& right);
+bool operator!=(const ScheduleView& left, const ScheduleView& right);
+
 struct Capability {
   std::string access;  // writable, read_only, hidden
   std::optional<double> minimum;
@@ -124,6 +145,7 @@ std::string CommandMessage(const std::string& command_id, const std::string& dev
                            const HvacState& changes);
 std::string SuplaStatusMessage(const std::string& cloud_connection, const std::string& registration,
                                const std::string& last_error);
+std::string ScheduleMessage(const std::string& device_id, const ScheduleView& schedule);
 
 // Splits a byte stream into lines; a line longer than the limit is dropped and reported once.
 class LineBuffer {

@@ -76,9 +76,11 @@ READ_CHUNK = 64 * 1024
 HEARTBEAT_INTERVAL_S = 5.0
 HEARTBEAT_TIMEOUT_S = 15.0
 RESULT_MARGIN_S = 1.0
-INCOMING_TYPES = frozenset({"hello", "heartbeat", "command", "supla_status"})
+INCOMING_TYPES = frozenset({"hello", "heartbeat", "command", "supla_status", "schedule"})
 
 SuplaStatusHandler = Callable[[dict[str, Any]], None]
+ScheduleHandler = Callable[[str, dict[str, Any]], None]
+"""``(device_id, {enabled, programs, days})`` of a ``schedule`` message (read only)."""
 
 
 class BridgeCore(Protocol):
@@ -212,11 +214,13 @@ class BridgeServer:
         command_confirm_s: float,
         on_supla_status: SuplaStatusHandler | None = None,
         heartbeat: tuple[float, float] = (HEARTBEAT_INTERVAL_S, HEARTBEAT_TIMEOUT_S),
+        on_schedule: ScheduleHandler | None = None,
     ) -> None:
         self.path = path
         self.core = core
         self.command_confirm_s = command_confirm_s
         self.on_supla_status = on_supla_status
+        self.on_schedule = on_schedule
         self.heartbeat_interval_s, self.heartbeat_timeout_s = heartbeat
         self.sessions: dict[str, BridgeSession] = {}
         self.last_heartbeat: float | None = None
@@ -337,6 +341,8 @@ class BridgeServer:
             session.last_heartbeat = self.last_heartbeat = time.monotonic()
         elif message_type == "command":
             self._command(session, message)
+        elif message_type == "schedule":
+            self._schedule(message)
         else:
             self._supla_status(message)
 
@@ -409,6 +415,12 @@ class BridgeServer:
         }
         if self.on_supla_status is not None:
             self.on_supla_status(status)
+
+    def _schedule(self, message: dict[str, Any]) -> None:
+        """The weekly schedule of a device (read only); the core keeps the last one."""
+        schedule = {key: message[key] for key in ("enabled", "programs", "days")}
+        if self.on_schedule is not None:
+            self.on_schedule(str(message["device_id"]), schedule)
 
     # --- events from the core -------------------------------------------------------
 

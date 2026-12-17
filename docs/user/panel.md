@@ -61,7 +61,7 @@ of the gateway keeps running. On Windows with WSL see section 8 of
 |---|---|
 | S1 Login | type the panel password |
 | S2 Control | one tile per air conditioner: name and connection state, the round power button ("on"/"off" under it), room temperature, the mode as a coloured badge and −/+ for the target temperature; a unit that is on is tinted in the colour of its mode, a unit that is off is grey |
-| S3 Device | full control: a main card with the room temperature, the mode, the target temperature (−/+ and slider) and the power button; a card "Settings" with the mode, fan speed, swing and other choices the profile allows, the chosen one highlighted; a card "Functions and readings" with switches and the values that are not confirmed (marked) |
+| S3 Device | full control: a main card with the room temperature, the mode, the target temperature (−/+ and slider) and the power button; a card "Settings" with the mode, fan speed, swing and other choices the profile allows, the chosen one highlighted; a card "Functions and readings" with switches and the values that are not confirmed (marked); a card "SUPLA schedule" with a read-only preview of the weekly schedule (running or manual mode, the program now, the week) |
 | S4 Status | panel security, SUPLA Cloud connection, devices with notes, recent errors |
 | S5 Diagnostics | raw data points of one device, live, read only; the "Diagnostic tools" cards open the wizard as discover the functions, verify the reading, verify the writing or energy measurement |
 | S6 Diagnostic wizard | the capture wizard, the same as `gateway capture` with its modes; at the end "Compare with the profile" (see `docs/user/device-discovery-and-capture.md`) |

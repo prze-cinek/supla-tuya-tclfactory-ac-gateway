@@ -27,9 +27,11 @@
 #include <supla/sensor/virtual_thermometer.h>
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "bridge_client.h"
 
@@ -82,6 +84,17 @@ HvacState KeepWritable(const HvacState& changes,
 // The thermometer channel of a range: its second number, or kNoThermometer.
 int ThermometerChannelFor(int first_channel, int range_size);
 
+// Quarters of an hour in a day of the SUPLA weekly schedule.
+constexpr int kQuartersPerDay = 96;
+constexpr int kScheduleDays = 7;
+
+// One program of the weekly schedule for the bridge: mode name ("off" for
+// off and not set), set points in C (kNoSetpoint: none).
+ScheduleProgramView ProgramView(int id, int mode, std::int16_t heat, std::int16_t cool);
+// The days of the schedule, Monday first, from SUPLA's program id per quarter
+// (index (day * 24 + hour) * 4 + quarter, day 0 is Sunday). An id outside 0-4 is shown as 0.
+std::vector<std::string> DaysFromQuarters(const std::function<int(int)>& program_id_at);
+
 // The current point of the weekly schedule (BR3.8).
 struct ProgramPoint {
   int id = 0;
@@ -106,6 +119,9 @@ class HvacPort {
   virtual bool ScheduleEnabled() = 0;
   // nullopt unless the schedule is on and the clock is ready.
   virtual std::optional<ProgramPoint> CurrentProgram() = 0;
+  // The weekly schedule SUPLA Cloud set (read only, for the panel); read it only
+  // after registration, when the library has its schedule.
+  virtual std::optional<ScheduleView> Schedule() = 0;
 };
 
 // What the application needs from the main thermometer channel.
@@ -135,6 +151,7 @@ class GatewayHvac : public Supla::Control::HvacBase, public HvacPort {
   void SetCaption(const std::string& caption) override;
   bool ScheduleEnabled() override;
   std::optional<ProgramPoint> CurrentProgram() override;
+  std::optional<ScheduleView> Schedule() override;
 
  private:
   Supla::Control::RemoteOutputInterface heat_output_{true};

@@ -100,6 +100,39 @@ components:
     Token:
       type: object
       properties: {token: {type: string}, expires_at: {type: string, format: date-time}}
+    Schedule:
+      type: object
+      required: [available, now]
+      description: >-
+        The weekly schedule SUPLA Cloud set for the device's thermostat channel, as
+        the SUPLA process reports it (read only). available false: no schedule
+        reported yet (the gateway is not registered in SUPLA or has just started).
+        days[0] is Monday; each day is 96 characters, one per quarter of an hour:
+        0 no program (off), 1-4 the program id. now is the local time of the
+        container (TZ), the clock that runs the schedule; current_program is the
+        program id at now.
+      properties:
+        available: {type: boolean}
+        enabled: {type: boolean, description: "the channel works by the schedule (false: manual mode)"}
+        programs:
+          type: array
+          items:
+            type: object
+            required: [id, mode, heat, cool]
+            properties:
+              id: {type: integer, minimum: 1, maximum: 4}
+              mode: {type: string, description: "cool, heat, auto, dry, fan or off"}
+              heat: {type: [number, "null"], description: "set point for heating, C"}
+              cool: {type: [number, "null"], description: "set point for cooling, C"}
+        days: {type: array, minItems: 7, maxItems: 7, items: {type: string, pattern: "^[0-4]{96}$"}}
+        received_at: {type: string, format: date-time}
+        now:
+          type: object
+          required: [day, minute]
+          properties:
+            day: {type: integer, minimum: 0, maximum: 6, description: "0 is Monday"}
+            minute: {type: integer, minimum: 0, maximum: 1439}
+        current_program: {type: integer, minimum: 0, maximum: 4}
     CaptureSession:
       type: object
       properties:
@@ -233,6 +266,13 @@ paths:
         "403": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
+  /devices/{id}/schedule:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get:
+      summary: "The SUPLA weekly schedule of the device, read only (it is changed in the SUPLA app)"
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Schedule"}}}}
+        "404": {$ref: "#/components/responses/Error"}
   /channel-reservations:
     get:
       summary: "Reserved channel ranges (password only)"

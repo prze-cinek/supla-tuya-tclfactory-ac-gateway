@@ -159,6 +159,32 @@ int ThermometerChannelFor(int first_channel, int range_size) {
   return range_size >= 2 ? first_channel + 1 : kNoThermometer;
 }
 
+ScheduleProgramView ProgramView(int id, int mode, std::int16_t heat, std::int16_t cool) {
+  ScheduleProgramView view;
+  view.id = id;
+  view.mode = IsOff(mode) ? "off" : NameFromMode(mode).value_or("off");
+  if (heat != kNoSetpoint) {
+    view.heat = heat / kCentidegrees;
+  }
+  if (cool != kNoSetpoint) {
+    view.cool = cool / kCentidegrees;
+  }
+  return view;
+}
+
+std::vector<std::string> DaysFromQuarters(const std::function<int(int)>& program_id_at) {
+  std::vector<std::string> days(kScheduleDays, std::string(kQuartersPerDay, '0'));
+  for (int supla_day = 0; supla_day < kScheduleDays; ++supla_day) {
+    // SUPLA counts from Sunday, the bridge from Monday.
+    const int day = (supla_day + kScheduleDays - 1) % kScheduleDays;
+    for (int quarter = 0; quarter < kQuartersPerDay; ++quarter) {
+      const int id = program_id_at(supla_day * kQuartersPerDay + quarter);
+      days[day][quarter] = id >= 0 && id <= 4 ? static_cast<char>('0' + id) : '0';
+    }
+  }
+  return days;
+}
+
 GatewayHvac::GatewayHvac(int channel_number, std::uint8_t subdevice_id,
                          int main_thermometer_channel) {
   addPrimaryOutput(&heat_output_);
@@ -217,6 +243,25 @@ std::optional<ProgramPoint> GatewayHvac::CurrentProgram() {
   point.id = getCurrentProgramId();
   point.mode = getCurrentProgram().Mode;
   return point;
+}
+
+std::optional<ScheduleView> GatewayHvac::Schedule() {
+  // HVAC_THERMOSTAT_HEAT_COOL has only the main schedule (no alt schedule).
+  ScheduleView view;
+  view.enabled = isWeeklyScheduleEnabled();
+  for (int id = 1; id <= SUPLA_WEEKLY_SCHEDULE_PROGRAMS_MAX_SIZE; ++id) {
+    const TWeeklyScheduleProgram program = getProgramById(id);
+    if (program.Mode != SUPLA_HVAC_MODE_NOT_SET) {
+      // The set points are members of a union in the SUPLA protocol structure.
+      // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access)
+      view.programs.push_back(ProgramView(id, program.Mode, program.SetpointTemperatureHeat,
+                                          program.SetpointTemperatureCool));
+      // NOLINTEND(cppcoreguidelines-pro-type-union-access)
+    }
+  }
+  view.days =
+      DaysFromQuarters([this](int index) { return getWeeklyScheduleProgramId(nullptr, index); });
+  return view;
 }
 
 GatewayThermometer::GatewayThermometer(int channel_number, std::uint8_t subdevice_id) {

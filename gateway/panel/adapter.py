@@ -38,6 +38,7 @@ from gateway.observability.errors import ErrorEvent
 from gateway.observability.redaction import RedactionList
 from gateway.observability.status import DeviceStatus, GatewayStatus
 from gateway.profiles.library import ProfileLibrary
+from gateway.schedules import ScheduleRecord
 from gateway.state.model import (
     CommandResult,
     DeviceOfflineError,
@@ -129,6 +130,8 @@ class PanelCore(Protocol):
     async def read_dps(self, device_id: str) -> RawDpsSnapshot: ...
 
     async def reset_device(self, device_id: str) -> ResetResult: ...
+
+    def schedule(self, device_id: str) -> ScheduleRecord | None: ...
 
 
 # --- errors ------------------------------------------------------------------------
