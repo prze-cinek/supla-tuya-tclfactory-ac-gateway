@@ -46,7 +46,9 @@ back to `INFO` afterwards.
 A backup of `data/` holds the SUPLA identity (GUID and AUTHKEY), the
 encrypted key store with the key that opens it (`secrets/store.key`, unless
 you set a store password) and the panel session key. Keep it private and
-never send it to anyone.
+never send it to anyone. It also holds the temperature history
+(`history.sqlite3`); stop the container before the backup, as below, so the
+file is copied whole.
 
 On the computer with the repository, when the data folder is there:
 
@@ -136,6 +138,7 @@ browser tabs (the NAS numbers are not measured yet, `UNVERIFIED`):
 | CPU | about 2 % of one core |
 | image size | about 250 MB |
 | logs | Docker: up to 3 × 10 MB; `data/logs/`: rotated files |
+| history | `data/history.sqlite3`: about 6-7 MB per air conditioner for 90 days, at most `GATEWAY_HISTORY_MAX_MB` (100 MB) |
 
 Check on your host: `docker stats --no-stream supla-tuya-gateway`.
 Compose sets no memory limit on purpose: an out-of-memory kill would stop

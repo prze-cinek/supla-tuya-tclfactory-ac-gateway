@@ -8,6 +8,48 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- Panel: temperature history in the device details. A chart of the room
+  temperature (with its min-max range), the target and the periods of work,
+  and a humidity chart below it; ranges 24 h to 90 days, zoom and pan with
+  the wheel, a pinch, dragging, a marked stretch, buttons or keys, finer
+  data when zoomed in, a summary (min, mean, max, running time, time to
+  reach the target), a table view and a CSV export
+  (`GET /api/v1/devices/{id}/history` and `.../history/export`).
+- Core: the history is kept in `data/history.sqlite3` (Python's SQLite, no
+  extra package): one reading per device per minute, written every 5
+  minutes, kept 90 days and at most 100 MB (`GATEWAY_HISTORY_DAYS`,
+  `GATEWAY_HISTORY_MAX_MB`); removing a device removes its history.
+- Panel: a tile shows the next change of the SUPLA schedule.
+- Panel: a "New device" wizard (S8, from S7 "New model" or the S5 tools)
+  for a model without a profile: a network search (UDP, listen only), add
+  it with `diagnostic-only`, the known profiles that fit its DPs best (a
+  hint, never write evidence), a function checklist from the capture
+  sessions, saving a session's proposal as `data/profiles/<id>.yaml`
+  without a new image, switching a panel device to a profile (its SUPLA
+  channels are added in its range) and an anonymised report to share
+  (`POST /api/v1/discovery`, `GET /api/v1/diagnostics/{id}/onboarding`,
+  `GET /api/v1/diagnostics/{id}/report`,
+  `POST /api/v1/diagnostics/capture/{capture_id}/profile`,
+  `POST /api/v1/devices/{id}/profile`; all need a panel password).
+- Docs: a quick start in English and Polish (`docs/user/quickstart.md`,
+  `docs/user/quickstart.pl.md`) for a SUPLA user who is not a programmer:
+  the Smart Life / Tuya Smart requirement, the Tuya developer account and
+  the keys, the published image, the first start, the "New device" wizard
+  and the SUPLA connection, with a troubleshooting table.
+
+### Changed
+
+- Panel: the schedule uses one colour per program (a tetradic palette) and
+  marks the current time with a red frame; the device page is loaded when
+  first opened, which keeps the first load within its budget.
+- Panel API: a discovery already running answers `409 busy` (was
+  `internal_error`); the panel may call the read-only `discover` of the
+  core, while raw DP writes stay out of the panel (NFR3.19).
+- The end-to-end test leaves `history.sqlite3` out of the volume
+  checksums: it changes while the gateway runs.
+
 ## [0.1.5] - 2026-12-17
 
 Read-only preview of the SUPLA weekly schedule in the device details, and a

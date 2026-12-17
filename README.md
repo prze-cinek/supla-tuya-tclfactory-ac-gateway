@@ -131,6 +131,7 @@ the data folder.
 
 User guides (step by step):
 
+- **[Quick start: your air conditioner in SUPLA step by step](docs/user/quickstart.md)**
 - [Overview of the user guides](docs/user/index.md)
 - [Installation](docs/user/install.md)
 - [Device id and local key](docs/user/tuya-keys.md)

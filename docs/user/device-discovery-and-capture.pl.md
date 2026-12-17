@@ -203,6 +203,15 @@ tej jednej sesji (zob. niżej): ustalenia i przycisk „Pobierz scalony
 profil”. Nic nie jest zapisywane w profilach. Capture wymaga hasła panelu:
 w trybie otwartym bez hasła jest odrzucane. Zob. `docs/user/panel.pl.md`.
 
+**Cała ścieżka w panelu.** Dla modelu bez profilu ekran S8 „Nowe
+urządzenie” (S7 „Nowy model”) łączy kroki tego przewodnika: wyszukanie w
+sieci, dodanie urządzenia z `diagnostic-only`, porównanie jego DP ze
+znanymi profilami, lista funkcji, a potem „Zapisz profil i przełącz”
+zapisuje propozycję z ostatniej sesji odkrywania jako
+`data/profiles/<nazwa>.yaml` i przełącza na nią urządzenie, bez
+repozytorium i bez nowego obrazu. „Pobierz raport” daje zanonimizowany plik
+do udostępnienia. Zob. `docs/user/panel.pl.md`.
+
 <!-- section: export -->
 ## Skopiowanie plików z kontenera
 
@@ -247,8 +256,10 @@ uv run --locked gateway validate-profile profiles/AC-like-Mine.yaml
   dadzą tej samej skali.
 - `validate-profile` sprawdza plik; `--snapshot <plik>` sprawdza go też
   względem zapisanego zrzutu.
-- Profile są częścią obrazu. Nowy albo zmieniony profil działa po
-  `make image` i aktualizacji kontenera (zob. `docs/user/operations.pl.md`,
+- Profile w `profiles/` są częścią obrazu. Nowy albo zmieniony profil
+  działa tam po `make image` i aktualizacji kontenera. Profil zapisany z
+  panelu (S8) leży w `data/profiles/` i działa od razu; aby udostępnić go
+  innym, skopiuj go do `profiles/` w repozytorium (zob. `docs/user/operations.pl.md`,
   a dla programistów `docs/dev/how-to.pl.md`).
 
 **Porównanie z istniejącym profilem.** `--base` bierze profil i dowolne

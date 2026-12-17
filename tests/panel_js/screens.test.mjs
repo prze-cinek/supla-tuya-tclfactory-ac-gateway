@@ -26,12 +26,30 @@ import {
 import { optionText, valueGroup, valueLabel } from "../../gateway/panel/static/js/components/controls.js";
 import { featureIcon } from "../../gateway/panel/static/js/screens/device.js";
 import {
+  clampView,
+  durationText,
+  niceTicks,
+  panView,
+  runs,
+  summarize,
+  timeTicks,
+  zoomView,
+} from "../../gateway/panel/static/js/components/history.js";
+import {
   currentPeriod,
   daySegments,
+  nextChange,
+  nextChangeText,
   programSummary,
   quarterTime,
 } from "../../gateway/panel/static/js/components/schedule.js";
 import { mergeRawDps } from "../../gateway/panel/static/js/screens/diagnostics.js";
+import {
+  functionLabel,
+  PROFILE_ID_PATTERN,
+  suggestProfileId,
+  wizardStage,
+} from "../../gateway/panel/static/js/screens/new-device.js";
 import { I18n } from "../../gateway/panel/static/js/services/i18n.js";
 import { fail } from "./helpers.mjs";
 
@@ -62,6 +80,10 @@ test("the router sends to S1, S2 or the locked notice by mode and session", () =
   assert.deepEqual(resolveRoute("#/diagnostics/abc/capture", user).params, ["abc"]);
   assert.deepEqual(resolveRoute("#/diagnostics/abc/capture/verify_write", user).params, ["abc", "verify_write"]);
   assert.equal(resolveRoute("#/diagnostics/abc/capture/Verify", user).redirect, "#/");
+  assert.deepEqual(resolveRoute("#/new-device", user).params, []);
+  assert.equal(resolveRoute("#/new-device", user).name, "new-device");
+  assert.deepEqual(resolveRoute("#/new-device/new-unit", user).params, ["new-unit"]);
+  assert.equal(resolveRoute("#/new-device/a/b", user).redirect, "#/");
 });
 
 test("step 1 checks id, name, IPv4, profile and protocol version (BR6.1)", () => {
@@ -266,4 +288,135 @@ test("schedule: a program says its mode and set points", () => {
   assert.equal(programSummary(i18n, { id: 3, mode: "off", heat: null, cool: null }, "C"), "Wyłączony");
   assert.equal(programSummary(i18n, undefined, "C"), "Wyłączony");
   assert.match(programSummary(i18n, heat, "F"), /°F$/);
+});
+
+test("schedule: the next change on the tile, over midnight and the week", () => {
+  const days = Array(7).fill("0".repeat(24) + "1".repeat(64) + "0".repeat(8));
+  const at = (day, minute) => ({ available: true, enabled: true, days, now: { day, minute } });
+  assert.deepEqual(nextChange(at(0, 7 * 60)), { program: 0, day: 0, quarter: 88, inDays: 0 });
+  assert.deepEqual(nextChange(at(2, 23 * 60)), { program: 1, day: 3, quarter: 24, inDays: 1 });
+  assert.deepEqual(nextChange(at(6, 23 * 60)), { program: 1, day: 0, quarter: 24, inDays: 1 });
+  // One program all week, or no days: no change to show.
+  assert.equal(nextChange({ available: true, days: Array(7).fill("2".repeat(96)), now: { day: 0, minute: 0 } }), null);
+  assert.equal(nextChange({ available: false, now: { day: 0, minute: 0 } }), null);
+  const i18n = new I18n("pl", {
+    "schedule.next_at": "o {time}",
+    "schedule.next_tomorrow": "jutro {time}",
+    "schedule.next_day": "{day} {time}",
+    "schedule.program": "Program {n}",
+    "schedule.no_program": "bez programu",
+    "schedule.day.4": "Pt",
+    "mode.heat": "Grzanie",
+  });
+  const programs = [{ id: 1, mode: "heat", heat: 21, cool: null }];
+  const line = nextChangeText(i18n, { ...at(2, 23 * 60), programs }, "C");
+  assert.equal(line?.text, "jutro 6:00 → Grzanie 21,0\u00a0°C");
+  assert.equal(line?.full, "jutro 6:00: Program 1, Grzanie 21,0\u00a0°C");
+  assert.equal(nextChangeText(i18n, { ...at(0, 7 * 60), programs }, "C")?.text, "o 22:00 → bez programu");
+  const friday = Array(7).fill("0".repeat(96));
+  friday[4] = "1".repeat(96);
+  assert.equal(nextChangeText(i18n, { ...at(1, 0), days: friday, programs }, "C")?.text, "Pt 0:00 → Grzanie 21,0\u00a0°C");
+  // Manual mode or no schedule: no line.
+  assert.equal(nextChangeText(i18n, { ...at(0, 0), enabled: false, programs }, "C"), null);
+  assert.equal(nextChangeText(i18n, null, "C"), null);
+});
+
+test("history: zoom keeps the anchor, pan and zoom stay inside the limits", () => {
+  const limits = { min: 0, max: 100_000, minSpan: 3600 };
+  const zoomed = zoomView({ start: 10_000, end: 20_000 }, 0.5, 12_000, limits);
+  assert.deepEqual(zoomed, { start: 11_000, end: 16_000 });
+  // Never shorter than an hour, never longer than the limits.
+  assert.equal(zoomView(zoomed, 0.01, 12_000, limits).end - zoomView(zoomed, 0.01, 12_000, limits).start, 3600);
+  assert.deepEqual(zoomView({ start: 0, end: 90_000 }, 10, 50_000, limits), { start: 0, end: 100_000 });
+  // A pan past the end is moved back, its length kept.
+  assert.deepEqual(panView({ start: 90_000, end: 99_000 }, 5000, limits), { start: 91_000, end: 100_000 });
+  assert.deepEqual(panView({ start: 1000, end: 5000 }, -9000, limits), { start: 0, end: 4000 });
+  assert.deepEqual(clampView({ start: 50, end: 40 }, limits), { start: 50, end: 3650 });
+});
+
+test("history: round ticks and time ticks at local hours and days", () => {
+  assert.deepEqual(niceTicks(17.3, 22.4, 5), { min: 16, max: 24, ticks: [16, 18, 20, 22, 24] });
+  assert.deepEqual(niceTicks(21, 21, 3).ticks, [20, 21, 22]);
+  assert.deepEqual(niceTicks(Number.NaN, 5), { min: 0, max: 1, ticks: [0, 1] });
+  const midnight = new Date(2026, 11, 17, 0, 0, 0).getTime() / 1000;
+  const hourly = timeTicks(midnight - 1800, midnight + 6 * 3600, 8);
+  assert.equal(hourly[0].ts, midnight);
+  assert.equal(hourly[0].day, true);
+  assert.equal(hourly[1].ts - hourly[0].ts, 3600);
+  const daily = timeTicks(midnight - 3600, midnight + 6 * 86400, 8);
+  assert.ok(daily.every((tick) => tick.day && new Date(tick.ts * 1000).getHours() === 0));
+  assert.equal(daily.length, 7);
+});
+
+test("history: lines break at gaps and missing values; the summary", () => {
+  /** @type {any[]} */
+  const points = [
+    [0, 18, 18, 18, 22, 40],
+    [60, 19, 18.5, 19.5, 22, null],
+    [120, null, null, null, 22, 41],
+    [180, 21.8, 21.5, 22, 22, 42],
+    [600, 22, 22, 22, 22, 42],
+  ];
+  assert.deepEqual(runs(points, 1, 60).map((run) => run.map((point) => point[0])), [[0, 60], [180], [600]]);
+  assert.deepEqual(runs(points, 4, 60).map((run) => run.length), [4, 1]);
+  const summary = summarize({ enabled: true, from: 0, to: 600, step_s: 60, points, periods: [[0, 600, "heat"]] }, { start: 0, end: 600 });
+  assert.deepEqual(summary, { min: 18, max: 22, mean: (18 + 19 + 21.8 + 22) / 4, onSeconds: 600, reach: 180 });
+  // A change of mode while running is not a switch-on; a start already at the target has nothing to reach.
+  const later = summarize(
+    { enabled: true, from: 0, to: 600, step_s: 60, points, periods: [[0, 120, "heat"], [120, 600, "cool"]] },
+    { start: 0, end: 600 },
+  );
+  assert.equal(later.reach, 180);
+  const empty = summarize({ enabled: true, from: 0, to: 60, points: [], periods: [] }, { start: 0, end: 60 });
+  assert.deepEqual(empty, { min: null, max: null, mean: null, onSeconds: 0, reach: null });
+  const i18n = new I18n("pl", {
+    "history.minutes": "{n} min",
+    "history.hours": "{n} h",
+    "history.hours_minutes": "{h} h {m} min",
+    "history.days_hours": "{d} d {h} h",
+  });
+  assert.equal(durationText(i18n, 1080), "18 min");
+  assert.equal(durationText(i18n, 7200), "2 h");
+  assert.equal(durationText(i18n, 5100), "1 h 25 min");
+  assert.equal(durationText(i18n, 3 * 86400 + 7200), "3 d 2 h");
+});
+
+test("new device: the stage follows connection, evidence, sessions and the profile", () => {
+  /** @type {any} */
+  const base = {
+    device_id: "new-unit",
+    profile_id: "diagnostic-only",
+    diagnostic_only: true,
+    origin: "panel",
+    connection_state: "online",
+    protocol_version: "3.3",
+    dps: [],
+    matches: [],
+    checklist: [{ function: "power", status: "unknown" }],
+    captures: [],
+  };
+  assert.equal(wizardStage(null), 1);
+  assert.equal(wizardStage({ ...base, connection_state: "auth_error" }), 2);
+  assert.equal(wizardStage(base), 3);
+  assert.equal(wizardStage({ ...base, checklist: [{ function: "power", status: "likely" }] }), 3);
+  assert.equal(wizardStage({ ...base, checklist: [{ function: "power", status: "seen" }] }), 4);
+  const session = { capture_id: "c", mode: "discover", status: "done", complete: true };
+  assert.equal(wizardStage({ ...base, captures: [session] }), 5);
+  assert.equal(wizardStage({ ...base, captures: [{ ...session, mode: "energy" }] }), 3);
+  assert.equal(wizardStage({ ...base, diagnostic_only: false, profile_id: "x" }), 6);
+});
+
+test("new device: profile names and function labels", () => {
+  assert.equal(suggestProfileId("new-unit"), "new-unit-model");
+  assert.equal(suggestProfileId("Salon AC_2"), "salon-ac-2-model");
+  assert.equal(suggestProfileId("___"), "new-model");
+  assert.ok(suggestProfileId("x".repeat(80)).length <= 64);
+  assert.ok(PROFILE_ID_PATTERN.test("ac-like-salon"));
+  assert.ok(!PROFILE_ID_PATTERN.test("a"));
+  assert.ok(!PROFILE_ID_PATTERN.test("-lead"));
+  assert.ok(!PROFILE_ID_PATTERN.test("with space"));
+  const i18n = new I18n("pl", { "function.power": "zasilanie", "function.humidity_current": "wilgotność" });
+  assert.equal(functionLabel(i18n, "power"), "zasilanie");
+  assert.equal(functionLabel(i18n, "features.humidity_current"), "wilgotność");
+  assert.equal(functionLabel(i18n, "features.unknown_thing"), "unknown_thing");
 });

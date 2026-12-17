@@ -68,6 +68,19 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
    `device_confirmed_change` with `physical_confirmation: write`.
 8. Profiles ship in the image: `make image`.
 
+Panel path (S8 "New device", `gateway/panel/static/js/screens/new-device.js`):
+discovery (`POST /discovery`), add with `diagnostic-only`, the match against
+known profiles (`gateway/profiles/matching.py`: DP number and value type,
+a hint only, never evidence), the checklist from the finished capture
+sessions in memory (`CaptureService.evidence_for`), then
+`POST /diagnostics/capture/{id}/profile` saves the session's proposal as
+`/data/profiles/<id>.yaml` (`GatewayCore.save_profile`: schema, brand rule,
+round trip; an existing id in the image or the volume is refused, so the
+volume never shadows an image profile) and `POST /devices/{id}/profile`
+moves a panel device off `diagnostic-only` (`GatewayCore.change_profile`;
+channels are added in its range). A useful saved profile still goes into
+`profiles/` with its evidence comments, the evidence table and tests.
+
 ## `AC-like-Fresh` (family B, protocol 3.3)
 
 | Function | DP | Type | Writable | Level |

@@ -5,7 +5,6 @@
 
 import { h } from "./components/dom.js";
 import { createLockedNotice, createShell } from "./components/shell.js";
-import { createDeviceScreen } from "./screens/device.js";
 import { createHelpScreen } from "./screens/help.js";
 import { createLoginScreen } from "./screens/login.js";
 import { createStatusScreen } from "./screens/status.js";
@@ -48,6 +47,7 @@ export const ROUTES = [
   { name: "devices", pattern: /^#\/devices$/, locked: true, titleKey: "devices.title" },
   { name: "diagnostics", pattern: /^#\/diagnostics$/, locked: true, titleKey: "diag.title" },
   { name: "capture", pattern: /^#\/diagnostics\/([^/]+)\/capture(?:\/([a-z_]+))?$/, locked: true, titleKey: "capture.title" },
+  { name: "new-device", pattern: /^#\/new-device(?:\/([^/]+))?$/, locked: true, titleKey: "newdev.title" },
   { name: "help", pattern: /^#\/help\/([a-z-]+)$/, locked: false, titleKey: "help.password.title" },
 ];
 
@@ -94,16 +94,18 @@ export function resolveRoute(hash, state) {
 const SCREENS = {
   login: createLoginScreen,
   tiles: createTilesScreen,
-  device: createDeviceScreen,
   status: createStatusScreen,
   help: createHelpScreen,
 };
 
 /** @type {Record<string, () => Promise<ScreenFactory>>} */
 const LAZY_SCREENS = {
+  // S3 with its history chart is loaded when first opened (first-load budget).
+  device: () => import("./screens/device.js").then((module) => module.createDeviceScreen),
   devices: () => import("./screens/devices.js").then((module) => module.createDevicesScreen),
   diagnostics: () => import("./screens/diagnostics.js").then((module) => module.createDiagnosticsScreen),
   capture: () => import("./screens/capture.js").then((module) => module.createCaptureScreen),
+  "new-device": () => import("./screens/new-device.js").then((module) => module.createNewDeviceScreen),
 };
 
 /**

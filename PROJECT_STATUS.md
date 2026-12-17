@@ -1603,6 +1603,41 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - `UNVERIFIED`: odczyt harmonogramu z prawdziwego konta SUPLA (dni, strefa
   czasowa, zmiana w aplikacji widoczna w panelu).
 
+
+### Historia temperatury i następna zmiana na kafelku (2026-12-17, niewydane)
+
+- Rdzeń zapisuje historię w `data/history.sqlite3` (`gateway/history.py`):
+  odczyt co minutę, zapis co 5 minut przez `VolumeWriter`, retencja 90 dni,
+  limit 100 MB, usuwanie razem z urządzeniem, uszkodzony plik odkładany.
+- Panel: karta „Historia temperatury” z wykresem SVG (przybliżanie,
+  przesuwanie, zaznaczanie, klawiatura), podsumowaniem, tabelą i eksportem
+  CSV; ekran S3 ładowany przy pierwszym wejściu (budżet pierwszego ładowania).
+- Kafel pokazuje następną zmianę harmonogramu; paleta tetradyczna programów
+  i czerwona ramka „teraz” w harmonogramie.
+- `UNVERIFIED`: zużycie dysku i pamięci przez historię na NAS po kilku
+  tygodniach pracy.
+
+### Kreator „Nowe urządzenie” w panelu (2026-12-17, niewydane)
+
+- Ekran S8 (`#/new-device`, `#/new-device/{id}`), wejścia z S7 („Nowy
+  model”) i z narzędzi S5. Sześć kroków: wyszukanie w sieci (UDP, tylko
+  nasłuch), dodanie z `diagnostic-only`, połączenie, rozpoznanie (dopasowanie
+  do znanych profili, `gateway/profiles/matching.py`), lista funkcji z sesji
+  capture, zapis profilu w `data/profiles/` i przełączenie urządzenia,
+  zanonimizowany raport JSON.
+- API: `POST /discovery`, `GET /diagnostics/{id}/onboarding`,
+  `GET /diagnostics/{id}/report`, `POST /diagnostics/capture/{id}/profile`,
+  `POST /devices/{id}/profile` (wszystkie wymagają hasła); rdzeń:
+  `save_profile`, `change_profile`, `device_hashes`, `ProfileLibrary.reload`.
+- Zmiana decyzji projektowej: panel może wywołać `discover` (odczyt) z C5;
+  NFR3.19 nadal zabrania `raw_write`. `DeviceBusyError` → `409 busy`.
+- Przełączenie profilu tylko dla urządzenia z panelu na `diagnostic-only`
+  (bez kanałów SUPLA); urządzenie z `gateway.yaml` zmienia profil w pliku.
+- Testy: `tests/test_profile_matching.py`, `tests/panel/test_new_device.py`,
+  testy JS kreatora, axe dla S8 (2 motywy × 2 szerokości).
+- `UNVERIFIED` / `REQUIRES_PHYSICAL_DEVICE`: wyszukiwanie UDP z kontenera na
+  NAS (`network_mode: host`) i pełna ścieżka na nowym fizycznym modelu;
+  pojawienie się kanałów w SUPLA Cloud po przełączeniu bez restartu.
 ---
 
 ## Dokumentacja (poza AI-DLC)

@@ -8,6 +8,9 @@ same sekcje.
 <!-- section: order -->
 ## Proponowana kolejność
 
+Nie masz czasu? [Szybki start](quickstart.pl.md) prowadzi przez wszystko
+poniżej w jednej instrukcji, z kreatorem „Nowe urządzenie” w panelu.
+
 1. [Instalacja](install.pl.md): zbudowanie albo skopiowanie obrazu,
    katalogi, konfiguracja i pierwsze uruchomienie.
 2. [Identyfikator urządzenia i klucz lokalny](tuya-keys.pl.md): dwie

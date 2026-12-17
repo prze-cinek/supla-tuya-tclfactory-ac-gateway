@@ -45,6 +45,8 @@ SCREENS = (
     ("S5", "#/diagnostics", "dps-table"),
     ("S6", "#/diagnostics/ac-1/capture", "capture-start"),
     ("S7", "#/devices", "device-table"),
+    ("S8", "#/new-device", "newdev-scan"),
+    ("S8-device", "#/new-device/ac-1", "newdev-checklist"),
 )
 
 
@@ -80,6 +82,9 @@ async def test_screens_have_no_serious_wcag_violations(
     source = axe_source()
     server = await panel_server(mode="protected", names=["Living room", "Bedroom"])
     server.core.report_schedule("ac-1", SCHEDULE)
+    # S3 is also audited with a point of history (chart, legend, stats).
+    assert server.core.record_history_sample() > 0
+    await server.core.flush_history()
     context, page = await new_page(browser, width=width, theme=theme)
     runs: list[dict[str, Any]] = []
     try:
@@ -92,10 +97,21 @@ async def test_screens_have_no_serious_wcag_violations(
             await _screen(page, server, route, testid)
             if screen == "S3":
                 await expect(page.get_by_test_id("schedule-week")).to_be_visible()
+                await expect(page.get_by_test_id("history-chart")).to_be_visible()
+            if screen == "S8":  # the discovery result (none on the fake transport)
+                await page.get_by_test_id("newdev-scan").click()
+                await expect(page.get_by_text("Nie znaleziono urządzeń")).to_be_visible(
+                    timeout=15_000
+                )
+            if screen == "S8-device":
+                await expect(page.get_by_test_id("newdev-matches")).to_be_visible()
             runs.append(await _audit(page, screen, source, width))
     finally:
         await context.close()
-    assert [run["screen"] for run in runs] == ["S1", "S2", "S3", "S4", "S5", "S6", "S7"]
+    assert [run["screen"] for run in runs] == [
+        "S1",
+        *(screen for screen, _, _ in SCREENS),
+    ]
     blocking = [
         (run["screen"], item["id"], item["impact"], item["nodes"])
         for run in runs

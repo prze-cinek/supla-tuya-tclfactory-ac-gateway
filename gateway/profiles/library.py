@@ -451,6 +451,12 @@ class ProfileLibrary:
             return
         LOG.error("profile rejected %s", self._errors[profile_id])
 
+    def reload(self) -> None:
+        """Read every file again (a profile saved to the volume from the panel)."""
+        self._profiles = {}
+        self._errors = {}
+        self.load()
+
     def get(self, profile_id: str) -> DeviceProfile:
         """The profile, or ``ProfileError`` (``unknown profile`` when no file has it)."""
         if not self._loaded:

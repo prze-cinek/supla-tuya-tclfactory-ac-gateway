@@ -100,6 +100,25 @@ components:
     Token:
       type: object
       properties: {token: {type: string}, expires_at: {type: string, format: date-time}}
+    History:
+      type: object
+      description: "enabled false: the history is off (GATEWAY_HISTORY_DAYS=0) or unavailable; then only from and to"
+      required: [enabled, from, to]
+      properties:
+        enabled: {type: boolean}
+        from: {type: integer}
+        to: {type: integer}
+        step_s: {type: integer, description: "Length of one averaged point in seconds"}
+        retention_days: {type: integer}
+        first: {type: [integer, "null"], description: "The oldest sample kept for the device"}
+        points:
+          type: array
+          description: "[time, room temperature, its minimum, its maximum, target, humidity]; null when not reported"
+          items: {type: array, minItems: 6, maxItems: 6}
+        periods:
+          type: array
+          description: "[start, end, mode] of each stretch the device was on"
+          items: {type: array, minItems: 3, maxItems: 3}
     Schedule:
       type: object
       required: [available, now]
@@ -273,6 +292,64 @@ paths:
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Schedule"}}}}
         "404": {$ref: "#/components/responses/Error"}
+  /devices/{id}/history:
+    parameters:
+      - {$ref: "#/components/parameters/id"}
+      - {name: from, in: query, required: false, description: "Start, seconds since 1970 (UTC); default: 24 hours before to", schema: {type: integer, minimum: 0}}
+      - {name: to, in: query, required: false, description: "End, seconds since 1970 (UTC); default: now", schema: {type: integer, minimum: 0}}
+    get:
+      summary: "Room and target temperature, humidity and periods of work in a window, averaged to about 300 points"
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/History"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /devices/{id}/history/export:
+    parameters:
+      - {$ref: "#/components/parameters/id"}
+      - {name: from, in: query, required: false, schema: {type: integer, minimum: 0}}
+      - {name: to, in: query, required: false, schema: {type: integer, minimum: 0}}
+    get:
+      summary: "The raw samples of a window as CSV (time in the gateway's local time)"
+      responses:
+        "200": {description: ok, content: {text/csv: {schema: {type: string}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /devices/{id}/profile:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      summary: "New-device wizard: move a panel device from the diagnostic profile to a profile with functions; its SUPLA channels are added (password only)"
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [profile_id], properties: {profile_id: {type: string}}}}}}
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {description: "secret_store_locked, panel_file_unusable"}
+        "422": {description: "validation_error (field profile_id: not a diagnostic device, unknown or diagnostic profile; a gateway.yaml device)"}
+  /discovery:
+    post:
+      summary: "New-device wizard: listen for Tuya devices on the LAN (UDP) (password only)"
+      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {timeout_s: {type: number, default: 6}}}}}}
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices]
+                properties:
+                  devices:
+                    type: array
+                    items:
+                      type: object
+                      required: [address, protocol_version, device_id_hash]
+                      properties:
+                        address: {type: string}
+                        protocol_version: {type: string}
+                        product_key: {type: ["string", "null"]}
+                        device_id_hash: {type: string, description: "dev- and 8 characters of SHA-256, never the device_id"}
+                        configured_device: {type: ["string", "null"], description: "id of the configured device with this hash"}
+        "409": {description: "busy: a discovery is already running"}
+        "422": {$ref: "#/components/responses/Error"}
   /channel-reservations:
     get:
       summary: "Reserved channel ranges (password only)"
@@ -296,6 +373,69 @@ paths:
     get:
       summary: "Raw DPS with the profile's meaning (password only)"
       responses: {"200": {description: "dps: dp, value, function, confidence, changed_at"}, "404": {$ref: "#/components/responses/Error"}, "409": {$ref: "#/components/responses/Error"}}
+  /diagnostics/{id}/onboarding:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get:
+      summary: "New-device wizard: raw DPS, the closest known profiles and the function checklist (password only)"
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  device_id: {type: string}
+                  profile_id: {type: string}
+                  diagnostic_only: {type: boolean}
+                  origin: {type: string}
+                  connection_state: {type: ["string", "null"], description: "without online the device is not read: dps and matches are empty"}
+                  protocol_version: {type: ["string", "null"]}
+                  read_at: {type: ["string", "null"]}
+                  dps: {type: array, items: {type: object, properties: {dp: {type: string}, value: {}}}}
+                  matches:
+                    type: array
+                    description: "at most 3, the best first; a hint, never write evidence"
+                    items:
+                      type: object
+                      properties:
+                        profile_id: {type: string}
+                        score: {type: number}
+                        matched: {type: integer}
+                        different: {type: integer}
+                        missing: {type: integer}
+                        total: {type: integer}
+                        functions: {type: array, items: {type: object, properties: {function: {type: string}, dps: {type: array, items: {type: string}}, result: {enum: [match, different, missing]}, detail: {type: string}}}}
+                        extra_dps: {type: array, items: {type: string}}
+                  checklist:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        function: {type: string}
+                        status: {enum: [confirmed, seen, profile, likely, unknown]}
+                        confidence: {type: string}
+                        dps: {type: array, items: {type: string}}
+                        capture_id: {type: string}
+                  captures: {type: array, items: {type: object, properties: {capture_id: {type: string}, mode: {type: string}, status: {type: string}, complete: {type: boolean}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /diagnostics/{id}/report:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get:
+      summary: "New-device wizard: an anonymised JSON report to share (no ids, keys or addresses) (password only)"
+      responses:
+        "200": {description: "attachment new-device-report-<date>.json", content: {application/json: {schema: {type: object}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /diagnostics/capture/{capture_id}/profile:
+    parameters: [{$ref: "#/components/parameters/capture_id"}]
+    post:
+      summary: "New-device wizard: save the proposal of a finished session as /data/profiles/<profile_id>.yaml (password only)"
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [profile_id], properties: {profile_id: {type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9-]{1,63}$"}}}}}}
+      responses:
+        "201": {description: ok, content: {application/json: {schema: {type: object, properties: {profile_id: {type: string}, source: {enum: [volume]}, usable: {type: boolean}}}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {description: "conflict_active_id (a profile with this id exists), invalid_step_action (session not finished)"}
+        "422": {description: "validation_error: invalid id, brand name or the profile does not pass validation"}
   /diagnostics/{id}/capture:
     parameters: [{$ref: "#/components/parameters/id"}]
     post:

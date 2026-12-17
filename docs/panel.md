@@ -193,3 +193,8 @@ changes.
   over the local network in clear text.
 - **Mode `open`.** Without a password anyone on the network can control the
   devices.
+- **Network search and saved profiles.** With a password, a logged-in user
+  can start the UDP search (S8; it only listens, one at a time) and save a
+  profile to `data/profiles/`. A saved profile passes the same validation as
+  the image profiles, never replaces one (an existing id is refused) and
+  follows the write rule (levels 1-3 only).

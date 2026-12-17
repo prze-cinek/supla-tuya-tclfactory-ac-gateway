@@ -204,6 +204,15 @@ profile" button. Nothing is written to the profiles. Capture needs a panel
 password: in the open mode without a password it is refused. See
 `docs/user/panel.md`.
 
+**The whole path in the panel.** For a model without a profile, screen S8
+"New device" (S7 "New model") puts the steps of this guide together:
+search the network, add the unit with `diagnostic-only`, compare its DPs
+with the known profiles, the function checklist, then "Save the profile and
+switch" stores the proposal of the last discovery session as
+`data/profiles/<name>.yaml` and switches the device to it, without the
+repository and without a new image. "Download the report" gives an
+anonymised file to share. See `docs/user/panel.md`.
+
 <!-- section: export -->
 ## Copy the files out of the container
 
@@ -248,8 +257,10 @@ uv run --locked gateway validate-profile profiles/AC-like-Mine.yaml
   readings give the same scale.
 - `validate-profile` checks the file; `--snapshot <file>` also checks it
   against a saved snapshot.
-- Profiles are part of the image. A new or changed profile works after
-  `make image` and an update of the container (see `docs/user/operations.md`
+- Profiles in `profiles/` are part of the image. A new or changed profile
+  there works after `make image` and an update of the container. A profile
+  saved from the panel (S8) lives in `data/profiles/` and works at once; to
+  share it with others, copy it into `profiles/` in the repository (see `docs/user/operations.md`
   and, for developers, `docs/dev/how-to.md`).
 
 **Compare with an existing profile.** `--base` takes a profile and any

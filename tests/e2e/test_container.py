@@ -326,8 +326,13 @@ class Gateway:
 
 
 def file_hashes() -> dict[str, str]:
-    """Hashes of the files on the volume; the rotating log files are left out."""
-    listing = helper("cd /data && find . -type f ! -path './logs/*' | sort | xargs -r sha256sum")
+    """Hashes of the files on the volume; the rotating logs and the history are left out."""
+    # Logs and the temperature history (history.sqlite3 and its -wal/-shm)
+    # change while the gateway runs; they are not identity or channel files.
+    listing = helper(
+        "cd /data && find . -type f ! -path './logs/*' ! -name 'history.sqlite3*'"
+        " | sort | xargs -r sha256sum"
+    )
     hashes = {}
     for line in listing.splitlines():
         digest, path = line.split(maxsplit=1)

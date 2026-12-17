@@ -412,6 +412,53 @@ class PanelCaptureDriver:
             "yaml": self.redaction.redact(text),
         }
 
+    def evidence_for(self, device_id: str) -> dict[str, dict[str, Any]]:
+        """Functions seen in the finished sessions of a device (the new-device checklist).
+
+        ``function`` -> ``{"confidence", "dps", "capture_id"}`` with the best
+        confidence over the sessions; a later session wins a tie. In memory
+        only: the registry keeps the last 32 finished sessions.
+        """
+        order = ("device_confirmed_change", "device_schema", "device_read")
+        found: dict[str, dict[str, Any]] = {}
+        for handle in self.registry.sessions.values():
+            if handle.device_id != device_id or not handle.finished:
+                continue
+            evidence = evidence_from([("session", handle.engine.document())])
+            proposal = ProposalBuilder(evidence, {}).build()
+            for name, entry in proposal.datapoints.items():
+                dps = [str(dp) for dp in entry.get("dps") or [entry.get("dp")] if dp is not None]
+                if not dps:
+                    continue
+                confidence = str(entry.get("confidence", "unverified"))
+                rank = order.index(confidence) if confidence in order else len(order)
+                known = found.get(name)
+                if known is not None and known["rank"] < rank:
+                    continue
+                found[name] = {
+                    "confidence": confidence,
+                    "dps": dps,
+                    "capture_id": handle.capture_id,
+                    "rank": rank,
+                }
+        return {
+            name: {key: value for key, value in item.items() if key != "rank"}
+            for name, item in found.items()
+        }
+
+    def finished_for(self, device_id: str) -> list[dict[str, Any]]:
+        """The finished sessions of a device, the newest first."""
+        return [
+            {
+                "capture_id": handle.capture_id,
+                "mode": handle.engine.options.mode,
+                "status": handle.status,
+                "complete": handle.engine.complete,
+            }
+            for handle in reversed(self.registry.sessions.values())
+            if handle.device_id == device_id and handle.finished
+        ]
+
     async def result(self, capture_id: str) -> bytes:
         path = self.registry.result_path(capture_id)
         try:

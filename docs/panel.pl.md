@@ -190,3 +190,9 @@ zmienia.
 - **Domyślnie bez HTTPS.** Bez plików TLS hasło i sesja idą przez sieć
   lokalną otwartym tekstem.
 - **Tryb `open`.** Bez hasła każdy w sieci może sterować urządzeniami.
+- **Wyszukiwanie w sieci i zapisane profile.** Z hasłem zalogowany
+  użytkownik może uruchomić wyszukiwanie UDP (S8; tylko nasłuch, jedno
+  naraz) i zapisać profil w `data/profiles/`. Zapisany profil przechodzi tę
+  samą walidację co profile z obrazu, nigdy go nie zastępuje (istniejący
+  identyfikator jest odrzucany) i podlega zasadzie zapisu (tylko poziomy
+  1–3).

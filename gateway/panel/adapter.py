@@ -41,6 +41,7 @@ from gateway.profiles.library import ProfileLibrary
 from gateway.schedules import ScheduleRecord
 from gateway.state.model import (
     CommandResult,
+    DeviceBusyError,
     DeviceOfflineError,
     DeviceView,
     OutOfRangeError,
@@ -51,6 +52,7 @@ from gateway.state.model import (
     UnknownDeviceError,
 )
 from gateway.state.statesync import PrecheckResult, Subscription
+from gateway.transport.base import DiscoveredDevice
 
 LOG = logging.getLogger("gateway.panel")
 
@@ -131,7 +133,23 @@ class PanelCore(Protocol):
 
     async def reset_device(self, device_id: str) -> ResetResult: ...
 
+    async def discover(self, timeout_s: float) -> list[DiscoveredDevice]: ...
+
+    def device_hashes(self) -> dict[str, str]: ...
+
+    async def save_profile(self, profile_id: str, text: str) -> ProfileSummary: ...
+
+    async def change_profile(self, device_id: str, profile_id: str) -> DeviceConfigView: ...
+
     def schedule(self, device_id: str) -> ScheduleRecord | None: ...
+
+    async def device_history(
+        self, device_id: str, start: int, end: int
+    ) -> dict[str, Any] | None: ...
+
+    async def history_batch(
+        self, device_id: str, after: int, end: int
+    ) -> list[tuple[Any, ...]]: ...
 
 
 # --- errors ------------------------------------------------------------------------
@@ -166,6 +184,7 @@ ERRORS_BY_CLASS: Sequence[tuple[type[BaseException], int, str]] = (
     (ConfirmIdMismatchError, 422, "confirm_mismatch"),
     (ResetRefusedError, 409, "reset_refused"),
     (PanelFileUnusableError, 409, "panel_file_unusable"),
+    (DeviceBusyError, 409, "busy"),
 )
 """Subclasses before their parents (``SecretStoreLockedError`` before ``CoreValidationError``)."""
 

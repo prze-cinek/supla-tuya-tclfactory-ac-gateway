@@ -13,6 +13,8 @@ before the rate limit (429), and the limiter entry is recorded before the
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import json
 import re
 import uuid
@@ -22,7 +24,9 @@ from typing import Any
 from aiohttp import web
 
 from gateway.core import NewDevice
+from gateway.diagnostics.anonymize import anonymize
 from gateway.diagnostics.capture_engine import dp_key
+from gateway.history import MAX_DAYS
 from gateway.panel.adapter import (
     ApiError,
     connection_result_dto,
@@ -34,6 +38,8 @@ from gateway.panel.capture import mode_choice, source_choice
 from gateway.panel.context import CONTEXT, PanelContext
 from gateway.panel.middleware import PUBLIC_ORIGIN, SESSION
 from gateway.panel.tokens import IssuedToken, Session
+from gateway.profiles.library import WRITABLE_CONFIDENCE
+from gateway.profiles.matching import rank_profiles
 from gateway.schedules import schedule_payload
 from gateway.secrets.store import StoreStatus
 
@@ -187,6 +193,90 @@ async def get_schedule(request: web.Request) -> web.StreamResponse:
         raise ApiError(404, "not_found")
     payload = schedule_payload(context.core.schedule(device_id), context.clock.now())
     return json_response(payload, context.redaction)
+
+
+DAY_S = 86400
+HISTORY_COLUMNS = (
+    "time",
+    "room_temperature_c",
+    "target_temperature_c",
+    "humidity_percent",
+    "power",
+    "mode",
+)
+
+
+def _known_device(context: PanelContext, device_id: str) -> None:
+    if all(view.device_id != device_id for view in context.core.snapshot()):
+        raise ApiError(404, "not_found")
+
+
+def _window(request: web.Request, now: int) -> tuple[int, int]:
+    """``from``/``to`` in seconds (UTC); the last 24 hours by default."""
+    values: dict[str, int] = {}
+    for name, default in (("to", now), ("from", None)):
+        raw = request.query.get(name)
+        if raw is None:
+            values[name] = default if default is not None else values["to"] - DAY_S
+            continue
+        if not re.fullmatch(r"\d{1,12}", raw):
+            raise ApiError(422, "validation_error", name)
+        values[name] = int(raw)
+    start, end = values["from"], values["to"]
+    if start >= end or end - start > (MAX_DAYS + 1) * DAY_S:
+        raise ApiError(422, "validation_error", "from")
+    return start, end
+
+
+async def get_history(request: web.Request) -> web.StreamResponse:
+    """Room and target temperature, humidity and the periods of work in a window (averaged)."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _known_device(context, device_id)
+    start, end = _window(request, int(context.clock.now().timestamp()))
+    history = await context.core.device_history(device_id, start, end)
+    if history is None:
+        return json_response({"enabled": False, "from": start, "to": end}, context.redaction)
+    return json_response({"enabled": True, **history}, context.redaction)
+
+
+async def export_history(request: web.Request) -> web.StreamResponse:
+    """The raw samples of a window as CSV (local time of the gateway), streamed in batches."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _known_device(context, device_id)
+    start, end = _window(request, int(context.clock.now().timestamp()))
+    day = datetime.fromtimestamp(end, UTC).astimezone().date().isoformat()
+    safe_id = re.sub(r"[^A-Za-z0-9_-]", "_", device_id)
+    response = web.StreamResponse(
+        headers={
+            "Content-Type": "text/csv; charset=utf-8",
+            "Content-Disposition": f'attachment; filename="history-{safe_id}-{day}.csv"',
+            "Cache-Control": "no-store",
+        }
+    )
+    await response.prepare(request)
+    await response.write(_csv_lines([HISTORY_COLUMNS]))
+    after = start - 1
+    while rows := await context.core.history_batch(device_id, after, end):
+        await response.write(_csv_lines([_csv_row(row) for row in rows]))
+        after = int(rows[-1][0])
+    await response.write_eof()
+    return response
+
+
+def _csv_row(row: tuple[Any, ...]) -> tuple[Any, ...]:
+    ts, current, target, humidity, power, mode = row
+    when = datetime.fromtimestamp(ts, UTC).astimezone().isoformat(timespec="minutes")
+    shown_power = "" if power is None else ("on" if power else "off")
+    return (when, current, target, humidity, shown_power, mode or "")
+
+
+def _csv_lines(rows: list[tuple[Any, ...]]) -> bytes:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\r\n")
+    writer.writerows(["" if value is None else value for value in row] for row in rows)
+    return buffer.getvalue().encode("utf-8")
 
 
 def _command_id(body: dict[str, Any]) -> str:
@@ -365,6 +455,188 @@ async def read_dps(request: web.Request) -> web.StreamResponse:
         "dps": rows,
     }
     return json_response(data, context.redaction)
+
+
+# --- new device wizard (S5 "Nowe urządzenie") -----------------------------------------
+
+DISCOVERY_DEFAULT_S = 6.0
+MATCHES_SHOWN = 3
+CHECKLIST = (
+    "power",
+    "target_temperature",
+    "current_temperature",
+    "mode",
+    "fan_speed",
+    "swing",
+    "features.humidity_current",
+)
+"""The functions the wizard's checklist always shows; others appear once seen."""
+
+
+def _configured(context: PanelContext, device_id: str) -> Any:
+    config = next((d for d in context.core.list_devices() if d.device_id == device_id), None)
+    if config is None:
+        raise ApiError(404, "not_found")
+    return config
+
+
+async def discover_devices(request: web.Request) -> web.StreamResponse:
+    """UDP discovery for the wizard; addresses stay (the panel runs on the LAN)."""
+    context = _context(request)
+    body = await _optional_json(request)
+    timeout = body.get("timeout_s", DISCOVERY_DEFAULT_S)
+    if isinstance(timeout, bool) or not isinstance(timeout, int | float):
+        raise ApiError(422, "validation_error", "timeout_s")
+    found = await context.core.discover(float(timeout))
+    known = context.core.device_hashes()
+    devices = [
+        {**item.to_dict(), "configured_device": known.get(item.device_id_hash)}
+        for item in sorted(found, key=lambda item: item.address)
+    ]
+    return json_response({"devices": devices}, context.redaction)
+
+
+def _checklist(
+    evidence: dict[str, dict[str, Any]], profile: Any, best: dict[str, Any] | None
+) -> list[dict[str, Any]]:
+    """``confirmed`` (level 1-3 from a capture), ``seen`` (other evidence), ``profile``
+    (the device's profile has it) or ``likely`` (the best match has it), else ``unknown``."""
+    names = list(CHECKLIST) + sorted(name for name in evidence if name not in CHECKLIST)
+    from_profile = {}
+    if profile is not None and not profile.diagnostic_only:
+        from_profile = {
+            name: mapping.confidence
+            for name, mapping in profile.datapoints.items()
+            if mapping.dp is not None or mapping.dps
+        }
+    likely = {
+        item["function"]: item["dps"]
+        for item in (best or {}).get("functions", [])
+        if item["result"] == "match"
+    }
+    rows = []
+    for name in names:
+        seen = evidence.get(name)
+        if seen is not None:
+            status = "confirmed" if seen["confidence"] in WRITABLE_CONFIDENCE else "seen"
+            rows.append({"function": name, "status": status, **seen})
+        elif name in from_profile:
+            rows.append({"function": name, "status": "profile", "confidence": from_profile[name]})
+        elif name in likely:
+            rows.append({"function": name, "status": "likely", "dps": likely[name]})
+        else:
+            rows.append({"function": name, "status": "unknown"})
+    return rows
+
+
+async def _onboarding_data(context: PanelContext, device_id: str) -> dict[str, Any]:
+    config = _configured(context, device_id)
+    library = context.core.library
+    profile = None
+    if library is not None:
+        profile = library.profiles().get(config.profile_id)
+    states = context.core.connection_states()
+    online = states.get(device_id) == "online"
+    snapshot = await context.core.read_dps(device_id) if online else None
+    dps = dict(snapshot.dps) if snapshot is not None else {}
+    matches = []
+    if library is not None and dps:
+        usable = {item.profile_id for item in context.core.list_profiles() if item.usable}
+        candidates = [item for key, item in library.profiles().items() if key in usable]
+        ranked = rank_profiles(candidates, dps)
+        matches = [item.to_dict() for item in ranked[:MATCHES_SHOWN]]
+    best = matches[0] if matches and matches[0]["matched"] else None
+    evidence = context.captures.evidence_for(device_id)
+    data = {
+        "device_id": device_id,
+        "profile_id": config.profile_id,
+        "diagnostic_only": bool(profile is not None and profile.diagnostic_only),
+        "origin": config.origin,
+        "connection_state": states.get(device_id),
+        "protocol_version": snapshot.protocol_version if snapshot is not None else None,
+        "read_at": snapshot.read_at if snapshot is not None else None,
+        "dps": [{"dp": str(dp), "value": dps[dp]} for dp in sorted(dps, key=dp_key)],
+        "matches": matches,
+        "checklist": _checklist(evidence, profile, best),
+        "captures": context.captures.finished_for(device_id),
+    }
+    return data
+
+
+async def onboarding(request: web.Request) -> web.StreamResponse:
+    """The wizard's state: raw DPS, the closest profiles and the function checklist."""
+    context = _context(request)
+    data = await _onboarding_data(context, request.match_info["id"])
+    return json_response(data, context.redaction)
+
+
+def _profile_id(body: dict[str, Any]) -> str:
+    value = body.get("profile_id")
+    if not isinstance(value, str) or not value:
+        raise ApiError(422, "validation_error", "profile_id")
+    return value
+
+
+async def save_capture_profile(request: web.Request) -> web.StreamResponse:
+    """Save the proposal of a finished session as ``/data/profiles/<profile_id>.yaml``."""
+    context = _context(request)
+    profile_id = _profile_id(await read_json(request))
+    proposal = context.captures.proposal(request.match_info["capture_id"])
+    summary = await context.core.save_profile(profile_id, proposal["yaml"])
+    data = {"profile_id": summary.profile_id, "source": "volume", "usable": summary.usable}
+    return json_response(data, context.redaction, 201)
+
+
+async def change_device_profile(request: web.Request) -> web.StreamResponse:
+    """Move a device from the diagnostic profile to a real one (channels are added)."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _configured(context, device_id)
+    profile_id = _profile_id(await read_json(request))
+    _require_unlocked(context)
+    config = await context.core.change_profile(device_id, profile_id)
+    views = {view.device_id: view for view in context.core.snapshot()}
+    device = device_dto(config, views.get(config.device_id), None)
+    return json_response(device, context.redaction)
+
+
+def report_document(data: dict[str, Any], proposal: dict[str, Any] | None) -> dict[str, Any]:
+    """The shareable report: anonymised (no ids, keys, addresses) and redacted again."""
+    report = {
+        "kind": "new-device-report",
+        "version": 1,
+        "protocol_version": data["protocol_version"],
+        "profile_id": data["profile_id"],
+        "dps": data["dps"],
+        "matches": [
+            {key: item[key] for key in ("profile_id", "score", "matched", "total", "extra_dps")}
+            for item in data["matches"]
+        ],
+        "checklist": [
+            {key: row[key] for key in ("function", "status", "confidence", "dps") if key in row}
+            for row in data["checklist"]
+        ],
+        "proposal_yaml": proposal["yaml"] if proposal is not None else None,
+    }
+    return dict(anonymize(report))
+
+
+async def device_report(request: web.Request) -> web.StreamResponse:
+    """A JSON file to attach to a "new model" issue; nothing secret is in it."""
+    context = _context(request)
+    data = await _onboarding_data(context, request.match_info["id"])
+    proposal = None
+    finished = [item for item in data["captures"] if item["mode"] == "discover"]
+    if finished:
+        proposal = context.captures.proposal(finished[0]["capture_id"])
+    report = report_document(data, proposal)
+    text = json.dumps(context.redaction.redact_obj(report), ensure_ascii=False, indent=2)
+    day = datetime.now(UTC).strftime("%Y-%m-%d")
+    return web.Response(
+        text=text + "\n",
+        content_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="new-device-report-{day}.json"'},
+    )
 
 
 async def start_capture(request: web.Request) -> web.StreamResponse:

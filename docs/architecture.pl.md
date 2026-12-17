@@ -117,6 +117,8 @@ Wolumen `/data` (tryb 0700, właściciel 10001) zawiera:
 | `config/devices.panel.yaml` | urządzenia dodane w panelu (sekrety tylko jako odwołania) | DeviceRegistry |
 | `diagnostics/` | zanonimizowane snapshoty i wyniki `capture` | Diagnostics |
 | `logs/` | opcjonalny plik logu z rotacją | Observability |
+| `profiles/` | profile zapisane z kreatora nowego urządzenia w panelu (S8), czytane razem z profilami z obrazu; identyfikator może wystąpić tylko raz | Rdzeń (`save_profile`), DeviceProfiles |
+| `history.sqlite3` (z `-wal`, `-shm`) | historia do wykresu w panelu: jedna próbka na urządzenie na minutę (temperatura w pomieszczeniu i zadana, wilgotność, zasilanie, tryb), SQLite `WITHOUT ROWID` z kluczem urządzenie i czas; trzymana `GATEWAY_HISTORY_DAYS` dni (90) i najwyżej `GATEWAY_HISTORY_MAX_MB` (100); uszkodzony plik trafia do `history.sqlite3.broken` | Rdzeń (`gateway/history.py`) |
 
 Każdy plik jest zapisywany atomowo (plik tymczasowy, `fsync`, `rename`) w
 trybie 0600; `/data/supla` ma tryb 0700. `/config/gateway.yaml` jest

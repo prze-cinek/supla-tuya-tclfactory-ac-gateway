@@ -135,6 +135,7 @@ udostępniaj kluczy lokalnych, pliku `.env` ani kopii katalogu danych.
 
 Instrukcje dla użytkownika (krok po kroku):
 
+- **[Szybki start: klimatyzator w SUPLI krok po kroku](docs/user/quickstart.pl.md)**
 - [Spis instrukcji](docs/user/index.pl.md)
 - [Instalacja](docs/user/install.pl.md)
 - [Identyfikator urządzenia i klucz lokalny](docs/user/tuya-keys.pl.md)

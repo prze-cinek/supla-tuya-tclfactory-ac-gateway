@@ -36,7 +36,10 @@ Every view returned here is a type without secret fields (SD-U4-2).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import re
+import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -52,6 +55,14 @@ from gateway.bridge import (
     snapshot_envelope_size,
 )
 from gateway.clock import Clock, RandomSource, SystemClock, system_random
+from gateway.history import (
+    FLUSH_S,
+    HISTORY_FILE,
+    SAMPLE_S,
+    HistorySettings,
+    HistoryStore,
+    sample_from_state,
+)
 from gateway.observability.errors import ErrorEvent, ErrorLog
 from gateway.observability.redaction import RedactionList
 from gateway.observability.status import (
@@ -61,7 +72,14 @@ from gateway.observability.status import (
     StatusBoard,
     registration_hint,
 )
-from gateway.profiles.library import ProfileError, ProfileLibrary, check_transport
+from gateway.profiles.library import (
+    ProfileError,
+    ProfileLibrary,
+    ProfileSource,
+    check_transport,
+    parse_profile,
+    validate_profile,
+)
 from gateway.registry.channels import (
     EXTRA_CHANNEL_STORE_FAILED,
     AllocationStatus,
@@ -129,8 +147,10 @@ from gateway.transport.factory import TransportFactory, TransportUnavailableErro
 from gateway.validation import ValidationIssue, validate, validator_for_definition
 
 LOG = logging.getLogger("gateway.core")
+HISTORY_SOURCE = "history"
 
 YAML_DEFINED = "device defined in gateway.yaml; edit the file and restart"
+PROFILE_FILE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{1,63}")
 MIN_DISCOVERY_S = 1
 MAX_DISCOVERY_S = 60
 
@@ -367,6 +387,9 @@ class CoreRuntime:
         self.supla_process_probe: Callable[[], Mapping[str, Any]] | None = None
         """State of the SUPLA process for ``status()`` (U6 OD-U6-5), set by ``gateway run``."""
         self.channel_error: str | None = None
+        self.history: HistoryStore | None = None
+        """Temperature and humidity history (``data/history.sqlite3``); ``None`` when off."""
+        self._history_task: asyncio.Task[None] | None = None
         self._devices: dict[str, DeviceConfig] = {}
         self._rejected: list[RejectedDevice] = []
         self._hashes: dict[str, str] = {}
@@ -415,6 +438,7 @@ class CoreRuntime:
             await self.writer.run(lambda: ensure_data_dirs(self.paths.data_dir))
         except OSError as error:
             LOG.warning("data subdirectories cannot be created error=%s", error.strerror)
+        await self._open_history()
         if config.panel_file_error is not None:
             LOG.error(
                 "panel device file unusable %s",
@@ -617,10 +641,99 @@ class CoreRuntime:
 
     def start(self) -> None:
         self._sync().start()
+        if self.history is not None:
+            self._history_task = asyncio.create_task(self._record_history())
 
     async def close(self) -> None:
+        if self._history_task is not None:
+            self._history_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._history_task
+            self._history_task = None
         if self.sync is not None:
             await self.sync.stop()
+        if self.history is not None:
+            store = self.history
+            try:
+                await self.writer.run(store.close)
+            except (OSError, sqlite3.Error) as error:
+                LOG.warning("history not saved at the stop error=%s", error)
+
+    # --- history of temperature and humidity ---------------------------------------------
+
+    async def _open_history(self) -> None:
+        settings, problems = HistorySettings.from_environment(self.environ)
+        for problem in problems:
+            LOG.warning("history setting ignored %s", problem)
+        self.report_problem(HISTORY_SOURCE, "; ".join(problems) or None)
+        if not settings.enabled:
+            LOG.info("history off (%s=0)", "GATEWAY_HISTORY_DAYS")
+            return
+        store = HistoryStore(self.paths.data_dir / HISTORY_FILE, settings)
+        try:
+            await self.writer.run(store.open)
+        except (OSError, sqlite3.Error) as error:
+            LOG.error("history unavailable error=%s", error, extra={"error_kind": "storage"})
+            self.report_problem(HISTORY_SOURCE, f"history unavailable: {error}")
+            return
+        if store.problem is not None:
+            self.report_problem(HISTORY_SOURCE, store.problem)
+        self.history = store
+
+    def record_history_sample(self) -> int:
+        """One sample of every online device (kept in memory until the next flush)."""
+        store = self.history
+        if store is None or self.sync is None:
+            return 0
+        ts = int(self.clock.now().timestamp()) // SAMPLE_S * SAMPLE_S
+        count = 0
+        for view in self.snapshot():
+            if view.diagnostic_only or view.connection_state is not ConnectionState.ONLINE:
+                continue
+            store.add(sample_from_state(view.device_id, ts, view.state))
+            count += 1
+        return count
+
+    async def flush_history(self, prune: bool = False) -> None:
+        """Write the kept samples (and drop the old ones); a failure is only a problem."""
+        store = self.history
+        if store is None:
+            return
+        now_ts = int(self.clock.now().timestamp())
+        try:
+            await self.writer.run(store.flush)
+            if prune:
+                await self.writer.run(lambda: store.prune(now_ts))
+        except (OSError, sqlite3.Error) as error:
+            LOG.warning("history not saved error=%s", error)
+            self.report_problem(HISTORY_SOURCE, f"history not saved: {error}")
+            return
+        self.report_problem(HISTORY_SOURCE, store.problem)
+
+    async def _record_history(self) -> None:
+        samples = 0
+        per_flush = max(1, FLUSH_S // SAMPLE_S)
+        per_prune = max(1, 3600 // SAMPLE_S)
+        while True:
+            await asyncio.sleep(SAMPLE_S)
+            self.record_history_sample()
+            samples += 1
+            if samples % per_flush == 0:
+                await self.flush_history(prune=samples % per_prune == 0)
+
+    async def device_history(self, device_id: str, start: int, end: int) -> dict[str, Any] | None:
+        """Averaged points of the window, or ``None`` when the history is off."""
+        store = self.history
+        if store is None:
+            return None
+        return await asyncio.to_thread(store.query, device_id, start, end)
+
+    async def history_batch(self, device_id: str, after: int, end: int) -> list[tuple[Any, ...]]:
+        """Raw samples for the CSV export; empty when the history is off."""
+        store = self.history
+        if store is None:
+            return []
+        return await asyncio.to_thread(store.export_batch, device_id, after, end)
 
     # --- accessors ---------------------------------------------------------------------
 
@@ -713,6 +826,122 @@ class CoreRuntime:
             )
             for _, profile in sorted(self._library().profiles().items())
         ]
+
+    def device_hashes(self) -> dict[str, str]:
+        """``dev-`` hash -> device id of every configured device with known secrets."""
+        return {digest: device_id for device_id, digest in self._hashes.items() if digest}
+
+    async def save_profile(self, profile_id: str, text: str) -> ProfileSummary:
+        """Save a reviewed profile to ``/data/profiles`` and read the library again.
+
+        The panel's new-device wizard calls this with the YAML of a capture
+        proposal. The profile must pass the C2 schema, the brand rule and the
+        round trip of every mapping; an id that already has a file (image or
+        volume, valid or not) is refused, so a volume file never shadows or
+        duplicates a profile of the image. Access still follows the
+        confidence: only levels 1-3 make a function writable.
+        """
+        if not PROFILE_FILE_ID.fullmatch(profile_id):
+            raise CoreValidationError(
+                f"profile id {profile_id!r} is not valid",
+                [ValidationIssue("profile_id", "letters, digits and '-' (2-64)")],
+            )
+        library = self._library()
+        if profile_id in library.profiles() or profile_id in library.errors():
+            raise ConflictActiveIdError(f"profile {profile_id} already exists")
+        try:
+            document = yaml.safe_load(text)
+        except yaml.YAMLError:
+            raise CoreValidationError(
+                "profile is not valid YAML", [ValidationIssue("yaml", "valid YAML")]
+            ) from None
+        if isinstance(document, dict) and isinstance(document.get("profile"), dict):
+            document["profile"]["id"] = profile_id
+        try:
+            profile = parse_profile(
+                document, profile_id, ProfileSource.VOLUME, library.forbidden_terms
+            )
+        except ProfileError as error:
+            raise CoreValidationError(str(error), list(error.issues)) from None
+        issues = validate_profile(profile)
+        if issues:
+            raise CoreValidationError("; ".join(i.render() for i in issues), issues)
+        data = yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
+        header = f"# Saved from the panel's new-device wizard ({profile_id}); review it.\n"
+        path = self.paths.volume_profiles / f"{profile_id}.yaml"
+
+        def save() -> None:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            write_atomic(path, (header + data).encode("utf-8"))
+
+        await self.writer.run(save)
+        await asyncio.to_thread(library.reload)
+        LOG.info("profile saved profile=%s source=volume", profile_id)
+        return next(item for item in self.list_profiles() if item.profile_id == profile_id)
+
+    async def change_profile(self, device_id: str, profile_id: str) -> DeviceConfigView:
+        """Move a panel device from a diagnostic profile to a real one (new-device wizard).
+
+        Only a device that runs a ``diagnostic_only`` profile can move: it
+        has no SUPLA channels yet, so the move adds them like ``add_device``
+        and keeps the channel range. Another device is removed and added
+        again instead (its channels would change under SUPLA).
+        """
+        device = self._devices.get(device_id)
+        if device is None:
+            raise UnknownDeviceError(f"device {device_id} is not configured")
+        if device.origin is DeviceOrigin.YAML:
+            raise CoreValidationError(YAML_DEFINED)
+        library = self._library()
+        current = library.profiles().get(device.profile_id)
+        if current is None or not current.diagnostic_only:
+            raise CoreValidationError(
+                f"device {device_id} does not run a diagnostic profile",
+                [ValidationIssue("profile_id", "a device on a diagnostic profile")],
+            )
+        try:
+            profile = library.get(profile_id)
+        except ProfileError as error:
+            raise CoreValidationError(str(error), list(error.issues)) from None
+        issue = check_transport(profile, self._config().transport_kind)
+        if profile.diagnostic_only:
+            issue = ValidationIssue("profile_id", "a profile with functions")
+        if issue is not None:
+            raise CoreValidationError(issue.render(), [issue])
+        store = self._secret_store()
+        if store.status is StoreStatus.LOCKED:
+            raise SecretStoreLockedError("secret store locked")
+        self._panel_writable()
+        secret = store.get(device_id)
+        if secret is None:
+            raise CoreValidationError(
+                f"device {device_id} has no stored secrets",
+                [ValidationIssue("device_id", "stored secrets")],
+            )
+        moved = replace(device, profile_id=profile_id)
+        data = self._panel_devices(extra=moved, without=device_id)
+        await self.writer.run(lambda: self._write_panel(data))
+        await self._sync().remove_device(device_id, publish=False)
+        self._devices[device_id] = moved
+        allocation = await self.writer.run(lambda: self._allocate(device_id))
+        secrets = DeviceSecrets(secret.tuya_device_id, secret.local_key)
+        try:
+            spec = DeviceSpec(
+                moved,
+                allocation,
+                profile,
+                self._builder(moved, secrets),
+                ConnectionState.CONNECTING,
+            )
+        except TransportUnavailableError as error:
+            spec = DeviceSpec(
+                moved, allocation, profile, None, ConnectionState.CONFIG_ERROR, error.issue.render()
+            )
+        spec = await self.writer.run(lambda: self._extra_channels(spec))
+        spec = self._budget_new(spec)
+        self._sync().add_device(spec)
+        LOG.info("device profile changed device=%s profile=%s", device_id, profile_id)
+        return self._view(device_id)
 
     def _protocol_version(self, device_id: str) -> str | None:
         """The detected version, else the configured one (``auto`` gives ``None``)."""
@@ -925,8 +1154,18 @@ class CoreRuntime:
         finally:
             del self._devices[device_id]
             self.schedules.forget(device_id)
+            await self._forget_history(device_id)
             self._sync().publish_removed(device_id, reserved=True)
         LOG.info("device removed device=%s range=reserved", device_id)
+
+    async def _forget_history(self, device_id: str) -> None:
+        store = self.history
+        if store is None:
+            return
+        try:
+            await self.writer.run(lambda: store.forget(device_id))
+        except (OSError, sqlite3.Error) as error:
+            LOG.warning("removed device history not deleted device=%s error=%s", device_id, error)
 
     def _persist_removal(self, device_id: str, panel: bytes) -> None:
         self._write_panel(panel)

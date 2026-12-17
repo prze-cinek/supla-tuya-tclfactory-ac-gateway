@@ -1,14 +1,15 @@
 // The SUPLA weekly schedule in S3, read only: a card with the state (by the
 // schedule or manual mode), the program now, the legend of the programs and
-// the week as seven bars of 96 quarters of an hour (Monday first). The
-// colour of a quarter is the colour of its program's mode, set by CSS from
-// data-program and data-accent (no inline styles, CSP). Each bar has a text
+// the week as seven bars of 96 quarters of an hour (Monday first). Each
+// program has its own colour from a tetradic palette (two pairs of
+// complementary colours), set by CSS from data-program (no inline styles,
+// CSP); the legend says the mode. Each bar has a text
 // alternative (role="img" with the periods of the day). The schedule is
 // changed in the SUPLA app; the card says so.
 
 import { temperatureText } from "../services/units.js";
 import { segment } from "../services/api.js";
-import { accentFor, MODE_ICONS, optionText } from "./controls.js";
+import { MODE_ICONS, optionText } from "./controls.js";
 import { h, icon, render, uid } from "./dom.js";
 
 /** @typedef {import("../context.js").AppContext} AppContext */
@@ -105,6 +106,68 @@ export function currentPeriod(schedule) {
 }
 
 /**
+ * The next change of the program after `now`, at most one week ahead; null
+ * when the week has a single program or no days.
+ * @param {Schedule} schedule
+ * @returns {{ program: number, day: number, quarter: number, inDays: number } | null}
+ */
+export function nextChange(schedule) {
+  const days = schedule.days;
+  if (!days || days.length !== 7) {
+    return null;
+  }
+  const week = QUARTERS * 7;
+  const start = schedule.now.day * QUARTERS + Math.min(QUARTERS - 1, Math.floor(schedule.now.minute / 15));
+  /** @param {number} index */
+  const at = (index) => {
+    const wrapped = index % week;
+    return Number(days[Math.floor(wrapped / QUARTERS)].charAt(wrapped % QUARTERS)) || 0;
+  };
+  const now = at(start);
+  for (let step = 1; step < week; step += 1) {
+    const program = at(start + step);
+    if (program !== now) {
+      const wrapped = (start + step) % week;
+      const day = Math.floor(wrapped / QUARTERS);
+      return { program, day, quarter: wrapped % QUARTERS, inDays: (day - schedule.now.day + 7) % 7 };
+    }
+  }
+  return null;
+}
+
+/**
+ * The tile line: "o 22:00 → Chłodzenie 26,0 °C" (the colour says the
+ * program) and the full text for screen readers with the program name;
+ * null when the schedule is not running or never changes.
+ * @param {I18n} i18n
+ * @param {Schedule | null | undefined} schedule
+ * @param {Unit} unit
+ * @returns {{ text: string, full: string, program: number } | null}
+ */
+export function nextChangeText(i18n, schedule, unit) {
+  if (!schedule || !schedule.available || schedule.enabled !== true) {
+    return null;
+  }
+  const change = nextChange(schedule);
+  if (!change) {
+    return null;
+  }
+  const time = quarterTime(change.quarter);
+  let when = i18n.t("schedule.next_at", { time });
+  if (change.inDays === 1) {
+    when = i18n.t("schedule.next_tomorrow", { time });
+  } else if (change.inDays > 1) {
+    when = i18n.t("schedule.next_day", { day: i18n.t(`schedule.day.${change.day}`), time });
+  }
+  const program = programById(schedule.programs ?? [], change.program);
+  // A hard space keeps "26,0 °C" on one line.
+  const summary = programSummary(i18n, program, unit).replace(/ °/g, "\u00a0°");
+  const what = change.program === 0 ? programName(i18n, 0) : summary;
+  const full = change.program === 0 ? what : `${programName(i18n, change.program)}, ${summary}`;
+  return { text: `${when} → ${what}`, full: `${when}: ${full}`, program: change.program };
+}
+
+/**
  * The name of a program for the legend and the text alternative.
  * @param {I18n} i18n
  * @param {number} id
@@ -119,14 +182,6 @@ function programName(i18n, id) {
  */
 function programById(programs, id) {
   return programs.find((program) => program.id === id);
-}
-
-/**
- * The accent of a program's quarters: its mode, "off" for off and for no program.
- * @param {ScheduleProgram | undefined} program
- */
-function accentOf(program) {
-  return !program || program.mode === "off" ? "off" : accentFor(program.mode);
 }
 
 /**
@@ -235,7 +290,7 @@ export function createScheduleCard(ctx, deviceId) {
     const mode = program && program.mode in MODE_ICONS ? MODE_ICONS[/** @type {keyof typeof MODE_ICONS} */ (program.mode)] : "power";
     return h(
       "p",
-      { class: "schedule-now", "data-accent": accentOf(program), "data-testid": "schedule-now" },
+      { class: "schedule-now", "data-program": String(period.program), "data-testid": "schedule-now" },
       h("span", { class: "schedule-now-icon" }, icon(period.program === 0 ? "power" : mode)),
       h("span", { class: "schedule-now-label", text: i18n.t("schedule.now") }),
       h("strong", { text: what }),
@@ -253,7 +308,7 @@ export function createScheduleCard(ctx, deviceId) {
         h(
           "li",
           { class: "legend-item" },
-          h("span", { class: "swatch", "data-program": String(program.id), "data-accent": accentOf(program), "aria-hidden": "true" }),
+          h("span", { class: "swatch", "data-program": String(program.id), "aria-hidden": "true" }),
           h("span", { class: "legend-name", text: programName(i18n, program.id) }),
           h("span", { class: "legend-what", text: programSummary(i18n, program, unit) }),
         ),
@@ -262,7 +317,7 @@ export function createScheduleCard(ctx, deviceId) {
       h(
         "li",
         { class: "legend-item" },
-        h("span", { class: "swatch", "data-program": "0", "data-accent": "off", "aria-hidden": "true" }),
+        h("span", { class: "swatch", "data-program": "0", "aria-hidden": "true" }),
         h("span", { class: "legend-name", text: programName(i18n, 0) }),
       ),
     );
@@ -272,7 +327,6 @@ export function createScheduleCard(ctx, deviceId) {
   /** @param {Schedule} data */
   function week(data) {
     const programs = data.programs ?? [];
-    const accents = new Map(programs.map((program) => [program.id, accentOf(program)]));
     const nowQuarter = Math.min(QUARTERS - 1, Math.floor(data.now.minute / 15));
     const hours = h(
       "div",
@@ -288,7 +342,6 @@ export function createScheduleCard(ctx, deviceId) {
           h("span", {
             class: today && quarter === nowQuarter ? "q is-now" : "q",
             "data-program": String(program),
-            "data-accent": program === 0 ? "off" : (accents.get(program) ?? "off"),
           }),
         );
       }

@@ -67,6 +67,11 @@ User guide: `docs/user/panel.md`; technical: `docs/panel.md`; API:
   password, token, `local_key` or `device_id`.
 - A panel failure never stops the core or the SUPLA process and never
   changes the health check; it goes into `problems` of `gateway status`.
+- The only admin call the panel has is `discover` (S8, UDP listen, read
+  only, one at a time: `409 busy`); NFR3.19 still forbids `raw_write` and
+  any other C5 call (`tests/panel/test_api.py`). The new-device wizard
+  never writes a DP; saving a profile and switching a device need a
+  password (`PASSWORD_ONLY`) and follow the level 1-3 write rule.
 
 ## Tests
 

@@ -14,10 +14,12 @@ import {
   MODE_ICONS,
 } from "./controls.js";
 import { h, icon, toggleAttr, uid } from "./dom.js";
+import { nextChangeText } from "./schedule.js";
 
 /** @typedef {import("../context.js").AppContext} AppContext */
 /** @typedef {import("../types.js").AppState} AppState */
 /** @typedef {import("../types.js").Device} Device */
+/** @typedef {import("./schedule.js").Schedule} Schedule */
 
 /**
  * The text of `Device.config_error` (BR8.7).
@@ -55,6 +57,28 @@ export function createDeviceTile(ctx, device) {
   const modeText = h("span");
   const modeLine = h("p", { class: "mode-pill", "data-testid": "tile-mode" }, modeIcon, modeText);
   const message = createCommandMessage();
+  const nextSwatch = h("span", { class: "swatch", "aria-hidden": "true" });
+  const nextText = h("span", { "aria-hidden": "true" });
+  const nextFull = h("span", { class: "sr-only" });
+  const nextLine = h(
+    "p",
+    { class: "tile-next", hidden: true, "data-testid": "tile-next" },
+    nextSwatch,
+    nextText,
+    nextFull,
+  );
+  /** @type {Schedule | null} */
+  let schedule = null;
+  /** @type {import("../types.js").Unit} */
+  let unit = "C";
+
+  function drawNext() {
+    const line = nextChangeText(i18n, schedule, unit);
+    toggleAttr(nextLine, "hidden", line === null);
+    nextText.textContent = line ? line.text : "";
+    nextFull.textContent = line ? `${i18n.t("schedule.title")}, ${line.full}` : "";
+    nextSwatch.dataset.program = line ? String(line.program) : "0";
+  }
   const temperature = createTemperatureControl(i18n, {
     deviceName: device.name,
     showSlider: false,
@@ -106,19 +130,26 @@ export function createDeviceTile(ctx, device) {
     message.el,
     configPanel,
     temperature.el,
+    nextLine,
     details,
   );
   let iconName = "";
 
   return {
     el,
+    /** @param {Schedule | null} next */
+    setSchedule(next) {
+      schedule = next;
+      drawNext();
+    },
     /**
      * @param {AppState} state
      * @param {Device} next
      */
     update(state, next) {
       title.textContent = next.name;
-      const unit = state.prefs.unit;
+      unit = state.prefs.unit;
+      drawNext();
       const enabled = controlsEnabled(state, next);
       const caps = next.capabilities ?? {};
       el.dataset.state = next.config_error ? "config-error" : next.connection_state;

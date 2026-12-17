@@ -78,7 +78,19 @@ export function createDiagnosticsScreen(ctx) {
       { class: "diag-tools", "aria-labelledby": toolsId, "data-testid": "diagnostics-tools" },
       h("h2", { id: toolsId, text: i18n.t("diag.tools") }),
       h("p", { class: "section-lead", text: i18n.t("diag.tools_hint") }),
-      h("div", { class: "tool-grid" }, wizard, ...tools),
+      h(
+        "div",
+        { class: "tool-grid" },
+        h(
+          "a",
+          { class: "tool-card", href: "#/new-device", "data-testid": "diagnostics-new-device" },
+          icon("plus"),
+          h("span", { class: "tool-title", text: i18n.t("diag.tool.new_device") }),
+          h("span", { class: "tool-desc", text: i18n.t("diag.tool_desc.new_device") }),
+        ),
+        wizard,
+        ...tools,
+      ),
     ),
     tableArea,
   );

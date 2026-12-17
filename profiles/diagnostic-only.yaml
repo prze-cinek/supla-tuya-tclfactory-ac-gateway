@@ -5,7 +5,8 @@
 # C7 snapshot with diagnostic_only: true and keeps its channel range, but the
 # bridge creates no SUPLA channels for it. After the research, change the
 # device's profile in gateway.yaml (e.g. to AC-like-Fresh) and restart; the
-# channel numbers stay the same.
+# channel numbers stay the same. A device added in the panel switches from
+# the panel's "New device" wizard (S8) without a restart.
 schema_version: 1
 profile:
   id: diagnostic-only

@@ -2,6 +2,8 @@
 
 import { createDeviceTile } from "../components/tile.js";
 import { h, toggleAttr } from "../components/dom.js";
+import { SCHEDULE_REFRESH_MS } from "../components/schedule.js";
+import { segment } from "../services/api.js";
 
 /** @typedef {import("../context.js").AppContext} AppContext */
 /** @typedef {import("../context.js").Screen} Screen */
@@ -33,6 +35,29 @@ export function createTilesScreen(ctx) {
   const el = h("section", { class: "screen tiles-screen" }, heading, loading, empty, grid);
   /** @type {Map<string, ReturnType<typeof createDeviceTile>>} */
   const tiles = new Map();
+  /** @type {Map<string, import("../components/schedule.js").Schedule | null>} */
+  const schedules = new Map();
+  let stopped = false;
+
+  // The next change of the SUPLA schedule on each tile, fetched every minute.
+  async function loadSchedules() {
+    const ids = [...tiles.keys()];
+    const results = await Promise.all(ids.map((id) => ctx.api.get(`/devices/${segment(id)}/schedule`)));
+    if (stopped) {
+      return;
+    }
+    ids.forEach((id, index) => {
+      const result = results[index];
+      const schedule = result.ok ? /** @type {import("../components/schedule.js").Schedule} */ (result.data) : null;
+      schedules.set(id, schedule);
+      tiles.get(id)?.setSchedule(schedule);
+    });
+  }
+  let timer = ctx.timers.setTimeout(tick, 0);
+  function tick() {
+    void loadSchedules();
+    timer = ctx.timers.setTimeout(tick, SCHEDULE_REFRESH_MS);
+  }
 
   /** @param {AppState} state */
   function update(state) {
@@ -48,6 +73,13 @@ export function createTilesScreen(ctx) {
       if (!tile) {
         tile = createDeviceTile(ctx, device);
         tiles.set(device.id, tile);
+        const known = schedules.get(device.id);
+        if (known !== undefined) {
+          tile.setSchedule(known);
+        } else if (state.devicesLoaded) {
+          ctx.timers.clearTimeout(timer);
+          timer = ctx.timers.setTimeout(tick, 0);
+        }
       }
       if (grid.children[index] !== tile.el) {
         grid.insertBefore(tile.el, grid.children[index] ?? null);
@@ -71,6 +103,10 @@ export function createTilesScreen(ctx) {
       ctx.memory.delete("lastTile");
       const tile = (last && tiles.get(last)) || tiles.values().next().value;
       return tile ? tile.el : heading;
+    },
+    destroy() {
+      stopped = true;
+      ctx.timers.clearTimeout(timer);
     },
   };
 }

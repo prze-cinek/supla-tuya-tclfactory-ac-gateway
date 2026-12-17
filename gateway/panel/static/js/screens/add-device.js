@@ -9,7 +9,8 @@ import { h, icon, toggleAttr, uid } from "../components/dom.js";
 /** @typedef {import("../types.js").ApiResult} ApiResult */
 /**
  * @typedef {{ id: string, name: string, address: string, profile_id: string, protocol_version: string, device_id: string, local_key: string }} NewDeviceValues
- * @typedef {{ profiles: string[], activeIds: string[], reservedIds: string[] }} WizardProps
+ * @typedef {{ address?: string, protocol_version?: string, profile_id?: string }} WizardPrefill
+ * @typedef {{ profiles: string[], activeIds: string[], reservedIds: string[], prefill?: WizardPrefill, onSaved?: (id: string) => void }} WizardProps
  */
 
 export const PROTOCOL_VERSIONS = Object.freeze(["auto", "3.1", "3.3", "3.4", "3.5"]);
@@ -136,9 +137,11 @@ export function openAddDeviceWizard(ctx, props) {
   let values = {
     id: "",
     name: "",
-    address: "",
-    profile_id: props.profiles[0] ?? "",
-    protocol_version: "auto",
+    address: props.prefill?.address ?? "",
+    profile_id: props.prefill?.profile_id ?? props.profiles[0] ?? "",
+    protocol_version: PROTOCOL_VERSIONS.includes(props.prefill?.protocol_version ?? "")
+      ? String(props.prefill?.protocol_version)
+      : "auto",
     device_id: "",
     local_key: "",
   };
@@ -349,8 +352,13 @@ export function openAddDeviceWizard(ctx, props) {
     saving = false;
     if (result.ok) {
       ctx.announce(i18n.t("wizard.saved", { name: values.name.trim() }));
+      const savedId = values.id;
       close();
-      ctx.navigate("#/");
+      if (props.onSaved) {
+        props.onSaved(savedId);
+      } else {
+        ctx.navigate("#/");
+      }
       return;
     }
     showFailure(result);

@@ -59,12 +59,13 @@ WSL: zob. punkt 8 w `docs/user/install.pl.md`.
 | Ekran | Co tam robisz |
 |---|---|
 | S1 Logowanie | wpisujesz hasło panelu |
-| S2 Sterowanie | jeden kafel na klimatyzator: nazwa i stan połączenia, okrągły przycisk zasilania (pod nim „włączone”/„wyłączone”), temperatura w pomieszczeniu, tryb jako kolorowa plakietka i −/+ dla temperatury zadanej; włączony kafel ma kolor swojego trybu, wyłączony jest szary |
-| S3 Urządzenie | pełne sterowanie: karta główna z temperaturą w pomieszczeniu, trybem, temperaturą zadaną (−/+ i suwak) i przyciskiem zasilania; karta „Ustawienia” z trybem, wentylatorem, wachlowaniem i innymi wyborami, na które pozwala profil, z podświetlonym wybranym; karta „Funkcje i odczyty” z przełącznikami i wartościami niepotwierdzonymi (oznaczonymi); karta „Harmonogram SUPLA” z podglądem harmonogramu tygodniowego tylko do odczytu (działa albo tryb ręczny, program teraz, tydzień) |
+| S2 Sterowanie | jeden kafel na klimatyzator: nazwa i stan połączenia, okrągły przycisk zasilania (pod nim „włączone”/„wyłączone”), temperatura w pomieszczeniu, tryb jako kolorowa plakietka i −/+ dla temperatury zadanej; włączony kafel ma kolor swojego trybu, wyłączony jest szary; gdy działa harmonogram SUPLA, linijka z jego następną zmianą („o 22:00 → Chłodzenie 26,0 °C”, kropka w kolorze programu) |
+| S3 Urządzenie | pełne sterowanie: karta główna z temperaturą w pomieszczeniu, trybem, temperaturą zadaną (−/+ i suwak) i przyciskiem zasilania; karta „Ustawienia” z trybem, wentylatorem, wachlowaniem i innymi wyborami, na które pozwala profil, z podświetlonym wybranym; karta „Funkcje i odczyty” z przełącznikami i wartościami niepotwierdzonymi (oznaczonymi); karta „Historia temperatury” (opis niżej); karta „Harmonogram SUPLA” z podglądem harmonogramu tygodniowego tylko do odczytu (działa albo tryb ręczny, program teraz, tydzień) |
 | S4 Status | bezpieczeństwo panelu, połączenie z SUPLA Cloud, urządzenia z uwagami, ostatnie błędy |
 | S5 Diagnostyka | surowe punkty danych jednego urządzenia na żywo, tylko odczyt; karty „Narzędzia diagnostyczne” otwierają kreator jako odkrywanie funkcji, weryfikację odczytu, weryfikację zapisu albo pomiar energii |
 | S6 Kreator diagnostyczny | kreator capture, ten sam co `gateway capture`, z trybami; na końcu „Porównaj z profilem” (zob. `docs/user/device-discovery-and-capture.pl.md`) |
-| S7 Urządzenia | lista urządzeń, dodanie urządzenia (adres, profil, protokół, `device_id`, `local_key`), usunięcie urządzenia dodanego w panelu |
+| S7 Urządzenia | lista urządzeń, dodanie urządzenia (adres, profil, protokół, `device_id`, `local_key`), usunięcie urządzenia dodanego w panelu; „Nowy model” otwiera S8 |
+| S8 Nowe urządzenie | prowadzona ścieżka dla modelu bez profilu: wyszukanie w sieci, dodanie jako nieznany model, porównanie ze znanymi profilami, lista funkcji, zapis profilu i przełączenie, raport do udostępnienia (zob. niżej) |
 
 Paski na górze informują o braku hasła, utracie połączenia z bramką albo o
 ostrzeżeniu. Panel ma strony pomocy (hasło, klucze, YAML, rejestracja w
@@ -82,6 +83,51 @@ Warto wiedzieć:
   `GATEWAY_SECRET_STORE_PASSWORD` (albo `_FILE`); bez tego plik klucza leży
   obok magazynu.
 - Panel nigdy nie zapisuje funkcji, na którą nie pozwala profil.
+- **Historia temperatury** (S3): temperatura w pomieszczeniu z zakresem
+  min–maks, temperatura zadana (przerywana), czas pracy (pasy w kolorze
+  trybu) i pod spodem wilgotność. Zakresy 24 h / 7 dni / 30 dni / 90 dni;
+  przybliżanie kółkiem myszy, dwoma palcami albo +/−, przeciąganie
+  przesuwa, Shift i przeciąganie (albo narzędzie zaznaczania) przybliża
+  fragment, dwuklik wraca. Po przybliżeniu wykres pokazuje dokładniejsze
+  dane (aż do odczytu co minutę). Nad wykresem: minimum, średnia, maksimum,
+  czas pracy i ile ostatnio trwało dojście do zadanej. „Pobierz CSV” zapisuje
+  odczyty z widocznego zakresu (czas lokalny bramki) do arkusza.
+- Bramka zapisuje jeden odczyt na klimatyzator na minutę, gdy jest
+  połączony, w `data/history.sqlite3`, przez 90 dni (około 6–7 MB na
+  urządzenie). Zmienisz to w `.env`: `GATEWAY_HISTORY_DAYS` (0 wyłącza,
+  najwyżej 365) i `GATEWAY_HISTORY_MAX_MB` (domyślnie 100). Usunięcie
+  urządzenia usuwa jego historię.
+- **Nowe urządzenie** (S8, wymaga hasła panelu; z S7 „Nowy model” albo z
+  karty „Nowe urządzenie” w S5). Sześć ponumerowanych kroków, bieżący jest
+  wyróżniony:
+  1. *Znajdź i dodaj*: „Szukaj w sieci” nasłuchuje 6 s urządzeń Tuya i
+     pokazuje adres, protokół i to, czy bramka już je zna; „Dodaj” otwiera
+     formularz z wpisanym adresem, protokołem i profilem `diagnostic-only`
+     (jeszcze bez kanałów SUPLA). „Dodaj ręcznie” działa bez wyszukiwania.
+  2. *Połączenie*: połączono z wersją protokołu i liczbą DP albo stan
+     (błąd klucza: zły `local_key`/`device_id`; brak połączenia: sprawdź
+     adres i wersję protokołu).
+  3. *Rozpoznanie*: trzy znane profile najlepiej pasujące do bieżących DP
+     („8 z 8 funkcji pasuje”), co się różni i DP spoza profilu. „Użyj
+     profilu …” przełącza na niego urządzenie. To podpowiedź, nie dowód:
+     potem sprawdź odczyt i zapis.
+  4. *Funkcje*: każda funkcja jako potwierdzona, zaobserwowana, w profilu,
+     prawdopodobna albo nieznana, z jej DP; „Odkryj funkcje” otwiera
+     kreator capture.
+  5. *Profil*: po sesji odkrywania nadaj profilowi nazwę (bez nazw marek) i
+     „Zapisz profil i przełącz”. Profil trafia do
+     `data/profiles/<nazwa>.yaml` i działa od razu, bez nowego obrazu;
+     „Pobierz propozycję” daje YAML do przejrzenia. Funkcja jest
+     zapisywalna tylko z dowodem poziomu 1–3.
+  6. *Udostępnij*: „Pobierz raport” zapisuje plik JSON z wersją protokołu,
+     DP, dopasowaniami, listą funkcji i propozycją profilu, bez
+     identyfikatorów, kluczy i adresów, do dołączenia do zgłoszenia nowego
+     modelu.
+
+  Przełączyć można tylko urządzenie dodane w panelu, które wciąż działa z
+  `diagnostic-only`; dostaje wtedy kanały SUPLA w swoim zakresie kanałów.
+  Urządzenie z `gateway.yaml` zmienia profil w pliku (restart). Wyszukiwanie
+  i kreator nigdy nie zapisują niczego do klimatyzatora.
 
 <!-- section: https -->
 ## 4. HTTPS (opcjonalnie)

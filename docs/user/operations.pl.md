@@ -46,7 +46,8 @@ wróć do `INFO`.
 Kopia `data/` zawiera tożsamość SUPLA (GUID i AUTHKEY), zaszyfrowany magazyn
 kluczy razem z kluczem, który go otwiera (`secrets/store.key`, jeśli nie
 ustawisz hasła magazynu), i klucz sesji panelu. Trzymaj ją prywatnie i nikomu
-jej nie wysyłaj.
+jej nie wysyłaj. Jest w niej też historia temperatury (`history.sqlite3`);
+przed kopią zatrzymaj kontener, jak niżej, żeby plik skopiował się w całości.
 
 Na komputerze z repozytorium, gdy jest tam katalog danych:
 
@@ -135,6 +136,7 @@ kartami przeglądarki (liczby z NAS nie są jeszcze zmierzone, `UNVERIFIED`):
 | CPU | ok. 2 % jednego rdzenia |
 | rozmiar obrazu | ok. 250 MB |
 | logi | Docker: do 3 × 10 MB; `data/logs/`: pliki z rotacją |
+| historia | `data/history.sqlite3`: około 6–7 MB na klimatyzator przez 90 dni, najwyżej `GATEWAY_HISTORY_MAX_MB` (100 MB) |
 
 Sprawdzenie na Twoim hoście: `docker stats --no-stream supla-tuya-gateway`.
 Compose celowo nie ustawia limitu pamięci: zabicie z braku pamięci

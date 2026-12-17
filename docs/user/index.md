@@ -8,6 +8,9 @@ and has the same sections.
 <!-- section: order -->
 ## Suggested order
 
+In a hurry? [Quick start](quickstart.md) takes you through everything below
+in one guide, with the panel's "New device" wizard.
+
 1. [Installation](install.md): build or copy the image, prepare the folders,
    the configuration and the first start.
 2. [Device id and local key](tuya-keys.md): get the two values every air

@@ -60,12 +60,13 @@ of the gateway keeps running. On Windows with WSL see section 8 of
 | Screen | What you do there |
 |---|---|
 | S1 Login | type the panel password |
-| S2 Control | one tile per air conditioner: name and connection state, the round power button ("on"/"off" under it), room temperature, the mode as a coloured badge and −/+ for the target temperature; a unit that is on is tinted in the colour of its mode, a unit that is off is grey |
-| S3 Device | full control: a main card with the room temperature, the mode, the target temperature (−/+ and slider) and the power button; a card "Settings" with the mode, fan speed, swing and other choices the profile allows, the chosen one highlighted; a card "Functions and readings" with switches and the values that are not confirmed (marked); a card "SUPLA schedule" with a read-only preview of the weekly schedule (running or manual mode, the program now, the week) |
+| S2 Control | one tile per air conditioner: name and connection state, the round power button ("on"/"off" under it), room temperature, the mode as a coloured badge and −/+ for the target temperature; a unit that is on is tinted in the colour of its mode, a unit that is off is grey; while the SUPLA schedule runs, a line with its next change ("at 22:00 → Cooling 26.0 °C", the dot in the colour of the program) |
+| S3 Device | full control: a main card with the room temperature, the mode, the target temperature (−/+ and slider) and the power button; a card "Settings" with the mode, fan speed, swing and other choices the profile allows, the chosen one highlighted; a card "Functions and readings" with switches and the values that are not confirmed (marked); a card "Temperature history" (see below); a card "SUPLA schedule" with a read-only preview of the weekly schedule (running or manual mode, the program now, the week) |
 | S4 Status | panel security, SUPLA Cloud connection, devices with notes, recent errors |
 | S5 Diagnostics | raw data points of one device, live, read only; the "Diagnostic tools" cards open the wizard as discover the functions, verify the reading, verify the writing or energy measurement |
 | S6 Diagnostic wizard | the capture wizard, the same as `gateway capture` with its modes; at the end "Compare with the profile" (see `docs/user/device-discovery-and-capture.md`) |
-| S7 Devices | list of devices, add a device (address, profile, protocol, `device_id`, `local_key`), remove a device added in the panel |
+| S7 Devices | list of devices, add a device (address, profile, protocol, `device_id`, `local_key`), remove a device added in the panel; "New model" opens S8 |
+| S8 New device | the guided path for a model without a profile: search the network, add it as an unknown model, compare it with the known profiles, the function checklist, save a profile and switch to it, a report to share (see below) |
 
 Bars at the top tell you about a missing password, a lost connection to the
 gateway or a warning. The panel has help pages (password, keys, YAML, SUPLA
@@ -82,6 +83,50 @@ Good to know:
   `GATEWAY_SECRET_STORE_PASSWORD` (or `_FILE`) in `.env` for stronger
   protection; without it the key file sits next to the store.
 - The panel never writes a function the profile does not allow.
+- **Temperature history** (S3): the room temperature with its min-max range,
+  the target (dashed), the time the unit ran (bands in the colour of the
+  mode) and, below, the humidity. Ranges 24 h / 7 days / 30 days / 90 days;
+  zoom with the mouse wheel, two fingers or +/−, drag to move, Shift and drag
+  (or the marking tool) to zoom into a stretch, double click to go back.
+  Zoomed in, the chart shows finer data (down to one reading per minute).
+  Above the chart: minimum, mean, maximum, running time and how long it last
+  took to reach the target. "Download CSV" saves the readings of the visible
+  window (local time of the gateway), for a spreadsheet.
+- The gateway records one reading per air conditioner per minute while it is
+  connected, in `data/history.sqlite3`, for 90 days (about 6-7 MB per unit).
+  `GATEWAY_HISTORY_DAYS` (0 switches it off, at most 365) and
+  `GATEWAY_HISTORY_MAX_MB` (default 100) in `.env` change it. Removing a
+  device removes its history.
+- **New device** (S8, needs a panel password; from S7 "New model" or the
+  S5 card "New device"). Six numbered steps, the current one is marked:
+  1. *Find and add*: "Search the network" listens 6 s for Tuya devices and
+     lists address, protocol and whether the gateway knows it; "Add" opens
+     the add form with the address, the protocol and the profile
+     `diagnostic-only` filled in (no SUPLA channels yet). "Add by hand"
+     works without the search.
+  2. *Connection*: connected with the protocol and the number of DPs, or the
+     state (key error: wrong `local_key`/`device_id`; no connection: check
+     the address and the protocol version).
+  3. *Recognition*: the three known profiles that fit the current DPs best
+     ("8 of 8 functions fit"), what differs and the DPs outside the profile.
+     "Use the profile …" switches the device to it. It is a hint, not
+     evidence: check the reading and the writing afterwards.
+  4. *Functions*: each function as confirmed, seen, in the profile, likely
+     or unknown, with its DP; "Discover the functions" opens the capture
+     wizard.
+  5. *Profile*: after a discovery session, give the profile a name (no brand
+     names) and "Save the profile and switch". The profile goes to
+     `data/profiles/<name>.yaml` and works at once, without a new image;
+     "Download the proposal" gives the YAML to review first. A function is
+     writable only with level 1-3 evidence.
+  6. *Share*: "Download the report" saves a JSON file with the protocol
+     version, the DPs, the matches, the checklist and the profile proposal,
+     without ids, keys or addresses, to attach to a new-model issue.
+
+  Switching is possible only for a device added in the panel that still
+  runs `diagnostic-only`; it creates its SUPLA channels in its own channel
+  range. A device from `gateway.yaml` changes its profile in the file
+  (restart). The search and the wizard never write to the air conditioner.
 
 <!-- section: https -->
 ## 4. HTTPS (optional)

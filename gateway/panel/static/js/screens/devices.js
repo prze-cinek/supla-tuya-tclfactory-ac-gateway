@@ -38,7 +38,22 @@ export function createDevicesScreen(ctx) {
   const el = h(
     "section",
     { class: "screen devices-screen" },
-    h("div", { class: "screen-head" }, h("h1", { text: i18n.t("devices.title") }), addButton),
+    h(
+      "div",
+      { class: "screen-head" },
+      h("h1", { text: i18n.t("devices.title") }),
+      h(
+        "div",
+        { class: "toolbar" },
+        h(
+          "a",
+          { class: "btn", href: "#/new-device", "data-testid": "new-device-link" },
+          icon("stethoscope"),
+          h("span", { text: i18n.t("devices.new_model") }),
+        ),
+        addButton,
+      ),
+    ),
     listArea,
     h("h2", { text: i18n.t("devices.reserved_title") }),
     reservedArea,

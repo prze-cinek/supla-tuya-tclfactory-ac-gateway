@@ -32,6 +32,7 @@ from gateway.core import (
     StorageError,
     TestConnectionResult,
 )
+from gateway.history import sample_from_state
 from gateway.observability.errors import ErrorLog
 from gateway.observability.redaction import RedactionList
 from gateway.panel import adapter
@@ -102,7 +103,10 @@ def test_routes_equal_the_openapi_paths() -> None:
 
 
 def test_panel_core_has_no_write_path_and_the_panel_no_admin_import() -> None:
-    assert not hasattr(PanelCore, "raw_write") and not hasattr(PanelCore, "discover")
+    # NFR3.19: no raw DP write. ``discover`` (UDP listen, read only) is allowed
+    # since the new-device wizard (2026-12-17); every other admin call stays out.
+    assert not hasattr(PanelCore, "raw_write")
+    assert not hasattr(PanelCore, "test_write") and not hasattr(PanelCore, "write_dps")
     for path in (REPO_ROOT / "gateway" / "panel").glob("*.py"):
         text = path.read_text()
         assert "gateway.admin" not in text and "raw_write(" not in text, path.name
@@ -123,7 +127,7 @@ def test_panel_core_has_no_write_path_and_the_panel_no_admin_import() -> None:
         (ResetRefusedError("x"), 409, "reset_refused"),
         (PanelFileUnusableError("x"), 409, "panel_file_unusable"),
         (StorageError("x"), 500, "internal_error"),
-        (DeviceBusyError("x"), 500, "internal_error"),
+        (DeviceBusyError("x"), 409, "busy"),
         (RuntimeError("x"), 500, "internal_error"),
     ],
 )
@@ -234,6 +238,57 @@ async def test_schedule_of_an_unknown_device_or_a_broken_one_is_not_kept(
     panel_core.report_schedule(DEVICE_ID, {**SCHEDULE, "days": SCHEDULE["days"][:6]})
     kept = panel_core.schedule(DEVICE_ID)
     assert kept is not None and len(kept.days) == 7
+
+
+async def test_device_history_has_points_and_a_csv_export(
+    make_panel: PanelFactory, panel_core: CoreRuntime
+) -> None:
+    harness = await _logged_in(make_panel)
+    assert panel_core.history is not None
+    assert panel_core.record_history_sample() == 1
+    await panel_core.flush_history(prune=True)
+    url = f"/api/v1/devices/{DEVICE_ID}/history"
+    answer = await harness.client.get(url)
+    assert answer.status == 200
+    history = await answer.json()
+    assert history["enabled"] is True and history["to"] - history["from"] == 86400
+    assert history["step_s"] == 300 and history["retention_days"] == 90
+    [point] = history["points"]
+    assert len(point) == 6 and point[0] <= history["to"]
+    export = await harness.client.get(f"{url}/export?from={history['from']}&to={history['to']}")
+    assert export.status == 200
+    assert export.headers["Content-Type"].startswith("text/csv")
+    assert f'filename="history-{DEVICE_ID}-' in export.headers["Content-Disposition"]
+    header, row = (await export.text()).strip().split("\r\n")
+    assert header == ("time,room_temperature_c,target_temperature_c,humidity_percent,power,mode")
+    assert row.count(",") == 5 and row[:4].isdigit()
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["from=abc", "to=-5", "from=200&to=100", "from=0&to=99999999", "from=10&to=10"],
+)
+async def test_history_window_must_be_valid(make_panel: PanelFactory, query: str) -> None:
+    harness = await _logged_in(make_panel)
+    for path in ("history", "history/export"):
+        answer = await harness.client.get(f"/api/v1/devices/{DEVICE_ID}/{path}?{query}")
+        assert await _code(answer) == (422, "validation_error")
+
+
+async def test_history_of_an_unknown_device_or_when_off(
+    make_panel: PanelFactory, panel_core: CoreRuntime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = await _logged_in(make_panel)
+    for path in ("history", "history/export"):
+        answer = await harness.client.get(f"/api/v1/devices/none/{path}")
+        assert await _code(answer) == (404, "not_found")
+    monkeypatch.setattr(panel_core, "history", None)
+    off = await (await harness.client.get(f"/api/v1/devices/{DEVICE_ID}/history")).json()
+    assert off["enabled"] is False and set(off) == {"enabled", "from", "to"}
+    csv = await harness.client.get(f"/api/v1/devices/{DEVICE_ID}/history/export")
+    assert (await csv.text()).startswith("time,") and (await csv.text()).count("\r\n") == 1
+    assert panel_core.record_history_sample() == 0
+    await panel_core.flush_history()
 
 
 async def test_rejected_entry_shows_its_config_error(
@@ -512,7 +567,12 @@ async def test_add_and_remove_a_panel_device(
         "validation_error",
     )
     assert await _code(await harness.delete("/api/v1/devices/none")) == (404, "not_found")
+    store = panel_core.history
+    assert store is not None
+    store.add(sample_from_state("bedroom", 600, {"current_temperature": 21.0}))
+    store.flush()
     assert (await harness.delete("/api/v1/devices/bedroom")).status == 204
+    assert store.query("bedroom", 0, 3600)["first"] is None  # its history went with it
     reservations = await (await harness.client.get("/api/v1/channel-reservations")).json()
     assert [item["device_id"] for item in reservations] == ["bedroom"]
     wrong = await harness.delete("/api/v1/channel-reservations/bedroom", **{"X-Confirm-Id": "x"})
