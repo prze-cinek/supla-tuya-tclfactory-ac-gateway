@@ -81,6 +81,11 @@
   "fan.low": "Low",
   "fan.medium": "Medium",
   "fan.high": "High",
+  "fan.turbo": "Turbo",
+  "fan.medium_high": "Medium-high",
+  "fan.medium_low": "Medium-low",
+  "fan.silent": "Silent",
+  "fan.off": "Off",
 
   "swing.off": "Off",
   "swing.vertical": "Vertical",
@@ -113,6 +118,8 @@
   "tiles.yaml_help": "How do I add an air conditioner in gateway.yaml?",
 
   "detail.title": "Air conditioner",
+  "detail.features": "Functions and readings",
+  "detail.settings": "Settings",
   "detail.back": "Control",
   "detail.missing": "There is no such air conditioner.",
   "detail.last_change": "Last change: {source}, {time}",

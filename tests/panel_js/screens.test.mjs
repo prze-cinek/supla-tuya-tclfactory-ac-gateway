@@ -23,7 +23,10 @@ import {
   resultTone,
   startBody,
 } from "../../gateway/panel/static/js/screens/capture.js";
+import { optionText, valueGroup, valueLabel } from "../../gateway/panel/static/js/components/controls.js";
+import { featureIcon } from "../../gateway/panel/static/js/screens/device.js";
 import { mergeRawDps } from "../../gateway/panel/static/js/screens/diagnostics.js";
+import { I18n } from "../../gateway/panel/static/js/services/i18n.js";
 import { fail } from "./helpers.mjs";
 
 const PROPS = { profiles: ["AC-like-Fresh"], activeIds: ["salon"], reservedIds: ["office"] };
@@ -188,4 +191,33 @@ test("raw DPS rows follow changes and new DPs are unknown", () => {
     ["20", 7, null, "t2"],
   ]);
   assert.equal(rows[0].value, true, "the old rows are not changed");
+});
+
+test("a profile value has a text in both languages, or a readable form of the raw value", () => {
+  const pl = new I18n("pl", { "fan.medium_low": "Średnio-niski", "value.on": "włączone", "toggle.on": "włączone" });
+  assert.equal(optionText(pl, "fan", "medium_low"), "Średnio-niski");
+  // A value the panel has no text for yet is not shown as a raw code.
+  assert.equal(optionText(pl, "fan", "super_quiet"), "Super quiet");
+  assert.equal(optionText(pl, "fan", "__"), "__");
+  assert.equal(valueGroup("fan_speed"), "fan");
+  assert.equal(valueGroup("features.fresh_fan"), "fan");
+  assert.equal(valueGroup("features.eco"), "value");
+  assert.equal(valueLabel(pl, "features.humidity_current", 45, { unit: "C" }), "45 %");
+  assert.equal(valueLabel(pl, "features.eco", true, { unit: "C" }), "włączone");
+});
+
+test("every feature has an icon; an unknown one gets the neutral icon", () => {
+  assert.equal(featureIcon("humidity_current"), "droplet");
+  assert.equal(featureIcon("quiet"), "moon");
+  assert.equal(featureIcon("something_new"), "dots");
+});
+
+test("the panel dictionaries have a text for every fan speed of the profiles", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const lang of ["pl", "en"]) {
+    const dict = JSON.parse(readFileSync(new URL(`../../gateway/panel/static/i18n/${lang}.json`, import.meta.url), "utf8"));
+    for (const value of ["auto", "silent", "low", "medium_low", "medium", "medium_high", "high", "turbo", "off"]) {
+      assert.ok(dict[`fan.${value}`], `${lang} fan.${value}`);
+    }
+  }
 });

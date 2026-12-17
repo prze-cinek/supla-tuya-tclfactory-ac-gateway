@@ -42,6 +42,42 @@ export function accentFor(mode) {
   return MODE_ACCENTS[/** @type {keyof typeof MODE_ACCENTS} */ (mode)] ?? "cool";
 }
 
+/**
+ * The text of a profile value: the dictionary entry of the group, or the raw
+ * value made readable ("medium_low" -> "Medium low") for a value the panel
+ * has no text for yet.
+ * @param {I18n} i18n
+ * @param {string} group
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function optionText(i18n, group, value) {
+  const raw = String(value);
+  if (i18n.has(`${group}.${raw}`)) {
+    return i18n.value(group, raw);
+  }
+  const words = raw.replace(/[_-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : raw;
+}
+
+/**
+ * The dictionary group of the values of a field.
+ * @param {string} field
+ * @returns {string}
+ */
+export function valueGroup(field) {
+  if (field === "mode") {
+    return "mode";
+  }
+  if (field === "swing") {
+    return "swing";
+  }
+  if (field === "fan_speed" || field.endsWith("_fan")) {
+    return "fan";
+  }
+  return "value";
+}
+
 /** @returns {HTMLSpanElement} */
 function pendingMark() {
   return h("span", { class: "pending-mark", hidden: true }, icon("loader-2"));
@@ -227,11 +263,16 @@ export function createTemperatureControl(i18n, options) {
  * A radiogroup of large buttons (mode, fan speed, swing as enum). Arrows move
  * the focus, Enter and Space choose and send at once (BR4.3).
  * @param {I18n} i18n
- * @param {{ label: string, group: string, testid: string, onSelect: (value: string) => void }} options
+ * @param {{ label: string, group: string, testid: string, iconName?: string, onSelect: (value: string) => void }} options
  */
 export function createSelector(i18n, options) {
   const labelId = uid("selector");
-  const caption = h("span", { id: labelId, class: "field-label", text: options.label });
+  const caption = h(
+    "span",
+    { id: labelId, class: "field-label selector-caption" },
+    options.iconName ? h("span", { class: "caption-icon" }, icon(options.iconName)) : null,
+    h("span", { text: options.label }),
+  );
   const group = h("div", {
     role: "radiogroup",
     "aria-labelledby": labelId,
@@ -280,6 +321,7 @@ export function createSelector(i18n, options) {
           class: "option",
           "data-value": value,
           "data-key": `${options.testid}-${value}`,
+          "data-accent": options.group === "mode" ? accentFor(value) : "cool",
           "aria-checked": "false",
           onclick: () => {
             if (!disabled) {
@@ -291,7 +333,7 @@ export function createSelector(i18n, options) {
         options.group === "mode" && value in MODE_ICONS
           ? icon(MODE_ICONS[/** @type {keyof typeof MODE_ICONS} */ (value)])
           : null,
-        h("span", { text: i18n.value(options.group, value) }),
+        h("span", { class: "option-text", text: optionText(i18n, options.group, value) }),
         h("span", { class: "check" }, icon("circle-check")),
       ),
     );
@@ -336,18 +378,23 @@ export function createSelector(i18n, options) {
 }
 
 /**
- * A button with `aria-pressed` and the state as text ("WŁĄCZONY"/"WYŁĄCZONY").
+ * A button with `aria-pressed` and the state as text ("włączone"/"wyłączone").
+ * `round` is the round power button of a tile and of the device page: the
+ * label stays for screen readers and the state is shown under the button.
+ * `card` is a feature switch: an icon, the name and a switch track.
  * @param {I18n} i18n
- * @param {{ label: string, deviceName?: string, testid: string, iconName?: string, wide?: boolean, onToggle: (pressed: boolean) => void }} options
+ * @param {{ label: string, deviceName?: string, testid: string, iconName?: string, wide?: boolean, round?: boolean, card?: boolean, onToggle: (pressed: boolean) => void }} options
  */
 export function createToggleButton(i18n, options) {
-  const stateText = h("span", { class: "toggle-state" });
+  const stateText = h("span", { class: options.round ? "toggle-state sr-only" : "toggle-state" });
+  const caption = options.round ? h("span", { class: "toggle-caption", "aria-hidden": "true" }) : null;
+  const variant = options.round ? " toggle-round" : options.card ? " toggle-card" : options.wide ? " toggle-wide" : "";
   const mark = pendingMark();
   const button = h(
     "button",
     {
       type: "button",
-      class: options.wide ? "toggle toggle-wide" : "toggle",
+      class: `toggle${variant}`,
       "aria-pressed": "false",
       "data-testid": options.testid,
       onclick: () => {
@@ -356,14 +403,15 @@ export function createToggleButton(i18n, options) {
         }
       },
     },
-    options.iconName ? icon(options.iconName) : null,
-    h("span", { class: "toggle-label", text: options.label }),
+    options.iconName ? h("span", { class: "toggle-icon" }, icon(options.iconName)) : null,
+    h("span", { class: options.round ? "toggle-label sr-only" : "toggle-label", text: options.label }),
     options.deviceName ? h("span", { class: "sr-only", text: `: ${options.deviceName}` }) : null,
     stateText,
+    options.card ? h("span", { class: "switch-track", "aria-hidden": "true" }, h("span", { class: "switch-thumb" })) : null,
     mark,
   );
   const note = h("p", { class: "pending-note", hidden: true, text: i18n.t("cmd.waiting") });
-  const el = h("div", { class: "toggle-field" }, button, note);
+  const el = h("div", { class: options.round ? "toggle-field toggle-field-round" : "toggle-field" }, button, caption, note);
   return {
     el,
     button,
@@ -371,6 +419,10 @@ export function createToggleButton(i18n, options) {
     update(props) {
       button.setAttribute("aria-pressed", String(props.pressed));
       stateText.textContent = i18n.t(props.pressed ? "toggle.on" : "toggle.off");
+      if (caption) {
+        caption.textContent = stateText.textContent;
+        caption.dataset.on = String(props.pressed);
+      }
       button.dataset.accent = props.accent ?? "cool";
       button.disabled = props.disabled;
       button.classList.toggle("is-pending", props.pending);
@@ -384,13 +436,15 @@ export function createToggleButton(i18n, options) {
  * A value of a function without evidence 1-3: the value and "niepotwierdzona" (BR4.2).
  * @param {I18n} i18n
  * @param {string} label
+ * @param {string} [iconName]
  */
-export function createReadOnlyValue(i18n, label) {
+export function createReadOnlyValue(i18n, label, iconName) {
   const value = h("span", { class: "readonly-value" });
   const el = h(
     "p",
     { class: "readonly" },
-    h("span", { class: "field-label", text: label }),
+    iconName ? h("span", { class: "readonly-icon" }, icon(iconName)) : null,
+    h("span", { class: "readonly-label", text: label }),
     value,
     h("span", { class: "badge badge-muted", text: i18n.t("value.unconfirmed") }),
   );
@@ -437,6 +491,8 @@ export function valueLabel(i18n, field, value, options) {
   if (field.endsWith("temperature") && typeof value === "number") {
     return temperatureText(value, { unit: options.unit, kind: "current", lang: i18n.lang });
   }
-  const group = field === "mode" ? "mode" : field === "fan_speed" ? "fan" : "value";
-  return i18n.value(group, value);
+  if (field.includes("humidity") && typeof value === "number") {
+    return `${value} %`;
+  }
+  return optionText(i18n, valueGroup(field), value);
 }

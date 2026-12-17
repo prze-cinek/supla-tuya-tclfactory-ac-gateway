@@ -1,5 +1,8 @@
 // S3 DeviceDetailScreen (BR4.2-BR4.6, BR5.5): controls only for writable
 // functions, read-only values with "niepotwierdzona", hidden ones left out.
+// Layout: a main card (room temperature, mode, target temperature, the
+// round power button), a card "Ustawienia" with the selectors and a card
+// "Funkcje" with the feature switches and the read-only values.
 
 import {
   accentFor,
@@ -10,6 +13,8 @@ import {
   createStatusBadge,
   createTemperatureControl,
   createToggleButton,
+  MODE_ICONS,
+  valueGroup,
   valueLabel,
 } from "../components/controls.js";
 import { h, icon, timeText, toggleAttr } from "../components/dom.js";
@@ -22,12 +27,34 @@ import { controlsEnabled, findDevice, shownValue } from "../services/state.js";
 /** @typedef {import("../types.js").Device} Device */
 /** @typedef {import("../types.js").Capability} Capability */
 /** @typedef {{ el: HTMLElement, update: (state: AppState, device: Device, enabled: boolean) => void }} Part */
+/** @typedef {{ iconName?: string, round?: boolean, card?: boolean }} PartLook */
 
 const SELECTOR_FIELDS = Object.freeze([
-  { field: "mode", group: "mode", key: "field.mode" },
-  { field: "fan_speed", group: "fan", key: "field.fan_speed" },
-  { field: "swing", group: "swing", key: "field.swing" },
+  { field: "mode", group: "mode", key: "field.mode", iconName: "air-conditioning" },
+  { field: "fan_speed", group: "fan", key: "field.fan_speed", iconName: "propeller" },
+  { field: "swing", group: "swing", key: "field.swing", iconName: "wind" },
 ]);
+
+/** The icon of a feature (`features.<name>`); a feature without one gets "dots". */
+export const FEATURE_ICONS = Object.freeze({
+  eco: "activity",
+  turbo: "wind",
+  quiet: "moon",
+  sleep: "moon",
+  display: "eye",
+  i_feel: "info-circle",
+  fresh: "wind",
+  fresh_fan: "propeller",
+  humidity_current: "droplet",
+});
+
+/**
+ * @param {string} name
+ * @returns {string}
+ */
+export function featureIcon(name) {
+  return FEATURE_ICONS[/** @type {keyof typeof FEATURE_ICONS} */ (name)] ?? "dots";
+}
 
 /**
  * @param {Capability | undefined} cap
@@ -47,9 +74,10 @@ export function accessOf(cap) {
  * @param {string} field
  * @param {string} label
  * @param {string} group
+ * @param {PartLook} [look]
  * @returns {Part | null}
  */
-function createFieldPart(ctx, device, field, label, group) {
+function createFieldPart(ctx, device, field, label, group, look = {}) {
   const { i18n, commands } = ctx;
   const cap = device.capabilities[field];
   const access = accessOf(cap);
@@ -58,7 +86,7 @@ function createFieldPart(ctx, device, field, label, group) {
   }
   const testid = `detail-${field.replace(/[^a-z0-9]+/gi, "-")}`;
   if (access === "read_only") {
-    const part = createReadOnlyValue(i18n, label);
+    const part = createReadOnlyValue(i18n, label, look.iconName);
     part.el.dataset.testid = testid;
     return {
       el: part.el,
@@ -71,6 +99,9 @@ function createFieldPart(ctx, device, field, label, group) {
       label,
       deviceName: device.name,
       testid,
+      iconName: look.iconName,
+      round: look.round,
+      card: look.card,
       onToggle: (pressed) => void commands.sendNow(device.id, field, pressed),
     });
     return {
@@ -90,6 +121,7 @@ function createFieldPart(ctx, device, field, label, group) {
     label,
     group,
     testid,
+    iconName: look.iconName,
     onSelect: (value) => void commands.sendNow(device.id, field, value),
   });
   return {
@@ -109,7 +141,7 @@ function createFieldPart(ctx, device, field, label, group) {
 /**
  * @param {AppContext} ctx
  * @param {Device} device
- * @returns {{ parts: Part[], left: HTMLElement[], right: HTMLElement[] }}
+ * @returns {{ parts: Part[], left: HTMLElement[], power: HTMLElement[], settings: HTMLElement[], extras: HTMLElement[] }}
  */
 function buildParts(ctx, device) {
   const { i18n, commands } = ctx;
@@ -118,7 +150,21 @@ function buildParts(ctx, device) {
   /** @type {HTMLElement[]} */
   const left = [];
   /** @type {HTMLElement[]} */
-  const right = [];
+  const power = [];
+  /** @type {HTMLElement[]} */
+  const settings = [];
+  /** @type {HTMLElement[]} */
+  const extras = [];
+  /**
+   * @param {Part | null} part
+   * @param {HTMLElement[]} into
+   */
+  const add = (part, into) => {
+    if (part) {
+      parts.push(part);
+      into.push(part.el);
+    }
+  };
   const caps = device.capabilities;
   const targetAccess = accessOf(caps.target_temperature);
   if (targetAccess === "writable") {
@@ -148,33 +194,31 @@ function buildParts(ctx, device) {
     });
     left.push(control.el);
   } else {
-    const part = createFieldPart(ctx, device, "target_temperature", i18n.t("temp.target"), "value");
-    if (part) {
-      parts.push(part);
-      left.push(part.el);
-    }
+    add(createFieldPart(ctx, device, "target_temperature", i18n.t("temp.target"), "value"), left);
   }
-  for (const item of [
-    ...SELECTOR_FIELDS.slice(0, 1),
-    { field: "power", group: "value", key: "field.power" },
-    ...SELECTOR_FIELDS.slice(1),
-  ]) {
-    const part = createFieldPart(ctx, device, item.field, i18n.t(item.key), item.group);
-    if (part) {
-      parts.push(part);
-      right.push(part.el);
-    }
+  add(
+    createFieldPart(ctx, device, "power", i18n.t("field.power"), "value", { iconName: "power", round: true }),
+    power,
+  );
+  for (const item of SELECTOR_FIELDS) {
+    const into = accessOf(caps[item.field]) === "writable" ? settings : extras;
+    add(createFieldPart(ctx, device, item.field, i18n.t(item.key), item.group, { iconName: item.iconName }), into);
   }
   const features = Object.keys(caps).filter((name) => name.startsWith("features.")).sort();
   for (const field of features) {
     const name = field.slice("features.".length);
-    const part = createFieldPart(ctx, device, field, i18n.value("feature", name), "value");
-    if (part) {
-      parts.push(part);
-      right.push(part.el);
-    }
+    const cap = caps[field];
+    const access = accessOf(cap);
+    const isChoice = access === "writable" && cap?.type !== "boolean";
+    add(
+      createFieldPart(ctx, device, field, i18n.value("feature", name), valueGroup(field), {
+        iconName: featureIcon(name),
+        card: !isChoice,
+      }),
+      isChoice ? settings : extras,
+    );
   }
-  return { parts, left, right };
+  return { parts, left, power, settings, extras };
 }
 
 /**
@@ -208,10 +252,29 @@ export function createDeviceScreen(ctx, params) {
   const message = createCommandMessage();
   const configText = h("p");
   const configPanel = h("div", { class: "config-error", hidden: true }, icon("alert-triangle"), configText);
-  const left = h("div", { class: "detail-col" }, current.el);
-  const right = h("div", { class: "detail-col" });
-  const lastChange = h("p", { class: "last-change", "data-testid": "detail-last-change" });
-  const body = h("div", { class: "detail-body", hidden: true }, message.el, configPanel, h("div", { class: "detail-grid" }, left, right), lastChange);
+  const modeIcon = h("span", { class: "mode-icon" });
+  const modeText = h("span");
+  const modePill = h("p", { class: "mode-pill", "data-testid": "detail-mode-pill" }, modeIcon, modeText);
+  const now = h("div", { class: "hero-now" }, current.el, modePill);
+  const target = h("div", { class: "hero-target" });
+  const powerSlot = h("div", { class: "hero-power" });
+  const hero = h("div", { class: "detail-hero", "data-testid": "detail-hero" }, now, target, powerSlot);
+  const settingsTitle = h("h2", { class: "card-title", text: i18n.t("detail.settings") });
+  const settings = h("div", { class: "detail-card detail-settings" }, settingsTitle);
+  const extrasTitle = h("h2", { class: "card-title", text: i18n.t("detail.features") });
+  const extrasList = h("div", { class: "feature-grid" });
+  const extras = h("div", { class: "detail-card detail-extras" }, extrasTitle, extrasList);
+  const lastChange = h("span", { "data-testid": "detail-last-change" });
+  const lastLine = h("p", { class: "last-change" }, icon("info-circle"), lastChange);
+  const body = h(
+    "div",
+    { class: "detail-body", hidden: true },
+    message.el,
+    configPanel,
+    hero,
+    h("div", { class: "detail-grid" }, settings, extras),
+    lastLine,
+  );
   const el = h(
     "section",
     { class: "screen detail-screen", "data-testid": "device-detail" },
@@ -223,13 +286,20 @@ export function createDeviceScreen(ctx, params) {
   /** @type {Part[]} */
   let parts = [];
   let built = "";
+  let modeIconName = "";
 
   /** @param {Device} device */
   function build(device) {
     const result = buildParts(ctx, device);
     parts = result.parts;
-    left.replaceChildren(current.el, ...result.left);
-    right.replaceChildren(...result.right);
+    target.replaceChildren(...result.left);
+    powerSlot.replaceChildren(...result.power);
+    settings.replaceChildren(settingsTitle, ...result.settings);
+    extrasList.replaceChildren(...result.extras);
+    toggleAttr(settings, "hidden", result.settings.length === 0);
+    toggleAttr(extras, "hidden", result.extras.length === 0);
+    toggleAttr(target, "hidden", result.left.length === 0);
+    toggleAttr(powerSlot, "hidden", result.power.length === 0);
   }
 
   /**
@@ -264,6 +334,20 @@ export function createDeviceScreen(ctx, params) {
       badge.update(device.connection_state, lastReadAt(state, device.id));
       const hasCurrent = accessOf(device.capabilities.current_temperature) !== "hidden";
       current.update(hasCurrent ? shownValue(state, device, "current_temperature").value : null, state.prefs.unit);
+      const mode = shownValue(state, device, "mode");
+      const hasMode = accessOf(device.capabilities.mode) !== "hidden" && mode.value !== undefined && mode.value !== null;
+      toggleAttr(modePill, "hidden", !hasMode);
+      const modeKey = String(mode.value);
+      const nextIcon = modeKey in MODE_ICONS ? MODE_ICONS[/** @type {keyof typeof MODE_ICONS} */ (modeKey)] : "";
+      if (nextIcon !== modeIconName) {
+        modeIcon.replaceChildren(...(nextIcon ? [icon(nextIcon)] : []));
+        modeIconName = nextIcon;
+      }
+      modeText.textContent = hasMode ? i18n.value("mode", mode.value) : "";
+      const powered = shownValue(state, device, "power").value === true;
+      modePill.dataset.accent = accentFor(mode.value);
+      hero.dataset.accent = accentFor(mode.value);
+      hero.dataset.power = powered ? "on" : "off";
       const stored = state.messages[device.id];
       message.update(stored ? i18n.t(stored.key, stored.params) : null);
       toggleAttr(configPanel, "hidden", !device.config_error);

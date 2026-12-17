@@ -81,6 +81,11 @@
   "fan.low": "Niski",
   "fan.medium": "Średni",
   "fan.high": "Wysoki",
+  "fan.turbo": "Turbo",
+  "fan.medium_high": "Średnio-wysoki",
+  "fan.medium_low": "Średnio-niski",
+  "fan.silent": "Cichy",
+  "fan.off": "Wyłączony",
 
   "swing.off": "Wyłączony",
   "swing.vertical": "Pion",
@@ -113,6 +118,8 @@
   "tiles.yaml_help": "Jak dodać klimatyzator w gateway.yaml?",
 
   "detail.title": "Klimatyzator",
+  "detail.features": "Funkcje i odczyty",
+  "detail.settings": "Ustawienia",
   "detail.back": "Sterowanie",
   "detail.missing": "Nie ma takiego klimatyzatora.",
   "detail.last_change": "Ostatnia zmiana: {source}, {time}",

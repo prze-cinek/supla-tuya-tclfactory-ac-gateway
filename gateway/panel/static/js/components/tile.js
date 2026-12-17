@@ -1,6 +1,7 @@
 // DeviceTile of S2 (interaction-spec.md DeviceTile, BR4.2-BR4.6, BR8.6, BR8.7).
-// Tab order: power, -, +, "Szczegóły"; the power button is shown at the
-// bottom of the tile by CSS order.
+// Tab order: power, -, +, "Szczegóły". The round power button sits in the
+// head of the tile, the mode is a coloured badge, the target temperature
+// has its own panel.
 
 import { controlsEnabled, shownValue } from "../services/state.js";
 import {
@@ -52,7 +53,7 @@ export function createDeviceTile(ctx, device) {
   const current = createCurrentTemperature(i18n);
   const modeIcon = h("span", { class: "mode-icon" });
   const modeText = h("span");
-  const modeLine = h("p", { class: "mode-line" }, modeIcon, modeText);
+  const modeLine = h("p", { class: "mode-pill", "data-testid": "tile-mode" }, modeIcon, modeText);
   const message = createCommandMessage();
   const temperature = createTemperatureControl(i18n, {
     deviceName: device.name,
@@ -65,10 +66,11 @@ export function createDeviceTile(ctx, device) {
     deviceName: device.name,
     testid: "tile-power",
     iconName: "power",
-    wide: true,
+    round: true,
     onToggle: (pressed) => void commands.sendNow(id, "power", pressed),
   });
   power.el.classList.add("tile-power");
+  temperature.el.classList.add("tile-target");
   const configText = h("p");
   const configPanel = h(
     "div",
@@ -87,6 +89,7 @@ export function createDeviceTile(ctx, device) {
     },
     h("span", { text: i18n.t("tile.details") }),
     h("span", { class: "sr-only", text: `: ${device.name}` }),
+    h("span", { class: "icon-forward" }, icon("chevron-left")),
   );
   const title = h("h2", { id: headingId, class: "tile-title", text: device.name });
   const el = h(
@@ -98,12 +101,10 @@ export function createDeviceTile(ctx, device) {
       "data-testid": "device-tile",
       "data-device": id,
     },
-    h("div", { class: "tile-head" }, title, badge.el),
-    current.el,
-    modeLine,
+    h("div", { class: "tile-head" }, h("div", { class: "tile-heading" }, title, badge.el), power.el),
+    h("div", { class: "tile-now" }, current.el, modeLine),
     message.el,
     configPanel,
-    power.el,
     temperature.el,
     details,
   );
@@ -135,6 +136,7 @@ export function createDeviceTile(ctx, device) {
         iconName = nextIcon;
       }
       modeText.textContent = hasMode ? i18n.value("mode", mode.value) : "";
+      modeLine.dataset.accent = accentFor(mode.value);
 
       const stored = state.messages[next.id];
       message.update(stored ? i18n.t(stored.key, stored.params) : null);

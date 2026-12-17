@@ -8,6 +8,23 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Changed
+
+- Panel tiles: the power button is a round button in the head of the tile
+  with "on"/"off" under it, the mode is a coloured badge, the target
+  temperature has its own panel; a unit that is on is tinted in the colour
+  of its mode.
+- Device page: a main card (room temperature, mode, target temperature,
+  power), a card "Settings" with icons and the chosen option highlighted in
+  the colour of the mode, and a card "Functions and readings" with feature
+  switches and read-only values (humidity with "%").
+
+### Fixed
+
+- Fan speeds "medium_low", "medium_high", "silent", "turbo" and the fresh
+  air fan values had no Polish or English text in the panel; a value
+  without a text is now shown readable instead of as a raw code.
+
 ## [0.1.3] - 2026-12-17
 
 New look of the panel and of the capture wizard, fixes of the energy mode.

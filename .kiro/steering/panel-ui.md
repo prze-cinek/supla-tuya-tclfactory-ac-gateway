@@ -33,7 +33,10 @@ User guide: `docs/user/panel.md`; technical: `docs/panel.md`; API:
   `.btn-outline-danger`, kept apart.
 - Texts: sentence case (no all-caps states), Polish texts fully Polish
   (English only for proper names and Tuya terms in brackets, e.g. "Klucz
-  lokalny (local key)"); a new key in both dictionaries. Screen names:
+  lokalny (local key)"); a new key in both dictionaries; a profile value
+  without a text is shown readable by `optionText` ("medium_low" ->
+  "Medium low"), never as a raw code, but every value of the shipped
+  profiles has its own text. Screen names:
   Sterowanie / Control, Status, Urządzenia / Devices, Diagnostyka /
   Diagnostics.
 - The capture wizard: one card "Co teraz zrobić" per step with one big
