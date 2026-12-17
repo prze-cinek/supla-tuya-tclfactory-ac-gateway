@@ -31,8 +31,8 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Faza 7: lokalny panel webowy (jednostka U7 `u7-local-panel`) | ukończona lokalnie; `make check` zielone; sesja P1 wykonana 2026-12-13 (profil `AC-like-Fresh`), P2 czeka na autora | `u7-local-panel` (`a9b0d33`) |
 | Fazy 8 i 9 w wersji odchudzonej: pakowanie i wydanie (jednostka U8 `u8-packaging-release`, poza workflow AI-DLC) | ukończone; repozytorium publiczne; wydanie 0.1.0 przez `release.yml` do ghcr.io (linux/amd64); SBOM i skan obrazu w CI nadal poza zakresem | `u8-packaging-release` |
 | Poprawki P1 po audycie z 2026-12-17 (poza workflow AI-DLC) | ukończone; wydanie 0.1.1; `make check` zielone; zapis funkcji innych niż `power` nadal `REQUIRES_PHYSICAL_DEVICE` | `fix: poprawki P1 po audycie` (v0.1.1) |
-| Prowadzący kreator capture (poza workflow AI-DLC) | ukończony; `make check` zielone; sesja na urządzeniu czeka na autora | zacommitowane (po 0.1.1) |
-| Tryby diagnostyki: weryfikacja, energia, `--base` (poza workflow AI-DLC) | ukończone; `make check` zielone; sesje na urządzeniu czekają na autora | zacommitowane (po 0.1.1) |
+| Prowadzący kreator capture (poza workflow AI-DLC) | ukończony; `make check` zielone; sesja na urządzeniu czeka na autora | wydanie 0.1.2 (v0.1.2) |
+| Tryby diagnostyki: weryfikacja, energia, `--base` (poza workflow AI-DLC) | ukończone; `make check` zielone; sesje na urządzeniu czekają na autora | wydanie 0.1.2 (v0.1.2) |
 
 ---
 

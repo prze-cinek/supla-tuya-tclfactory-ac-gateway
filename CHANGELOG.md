@@ -8,6 +8,16 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-17
+
+Diagnostic tools: a guided capture wizard, profile verification, an energy
+mode and a comparison with an existing profile. The data format of the
+gateway and the SUPLA channels do not change: the profile schema gets two
+optional fields (`hidden`, `unit`) and the capture file stays `format: 1`
+with new fields. No shipped profile uses `hidden`. Rollback: the image of
+0.1.1; before that remove `hidden` functions from your own profiles, because
+0.1.1 ignores `hidden` and would turn such a function into a SUPLA channel.
+
 ### Added
 
 - Capture modes (`gateway capture --mode`, panel S5 "Diagnostic tools"):
