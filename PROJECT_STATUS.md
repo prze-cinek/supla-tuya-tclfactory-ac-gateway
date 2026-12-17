@@ -37,6 +37,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Nowe kafle i widok szczegółów, tłumaczenia wartości (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 909; C++ 161/161; panel JS 56; przeglądarka 18; e2e 23) | wydanie 0.1.4 (v0.1.4) |
 | Podgląd harmonogramu SUPLA, szybszy `make check` (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 935; C++ 166/166; panel JS 59; przeglądarka 18; e2e 23) | wydanie 0.1.5 (v0.1.5) |
 | Historia temperatury, kreator „Nowe urządzenie”, szybki start (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 965, 94 %; C++ 166/166; panel JS 65; przeglądarka 18; e2e 23) | wydanie 0.1.6 (v0.1.6) |
+| Stan urządzenia, dziennik, paczka dla zgłoszenia (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 980, 94 %; C++ 166/166; panel JS 66; przeglądarka 18; e2e 23) | wydanie 0.1.7 (v0.1.7) |
 
 ---
 
@@ -1640,7 +1641,7 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   NAS (`network_mode: host`) i pełna ścieżka na nowym fizycznym modelu;
   pojawienie się kanałów w SUPLA Cloud po przełączeniu bez restartu.
 
-### Narzędzia diagnostyczne działającego urządzenia (2026-12-17, niewydane)
+### Narzędzia diagnostyczne działającego urządzenia (2026-12-17, wydanie 0.1.7)
 
 - Ekran S9 (`#/diagnostics/{id}/health`, karta w S5): jakość połączenia
   (`CallStats` w nadzorcy: czasy wywołań, błędy według rodzaju, połączenia;

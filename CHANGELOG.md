@@ -8,6 +8,15 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-17
+
+Diagnostic tools for a device that already works: connection quality, a
+connection check, a new key or address without losing the SUPLA channels,
+the device, the gateway and SUPLA side by side, a device journal and a
+support bundle. The history file gets the table `events` (created at the
+first start); `channels.json`, the SUPLA identity and the channels do not
+change. Rollback: the image of 0.1.6 (it ignores the table `events`).
+
 ### Added
 
 - Panel: device health screen (S9, `#/diagnostics/{id}/health`, password
