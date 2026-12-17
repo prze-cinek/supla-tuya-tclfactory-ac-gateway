@@ -35,6 +35,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Tryby diagnostyki: weryfikacja, energia, `--base` (poza workflow AI-DLC) | ukończone; `make check` zielone; sesje na urządzeniu czekają na autora | wydanie 0.1.2 (v0.1.2) |
 | Poprawki trybu energii i nowy wygląd panelu (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 909, 94 %; C++ 161/161; panel JS 53; przeglądarka 18; e2e 23) | wydanie 0.1.3 (v0.1.3) |
 | Nowe kafle i widok szczegółów, tłumaczenia wartości (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 909; C++ 161/161; panel JS 56; przeglądarka 18; e2e 23) | wydanie 0.1.4 (v0.1.4) |
+| Podgląd harmonogramu SUPLA, szybszy `make check` (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 935; C++ 166/166; panel JS 59; przeglądarka 18; e2e 23) | wydanie 0.1.5 (v0.1.5) |
 
 ---
 
@@ -1590,7 +1591,7 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - Teksty prędkości wentylatora i wentylatora świeżego powietrza w obu
   językach; wartość bez tekstu pokazana czytelnie.
 
-### Podgląd harmonogramu SUPLA (2026-12-17, niewydane)
+### Podgląd harmonogramu SUPLA (2026-12-17, wydanie 0.1.5)
 
 - Proces SUPLA po rejestracji czyta harmonogram tygodniowy kanału HVAC
   (`HvacBase`) i wysyła go mostkiem (nowa wiadomość `schedule`, przypadki

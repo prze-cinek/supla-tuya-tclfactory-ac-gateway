@@ -8,6 +8,13 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-17
+
+Read-only preview of the SUPLA weekly schedule in the device details, and a
+faster `make check`. The data format and the SUPLA channels do not change;
+the bridge gets a new message (`schedule`) from the SUPLA process. Rollback:
+the image of 0.1.4.
+
 ### Added
 
 - Panel: the device details show the SUPLA weekly schedule, read only:
