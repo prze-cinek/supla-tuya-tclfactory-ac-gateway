@@ -34,6 +34,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Prowadzący kreator capture (poza workflow AI-DLC) | ukończony; `make check` zielone; sesja na urządzeniu czeka na autora | wydanie 0.1.2 (v0.1.2) |
 | Tryby diagnostyki: weryfikacja, energia, `--base` (poza workflow AI-DLC) | ukończone; `make check` zielone; sesje na urządzeniu czekają na autora | wydanie 0.1.2 (v0.1.2) |
 | Poprawki trybu energii i nowy wygląd panelu (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 909, 94 %; C++ 161/161; panel JS 53; przeglądarka 18; e2e 23) | wydanie 0.1.3 (v0.1.3) |
+| Nowe kafle i widok szczegółów, tłumaczenia wartości (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 909; C++ 161/161; panel JS 56; przeglądarka 18; e2e 23) | wydanie 0.1.4 (v0.1.4) |
 
 ---
 
@@ -1580,6 +1581,14 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   narzędzi diagnostycznych, nazwy ekranów „Sterowanie” i „Urządzenia”,
   uzupełnione polskie tłumaczenia, poprawiony podpis tabeli na telefonie.
 - Zasady wyglądu: `.kiro/steering/panel-ui.md`.
+
+### Kafle i widok szczegółów (2026-12-17, wydanie 0.1.4)
+
+- Kafel z okrągłym przyciskiem zasilania, plakietką trybu i panelem
+  temperatury zadanej; szczegóły w trzech kartach (główna, „Ustawienia”,
+  „Funkcje i odczyty”).
+- Teksty prędkości wentylatora i wentylatora świeżego powietrza w obu
+  językach; wartość bez tekstu pokazana czytelnie.
 
 ---
 

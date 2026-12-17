@@ -8,6 +8,11 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-17
+
+New tiles and device page, missing value texts. The data format and the
+SUPLA channels do not change. Rollback: the image of 0.1.3.
+
 ### Changed
 
 - Panel tiles: the power button is a round button in the head of the tile
