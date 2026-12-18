@@ -44,6 +44,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Kopia zapasowa, wykrywanie zmiany DP, kanały SUPLA z panelu, nowe kroki kreatora (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1156, 95 %; C++ 166/166; panel JS 83; przeglądarka 26; e2e 23) | wydanie 0.1.11 (v0.1.11) |
 | Zmiana DP bez fałszywych alarmów, błąd strumienia, porządek w S5 i S7, steering wyglądu panelu (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1160, 95 %; C++ 166/166; panel JS 83; przeglądarka 26; e2e 23) | wydanie 0.1.12 (v0.1.12) |
 | Hipotezy z tuya-local w profilach, krok „tryb snu”, karta „Hipotezy do potwierdzenia” (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1168, 95 %; C++ 166/166; panel JS 84; przeglądarka 27; e2e 23) | wydanie 0.1.13 (v0.1.13) |
+| Wolne miejsca na kanały SUPLA w S7, pełny zakres w „Ostatnich błędach”, potwierdzone hipotezy jako `local_only` (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1175, 95 %; C++ 166/166; panel JS 84; przeglądarka 28; e2e 23) | wydanie 0.1.14 (v0.1.14) |
 
 ---
 
@@ -1750,6 +1751,17 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - `UNVERIFIED`: każda hipoteza do czasu sesji capture na urządzeniu autora;
   DP 126 Teta (tryb cichy czy tryb snu), DP 16 Teta (odwrócony dźwięk),
   eco Fresha jako bit DP 123.
+
+### Miejsca na kanały SUPLA (2026-12-18, wydanie 0.1.14)
+
+- Zakres urządzenia ma `range_size - 4` miejsc na kanały `features.*`
+  (12 przy domyślnym 16); raz dane miejsce zostaje na stałe, także po
+  wyłączeniu kanału albo zmianie nazwy funkcji w profilu.
+- S7 pokazuje wolne miejsca; przy pełnej puli nowego kanału nie da się
+  włączyć (409 `channel_range_full`), a funkcja profilu bez miejsca jest
+  błędem w „Ostatnich błędach” S1.
+- Potwierdzona hipoteza (`propose-profile --base`) dostaje `local_only:
+  true`: kanał w SUPLI to świadomy wybór w S7.
 
 ## Dokumentacja (poza AI-DLC)
 

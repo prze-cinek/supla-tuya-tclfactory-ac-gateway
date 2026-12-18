@@ -8,6 +8,14 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-18
+
+How much room the SUPLA channel range has left, and confirmed hypotheses
+as panel-only functions. Nothing changes for channels already given.
+Rollback: the image of 0.1.13 (`channels.json` and
+`device-settings.json` keep their format; the new device fields are only
+read by the panel).
+
 ### Added
 
 - Panel S7, "Channels in SUPLA": "Free places for extra function channels:
