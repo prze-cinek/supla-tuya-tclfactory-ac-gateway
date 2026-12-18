@@ -42,6 +42,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Zdjęcie jako kafel w S3, kolumna Ustawienia w S7 (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1089, 95 %; C++ 166/166; panel JS 78; przeglądarka 23; e2e 23) | wydanie 0.1.9 (v0.1.9) |
 | Profil Teta z sesji capture T1, krok temperatury 1 °C (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1099, 95 %; C++ 166/166; panel JS 78; przeglądarka 23; e2e 23) | wydanie 0.1.10 (v0.1.10) |
 | Kopia zapasowa, wykrywanie zmiany DP, kanały SUPLA z panelu, nowe kroki kreatora (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1156, 95 %; C++ 166/166; panel JS 83; przeglądarka 26; e2e 23) | wydanie 0.1.11 (v0.1.11) |
+| Zmiana DP bez fałszywych alarmów, błąd strumienia, porządek w S5 i S7, steering wyglądu panelu (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1160, 95 %; C++ 166/166; panel JS 83; przeglądarka 26; e2e 23) | wydanie 0.1.12 (v0.1.12) |
 
 ---
 
@@ -1725,6 +1726,16 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   pomiary jako „measured”.
 - `UNVERIFIED`: czy SUPLA Cloud przyjmuje nowy kanał znanego urządzenia bez
   włączonej rejestracji; odtworzenie kopii na prawdziwym NAS-ie.
+
+### Poprawki po 0.1.11 (2026-12-18, wydanie 0.1.12)
+
+- Wzorzec DP z dziesięciu odczytów: pierwszy odczyt Fresha po połączeniu
+  miał jeden DP i dawał fałszywe ostrzeżenie. Brak DP po ok. godzinie,
+  inny protokół po trzech odczytach, nowe DP dołączają same.
+- Strumień zdarzeń panelu odbiera wynik przy zamknięciu (koniec wpisów
+  „Task exception was never retrieved” w ostatnich błędach).
+- S5 w kartach („Cała bramka” nad „Urządzenie”), S7 w trzech sekcjach.
+- `.kiro/steering/panel-design.md`: zasady układu i zrzuty 1280/390 px.
 
 ## Dokumentacja (poza AI-DLC)
 

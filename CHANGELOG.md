@@ -8,6 +8,13 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-18
+
+Fixes after a day with 0.1.11: no false DP-change warning, no stream error
+in the log, a tidier S5 and S7. `data/device-dps.json` moves to format 2
+(an unaccepted warning of 0.1.11 is dropped). Rollback: the image of 0.1.11
+(it reads format 2 as broken, moves the file aside and learns again).
+
 ### Fixed
 
 - The DP-change warning appeared right after the start: the first read after

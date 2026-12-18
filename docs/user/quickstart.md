@@ -225,10 +225,10 @@ following command in this folder.**
 
 Look up the newest version at
 <https://github.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/releases>
-or in `CHANGELOG.md` (the examples use `0.1.11`). Then:
+or in `CHANGELOG.md` (the examples use `0.1.12`). Then:
 
 ```bash
-V=0.1.11
+V=0.1.12
 BASE=https://raw.githubusercontent.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/v$V
 curl -fsSLo docker-compose.yml "$BASE/docker-compose.yml"
 curl -fsSLo .env "$BASE/.env.example"
@@ -278,7 +278,7 @@ Change these lines (leave the others as they are):
 
 ```bash
 # the gateway image from GitHub (the same version as in D2)
-GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.11
+GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.12
 # the panel password: at least 8 characters, make up your own
 GATEWAY_PANEL_PASSWORD=<panel password>
 # the password of the key store: at least 8 characters, not the panel one
