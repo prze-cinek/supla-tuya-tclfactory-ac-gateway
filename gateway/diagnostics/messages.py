@@ -290,6 +290,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         "compare_measured": "  MEASURED  {function}: raw DP {values}, {detail} reads",
         "compare_other_dp": "  OTHER DP  {function}: {detail} (not changed)",
         "compare_new_function": "  NEW       {function}: {detail}",
+        "compare_hypothesis_confirmed": (
+            "  CONFIRMED {function}: {detail} (hypothesis; panel only, SUPLA channel in S7)"
+        ),
         "compare_energy": "  ENERGY    {function}: {detail} (hidden function)",
         "compare_not_checked": "  -         {function}: not checked in these sessions",
         "proposal_written": "profile proposal written to {path}",
@@ -687,6 +690,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         "compare_measured": "  POMIAR     {function}: surowy DP {values}, odczyty: {detail}",
         "compare_other_dp": "  INNY DP    {function}: {detail} (bez zmian)",
         "compare_new_function": "  NOWA       {function}: {detail}",
+        "compare_hypothesis_confirmed": (
+            "  POTWIERDZONA {function}: {detail} (hipoteza; tylko w panelu, kanał SUPLA w S7)"
+        ),
         "compare_energy": "  ENERGIA    {function}: {detail} (funkcja ukryta)",
         "compare_not_checked": "  -          {function}: nie sprawdzona w tych sesjach",
         "proposal_written": "propozycję profilu zapisano w {path}",

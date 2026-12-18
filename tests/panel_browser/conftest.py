@@ -59,13 +59,16 @@ async def browser(request: pytest.FixtureRequest) -> AsyncIterator[Browser]:
             await connected.close()
 
 
-def gateway_yaml(names: list[str], profile: str = "test-sim-ac") -> str:
+def gateway_yaml(
+    names: list[str], profile: str = "test-sim-ac", range_size: int | None = None
+) -> str:
     """``gateway.yaml`` with simulated devices ``ac-1`` ... (env names per device)."""
     lines = [
         "gateway:",
         "  id: test-gateway",
         "  name: Test gateway",
         "  supla_server: ${SUPLA_SERVER}",
+        *(["  channels:", f"    range_size: {range_size}"] if range_size else []),
         "  rate_limit:",
         "    min_interval_ms: 0",
         "devices:",
@@ -109,11 +112,13 @@ async def panel_server(tmp_path: Path) -> AsyncIterator[PanelServerFactory]:
         names: list[str] | None = None,
         profile: str = "test-sim-ac",
         profiles: dict[str, str] | None = None,
+        range_size: int | None = None,
     ) -> PanelServer:
         root = tmp_path / f"panel-{len(started)}"
         root.mkdir()
         devices = names if names is not None else ["Living room"]
-        (root / "gateway.yaml").write_text(gateway_yaml(devices, profile), encoding="utf-8")
+        text = gateway_yaml(devices, profile, range_size)
+        (root / "gateway.yaml").write_text(text, encoding="utf-8")
         data = root / "data"
         data.mkdir(mode=0o700)
         if profiles:

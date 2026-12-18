@@ -22,6 +22,7 @@ import { openAddDeviceWizard } from "./add-device.js";
 /** @typedef {import("../types.js").AppState} AppState */
 /** @typedef {import("../types.js").Device} Device */
 /** @typedef {import("../types.js").SuplaChannelChoice} SuplaChannelChoice */
+/** @typedef {import("../types.js").SuplaChannelRoom} SuplaChannelRoom */
 /** @typedef {{ device_id: string, channel_range?: { first: number, size: number }, active?: boolean }} ReservationItem */
 /** @typedef {{ profile_id: string, diagnostic_only?: boolean }} ProfileItem */
 
@@ -272,7 +273,8 @@ export function createDevicesScreen(ctx) {
           d.origin,
           d.image?.version ?? "",
           d.file_name ?? "",
-          (d.supla_channels ?? []).map((item) => `${item.function}:${item.enabled}`).join(","),
+          (d.supla_channels ?? []).map((item) => `${item.function}:${item.enabled}:${item.has_channel}`).join(","),
+          d.supla_channel_room?.free ?? "",
         ]),
       );
       if (next === signature) {
@@ -417,6 +419,9 @@ function createDeviceSettings(ctx, deviceId) {
   /** @type {Map<string, HTMLInputElement>} */
   const channelBoxes = new Map();
   const channelList = h("div", { class: "settings-channel-list" });
+  const channelRoom = h("p", { class: "settings-channel-room", "data-testid": "settings-channel-room", hidden: true });
+  /** @type {Set<string>} functions being saved now */
+  const savingChannels = new Set();
   const channels = h(
     "fieldset",
     {
@@ -427,6 +432,7 @@ function createDeviceSettings(ctx, deviceId) {
     },
     h("legend", { class: "settings-section-title", text: i18n.t("devices.supla_channels") }),
     h("p", { class: "field-hint", id: channelsHintId, text: i18n.t("devices.supla_channels_hint") }),
+    channelRoom,
     channelList,
   );
   const el = h(
@@ -537,28 +543,43 @@ function createDeviceSettings(ctx, deviceId) {
     const enabled = box.checked;
     const name = i18n.functionName(choice.function);
     box.disabled = true;
+    savingChannels.add(choice.function);
     const result = await ctx.api.post(`${base}/supla-channels`, {
       function: choice.function,
       enabled: enabled === choice.default ? null : enabled,
     });
+    savingChannels.delete(choice.function);
     box.disabled = false;
     if (!result.ok) {
       box.checked = !enabled;
       say(i18n.error(result.code), true);
+      updateChannels(device?.supla_channels ?? [], device?.supla_channel_room ?? null);
       return;
     }
     const saved = /** @type {Device | undefined} */ (result.data);
     if (saved?.supla_channels) {
-      updateChannels(saved.supla_channels);  // at once; the device list follows from the stream
+      // at once; the device list follows from the stream
+      updateChannels(saved.supla_channels, saved.supla_channel_room ?? null);
     }
     const text = i18n.t(enabled ? "devices.supla_channel_on" : "devices.supla_channel_off", { function: name });
     say(text);
     ctx.announce(text);
   }
 
-  /** @param {SuplaChannelChoice[]} choices */
-  function updateChannels(choices) {
+  /**
+   * @param {SuplaChannelChoice[]} choices
+   * @param {SuplaChannelRoom | null} room
+   */
+  function updateChannels(choices, room) {
     channels.hidden = choices.length === 0;
+    channelRoom.hidden = room === null;
+    channelRoom.classList.toggle("is-full", room !== null && room.free === 0);
+    channelRoom.textContent = room
+      ? i18n.t(room.free === 0 ? "devices.supla_channel_room_full" : "devices.supla_channel_room", {
+          free: String(room.free),
+          total: String(room.total),
+        })
+      : "";
     const names = choices.map((choice) => choice.function).join("\n");
     if (names !== [...channelBoxes.keys()].join("\n")) {
       channelBoxes.clear();
@@ -595,12 +616,18 @@ function createDeviceSettings(ctx, deviceId) {
       if (!box) {
         continue;
       }
-      if (!box.disabled) {
-        box.checked = choice.enabled;
+      if (savingChannels.has(choice.function)) {
+        continue;
       }
+      // A new channel needs a free place; a function that had one keeps it for good.
+      const blocked = room !== null && room.free === 0 && !choice.enabled && !choice.has_channel;
+      box.checked = choice.enabled;
+      box.disabled = blocked;
+      box.parentElement?.classList.toggle("is-blocked", blocked);
       const note = /** @type {HTMLElement} */ (box.parentElement?.querySelector(".settings-channel-default"));
-      note.textContent =
-        choice.enabled === choice.default
+      note.textContent = blocked
+        ? i18n.t("devices.supla_channel_no_room")
+        : choice.enabled === choice.default
           ? ""
           : i18n.t(choice.default ? "devices.supla_channel_default_on" : "devices.supla_channel_default_off");
     }
@@ -629,7 +656,7 @@ function createDeviceSettings(ctx, deviceId) {
       noPicture.hidden = image !== null;
       removePicture.hidden = image === null;
       source.textContent = image?.source === "dxf" ? i18n.t("devices.picture_from_dxf") : "";
-      updateChannels(next.supla_channels ?? []);
+      updateChannels(next.supla_channels ?? [], next.supla_channel_room ?? null);
     },
     focus() {
       if (device) {

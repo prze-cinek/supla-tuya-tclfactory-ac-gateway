@@ -55,14 +55,20 @@ datapoints:
 
 
 @pytest.fixture
-def panel_setup(panel_setup: PanelSetup) -> PanelSetup:
-    """The panel device on a volume profile with two extras."""
+def panel_setup(panel_setup: PanelSetup, request: pytest.FixtureRequest) -> PanelSetup:
+    """The panel device on a volume profile with two extras.
+
+    ``@pytest.mark.range_size(n)`` gives the gateway another channel range size.
+    """
     profiles = panel_setup.paths.volume_profiles
     profiles.mkdir(mode=0o700)
     (profiles / f"{PROFILE_ID}.yaml").write_text(PROFILE, encoding="utf-8")
-    panel_setup.paths.config.write_text(
-        GATEWAY_YAML.replace("profile: test-sim-ac", f"profile: {PROFILE_ID}"), encoding="utf-8"
-    )
+    text = GATEWAY_YAML.replace("profile: test-sim-ac", f"profile: {PROFILE_ID}")
+    marker = request.node.get_closest_marker("range_size")
+    if marker is not None:
+        size = marker.args[0]
+        text = text.replace("  rate_limit:", f"  channels:\n    range_size: {size}\n  rate_limit:")
+    panel_setup.paths.config.write_text(text, encoding="utf-8")
     return panel_setup
 
 
@@ -165,3 +171,34 @@ async def test_the_core_refuses_unknown_devices_and_keeps_a_choice_it_cannot_sav
     await settle()
     assert _extras(panel_core) == {"features.eco": (4, True)}
     assert panel_core.device_settings.supla_channels(DEVICE_ID) == {}
+
+
+@pytest.mark.range_size(5)
+async def test_a_full_range_refuses_a_new_channel_but_keeps_the_old_ones(
+    make_panel: PanelFactory,
+) -> None:
+    # range_size 5: offsets 0-3 are fixed, one place (4) for features.*; eco takes it.
+    harness = await make_panel()
+    await harness.login()
+    device = (await (await harness.client.get("/api/v1/devices")).json())[0]
+    assert device["supla_channel_room"] == {"total": 1, "used": 1, "free": 0}
+    has_channel = {item["function"]: item["has_channel"] for item in device["supla_channels"]}
+    assert has_channel == {"features.eco": True, "features.light": False}
+
+    url = f"{BASE}/supla-channels"
+    answer = await harness.post(url, {"function": "features.light", "enabled": True})
+    assert answer.status == 409
+    assert (await answer.json())["code"] == "channel_range_full"
+    # Panel only stays allowed, and eco keeps its place when turned off and on.
+    assert (await harness.post(url, {"function": "features.light", "enabled": False})).status == 200
+    assert (await harness.post(url, {"function": "features.eco", "enabled": False})).status == 200
+    answer = await harness.post(url, {"function": "features.eco", "enabled": None})
+    assert answer.status == 200
+    assert (await answer.json())["supla_channel_room"]["free"] == 0
+
+
+async def test_the_room_has_free_places_with_the_default_range(make_panel: PanelFactory) -> None:
+    harness = await make_panel()
+    await harness.login()
+    device = (await (await harness.client.get("/api/v1/devices")).json())[0]
+    assert device["supla_channel_room"] == {"total": 12, "used": 1, "free": 11}

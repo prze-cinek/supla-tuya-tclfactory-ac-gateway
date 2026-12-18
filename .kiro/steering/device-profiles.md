@@ -43,6 +43,11 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
   (S6 discover, "Hypotheses to confirm", `hypothesis_plan` in
   `gateway/diagnostics/capture_verify.py`) runs their steps and lists the
   rest to watch; a hypothesis with a capture step gets it from its name.
+  `propose-profile --base` turns a hypothesis that the sessions saw change
+  on its DP (levels 1-3) into a visible function with `local_only: true`
+  (finding `hypothesis_confirmed`): a SUPLA channel is the user's choice
+  in S7, because every slot of a range is kept for good (12 for
+  `features.*` at `range_size: 16`).
 
 ## Capture workflow
 

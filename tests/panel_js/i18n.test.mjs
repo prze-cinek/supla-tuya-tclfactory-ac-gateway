@@ -17,7 +17,7 @@ const ERROR_CODES = [
   "forbidden_origin", "payload_too_large", "too_many_streams", "rate_limited", "not_found",
   "conflict_active_id", "validation_error", "device_offline", "unconfirmed_function",
   "out_of_range", "secret_store_locked", "panel_file_unusable", "reservation_active",
-  "confirm_mismatch", "reset_refused", "capture_active", "invalid_step_action", "internal_error",
+  "confirm_mismatch", "reset_refused", "channel_range_full", "capture_active", "invalid_step_action", "internal_error",
 ];
 
 test("pl.json and en.json have the same keys and no empty text", () => {

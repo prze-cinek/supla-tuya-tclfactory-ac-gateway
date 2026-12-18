@@ -135,7 +135,15 @@ Warto wiedzieć:
   kanał uruchamia ponownie proces SUPLA, żeby go zarejestrować: najpierw
   włącz rejestrację nowych urządzeń w SUPLA Cloud (zob. [SUPLA](supla.pl.md)).
   Wyłączony kanał zostaje w SUPLI jako nieaktywny i wraca pod tym samym
-  numerem po ponownym włączeniu.
+  numerem po ponownym włączeniu. Nad listą „Wolne miejsca na kanały funkcji
+  dodatkowych: 11 z 12” liczy miejsca w zakresie kanałów urządzenia
+  (`channels.range_size` minus cztery stałe kanały). Raz dane miejsce
+  zostaje na stałe, także dla kanału wyłączonego albo funkcji, której nie
+  ma już w profilu. Gdy miejsc brak, funkcji, która nigdy nie miała kanału,
+  nie da się zaznaczyć („(brak wolnego miejsca w zakresie kanałów)”);
+  pozostałe dalej się włącza i wyłącza. Funkcja, którą profil chce mieć z
+  kanałem, a dla której zabrakło miejsca, trafia do „Ostatnich błędów” w S1
+  (`extra_channel_range_full`).
 - **Nowe urządzenie** (S8, wymaga hasła panelu; z S7 „Nowy model” albo z
   karty „Nowe urządzenie” w S5). Sześć ponumerowanych kroków, bieżący jest
   wyróżniony:

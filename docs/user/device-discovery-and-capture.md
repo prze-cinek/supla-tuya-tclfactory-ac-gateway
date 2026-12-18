@@ -174,8 +174,12 @@ for. The same steps from the command line:
 docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --steps eco,sleep --lang pl
 ```
 
-Send the session file with the change you saw: a confirmed hypothesis
-becomes a real function (`device_read`) in the profile.
+Send the session file with the change you saw. "Compare with the profile"
+(or `propose-profile --base`) then shows "Hypothesis confirmed": in the
+merged profile the function is no longer hidden and gets `local_only:
+true`, a tile in the panel and no SUPLA channel. You give it a channel in
+S7 if you want one (each channel takes a place of the range for good). A
+session that saw another DP only reports it.
 
 **Verify the writing** (`--mode verify --write`): before the first command
 you type the device id (or give `--confirm`). Then for every writable

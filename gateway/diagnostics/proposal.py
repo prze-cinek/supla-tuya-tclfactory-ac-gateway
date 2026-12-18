@@ -609,7 +609,11 @@ def compare_with_base(
     """The comparison and the merged profile as YAML (``--base``, panel ``proposal``)."""
     comparison = compare(base, proposal.datapoints, all_steps(evidence))
     merged = Proposal(comparison.datapoints, dict(comparison.comments))
-    added = {f.function for f in comparison.findings if f.kind in ("new_function", "energy")}
+    added = {
+        f.function
+        for f in comparison.findings
+        if f.kind in ("new_function", "energy", "hypothesis_confirmed")
+    }
     for name in added:
         merged.comments[name] = [*proposal.comments.get(name, []), *comparison.comments[name]]
     profile = dict(base["profile"])

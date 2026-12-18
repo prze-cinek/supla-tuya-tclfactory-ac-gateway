@@ -27,7 +27,14 @@ proposal built from them (``proposal.py``). For each function of the base:
 
 Functions of the proposal that the base lacks (or has with ``dp: null``)
 are added (``new_function``), a different DP is only reported
-(``other_dp``), and hidden energy functions are added (``energy``). The
+(``other_dp``), and hidden energy functions are added (``energy``).
+
+A hidden hypothesis of the base (``hidden: true``, ``confidence:
+hypothesis``) that the sessions saw change at levels 1-3 on its DP (or that
+had no DP yet) is confirmed (``hypothesis_confirmed``): the entry of the
+sessions replaces it, ``hidden`` goes away and it gets ``local_only:
+true``, so it has a tile in the panel and no SUPLA channel until the user
+chooses one in S7 (each channel takes a place of the range for good). The
 merged document is a new file for review: the base file is never changed.
 """
 
@@ -50,6 +57,7 @@ KINDS = (
     "read_confirmed",
     "measured",
     "other_dp",
+    "hypothesis_confirmed",
     "new_function",
     "energy",
     "not_checked",
@@ -237,6 +245,29 @@ def _check(
         notes.append(f"verify: read checks match ({', '.join(values)})")
 
 
+_FROM_SESSIONS = frozenset(
+    {
+        "hidden",
+        "dp",
+        "dps",
+        "type",
+        "values",
+        "min",
+        "max",
+        "scale",
+        "confidence",
+        "writable",
+        "physical_confirmation",
+        "local_only",
+    }
+)
+"""Keys of a confirmed hypothesis that come from the sessions, not from the hypothesis."""
+
+
+def _hypothesis(entry: Mapping[str, Any]) -> bool:
+    return bool(entry.get("hidden")) and entry.get("confidence") == "hypothesis"
+
+
 def _add(
     result: Comparison,
     merged: dict[str, dict[str, Any]],
@@ -248,6 +279,20 @@ def _add(
         return
     current = merged.get(name)
     known = current is not None and (current.get("dp") is not None or current.get("dps"))
+    if current is not None and _hypothesis(current) and entry.get("confidence") in LEVELS:
+        base_dp = current.get("dp") or current.get("dps")
+        if known and base_dp != proposed_dp:
+            detail = f"profile {base_dp}, sessions {proposed_dp}"
+            result.findings.append(Finding("other_dp", name, (), detail))
+            return
+        kept = {key: value for key, value in current.items() if key not in _FROM_SESSIONS}
+        merged[name] = {**kept, **entry, "local_only": True}
+        result.findings.append(Finding("hypothesis_confirmed", name, (), f"dp {proposed_dp}"))
+        result.comments[name] = [
+            "hypothesis confirmed by propose-profile --base: panel only (local_only);"
+            " a SUPLA channel is chosen in the panel (S7)"
+        ]
+        return
     if current is not None and known:
         base_dp = current.get("dp") or current.get("dps")
         if base_dp != proposed_dp:

@@ -108,11 +108,13 @@ from gateway.registry.channels import (
     ChannelStoreError,
     ConfirmMismatchError,
     DeviceRegistry,
+    FeatureRoom,
     RegisteredDevice,
     ReservationActiveError,
     ReservedReason,
     UnknownReservationError,
     allocate,
+    feature_room,
     list_reservations,
     release_reservation,
     reserve,
@@ -215,6 +217,12 @@ class ConfirmIdMismatchError(CoreError):
     code = "confirm_mismatch"
 
 
+class ChannelRangeFullError(CoreError):
+    """No free ``features.*`` channel in the device's range for a new SUPLA channel."""
+
+    code = "channel_range_full"
+
+
 class StorageError(CoreError):
     """A file on the data volume could not be written; nothing was changed."""
 
@@ -282,7 +290,11 @@ class DeviceConfigView:
     """The device's DP set or protocol changed since its baseline (``dp_watch``)."""
     supla_channels: tuple[dict[str, Any], ...] = ()
     """``features.*`` that may have a SUPLA channel: ``function``, ``enabled``
-    (now) and ``default`` (as the profile says)."""
+    (now), ``default`` (as the profile says) and ``has_channel`` (a slot
+    exists in the range, so it can always be turned on again)."""
+    supla_channel_room: dict[str, int] | None = None
+    """Room for extra channels in the range: ``total``, ``used``, ``free``;
+    ``None`` while the device has no range."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -299,6 +311,7 @@ class DeviceConfigView:
             "image": self.image,
             "file_name": self.file_name,
             "supla_channels": [dict(item) for item in self.supla_channels],
+            "supla_channel_room": self.supla_channel_room,
             "dp_change": self.dp_change,
         }
 
@@ -953,6 +966,7 @@ class CoreRuntime:
                 image=self._image_dict(device.device_id),
                 file_name=self._renamed_from(device),
                 supla_channels=self._channel_choices(device),
+                supla_channel_room=self._room_dict(device.device_id),
                 dp_change=self.dp_change(device.device_id),
             )
             for device in self._devices.values()
@@ -1389,16 +1403,30 @@ class CoreRuntime:
         """The profile with the device's SUPLA channel choices from the panel."""
         return with_channel_choices(profile, self.device_settings.supla_channels(device_id))
 
+    def _room(self, device_id: str) -> FeatureRoom | None:
+        """Room for extra channels in the device's range (``None`` without a range)."""
+        sync = self.sync
+        if sync is None or not sync.knows(device_id):
+            return None
+        allocation = sync.spec(device_id).allocation
+        return None if allocation is None else feature_room(allocation)
+
+    def _room_dict(self, device_id: str) -> dict[str, int] | None:
+        room = self._room(device_id)
+        return None if room is None else room.to_dict()
+
     def _channel_choices(self, device: DeviceConfig) -> tuple[dict[str, Any], ...]:
         profile = self._library().profiles().get(device.profile_id)
         if profile is None or profile.diagnostic_only:
             return ()
         chosen = self.device_settings.supla_channels(device.device_id)
+        room = self._room(device.device_id)
         return tuple(
             {
                 "function": name,
                 "enabled": chosen.get(name, not profile.datapoints[name].local_only),
                 "default": not profile.datapoints[name].local_only,
+                "has_channel": room is not None and name in room.functions,
             }
             for name in channel_choice_functions(profile)
         )
@@ -1417,10 +1445,16 @@ class CoreRuntime:
         device = self._devices.get(device_id)
         if device is None:
             raise UnknownDeviceError(f"device {device_id} is not configured")
-        allowed = {item["function"] for item in self._channel_choices(device)}
-        if function not in allowed:
+        choices = {item["function"]: item for item in self._channel_choices(device)}
+        if function not in choices:
             issue = ValidationIssue("function", "an extra function of the device's profile")
             raise CoreValidationError(issue.render(), [issue])
+        wanted = choices[function]["default"] if enabled is None else enabled
+        room = self._room(device_id)
+        if wanted and room is not None and not room.fits(function):
+            raise ChannelRangeFullError(
+                f"device {device_id} has no free channel in its range ({room.total} for extras)"
+            )
         settings = self.device_settings
         try:
             await self.writer.run(lambda: settings.set_supla_channel(device_id, function, enabled))

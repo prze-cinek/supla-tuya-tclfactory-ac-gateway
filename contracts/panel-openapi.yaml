@@ -32,7 +32,7 @@ components:
                  forbidden_origin, payload_too_large, too_many_streams, rate_limited, not_found,
                  conflict_active_id, validation_error, device_offline, unconfirmed_function,
                  out_of_range, secret_store_locked, panel_file_unusable, reservation_active,
-                 confirm_mismatch, reset_refused, capture_active, invalid_step_action,
+                 confirm_mismatch, reset_refused, channel_range_full, capture_active, invalid_step_action,
                  invalid_image, internal_error]
         message: {type: string, description: "fixed English text by code; the panel shows its own texts"}
         field: {type: string, description: "C4 field of NewDevice (BR6.7) or of the request body"}
@@ -65,8 +65,12 @@ components:
         file_name: {type: ["string", "null"], description: "A gateway.yaml device renamed in the panel: its name in the file"}
         supla_channels:
           type: array
-          description: "Extra functions (features.*) that may have a SUPLA channel: enabled now, and the default of the profile (local_only false)"
-          items: {type: object, required: [function, enabled, default], properties: {function: {type: string}, enabled: {type: boolean}, default: {type: boolean}}}
+          description: "Extra functions (features.*) that may have a SUPLA channel: enabled now, the default of the profile (local_only false), and has_channel (a slot exists in the range; it never comes back to the pool)"
+          items: {type: object, required: [function, enabled, default, has_channel], properties: {function: {type: string}, enabled: {type: boolean}, default: {type: boolean}, has_channel: {type: boolean}}}
+        supla_channel_room:
+          type: ["object", "null"]
+          description: "Room for extra channels (features.*) in the device's range: offsets from 4 below range_size; used counts every slot ever given, a channel turned off keeps its place; null while the device has no range"
+          properties: {total: {type: integer}, used: {type: integer}, free: {type: integer}}
         dp_change:
           type: ["object", "null"]
           description: "The device reports another set of DPs or another protocol than its baseline, the same in 3 full reads in a row (e.g. after a firmware update); null when unchanged"
@@ -448,6 +452,7 @@ paths:
       responses:
         "200": {description: "the device", content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
         "404": {$ref: "#/components/responses/Error"}
+        "409": {description: "channel_range_full (a new channel and no free place in the range)"}
         "422": {description: "validation_error (field function: not an extra of the device's profile; field enabled: not true, false or null)"}
   /devices/{id}/dp-baseline:
     parameters: [{$ref: "#/components/parameters/id"}]

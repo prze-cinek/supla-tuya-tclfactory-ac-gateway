@@ -385,6 +385,39 @@ def _channel_function(function: str) -> bool:
     )
 
 
+@dataclass(frozen=True)
+class FeatureRoom:
+    """Room for ``features.*`` channels in one range: offsets from 4 below ``range_size``.
+
+    ``used`` counts every slot ever given (active or not): an offset is never
+    given twice, so a channel turned off keeps its place.
+    """
+
+    total: int
+    used: int
+    functions: frozenset[str]
+    """Functions that already have a slot (they can always be turned on again)."""
+
+    @property
+    def free(self) -> int:
+        return max(0, self.total - self.used)
+
+    def fits(self, function: str) -> bool:
+        return function in self.functions or self.free > 0
+
+    def to_dict(self) -> dict[str, int]:
+        return {"total": self.total, "used": self.used, "free": self.free}
+
+
+def feature_room(allocation: ChannelAllocation) -> FeatureRoom:
+    slots = [slot for slot in allocation.extra_channels if slot.offset >= FIRST_FEATURE_OFFSET]
+    return FeatureRoom(
+        total=max(0, allocation.range_size - FIRST_FEATURE_OFFSET),
+        used=len(slots),
+        functions=frozenset(slot.function for slot in slots),
+    )
+
+
 def channel_kind(capability: Mapping[str, Any] | None) -> ExtraChannelKind | None:
     """The kind of a visible function's channel.
 
@@ -669,7 +702,19 @@ class DeviceRegistry:
         return True
 
     def _warn_once(self, code: str, device_id: str, function: str) -> None:
-        if self._first(code, device_id, function):
+        if not self._first(code, device_id, function):
+            return
+        if code == EXTRA_CHANNEL_RANGE_FULL:
+            # The user expects a channel that will not come: "Recent errors" in S1.
+            LOG.error(
+                "extra channel not assigned code=%s device=%s function=%s"
+                " (no free channel in the device's range)",
+                code,
+                device_id,
+                function,
+                extra={"error_kind": "config", "error_scope": device_id},
+            )
+        else:
             LOG.warning(
                 "extra channel not assigned code=%s device=%s function=%s",
                 code,

@@ -345,6 +345,8 @@ async def test_device_settings_give_an_extra_a_supla_channel(
         await expect(light).not_to_be_checked()
         await expect(eco).to_be_checked()
         await expect(channels.get_by_role("checkbox", name="Podświetlenie")).to_be_visible()
+        room = channels.get_by_test_id("settings-channel-room")
+        await expect(room).to_contain_text("11 z 12")
 
         await light.check()
         await expect(settings.get_by_test_id("settings-status")).to_contain_text(
@@ -352,6 +354,7 @@ async def test_device_settings_give_an_extra_a_supla_channel(
         )
         await expect(channels).to_contain_text("(w profilu: tylko panel)")
         await expect(light).to_be_checked()
+        await expect(room).to_contain_text("10 z 12")
         extras = {item.function: item.active for item in server.core.snapshot()[0].extra_channels}
         assert extras == {"features.eco": True, "features.light": True}
 
@@ -360,6 +363,36 @@ async def test_device_settings_give_an_extra_a_supla_channel(
         await expect(settings.get_by_test_id("settings-status")).to_contain_text("tylko w panelu")
         await expect(channels).not_to_contain_text("(w profilu")
         assert server.core.device_settings.supla_channels("ac-1") == {}
+        blocking = [v for v in await run_axe(page, axe_source()) if v["impact"] in BLOCKING]
+        assert blocking == []
+    finally:
+        await context.close()
+
+
+async def test_a_full_channel_range_blocks_only_new_channels(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    # range_size 5: one place for extras, taken by eco.
+    server = await panel_server(
+        mode="protected", profile=EXTRAS_ID, profiles={EXTRAS_ID: EXTRAS}, range_size=5
+    )
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        await page.goto(server.url + "#/devices")
+        await page.get_by_test_id("device-settings-button").first.click()
+        channels = page.get_by_test_id("settings-supla-channels")
+        await expect(channels.get_by_test_id("settings-channel-room")).to_contain_text("(0 z 1)")
+        light = channels.get_by_test_id("settings-supla-features.light")
+        eco = channels.get_by_test_id("settings-supla-features.eco")
+        await expect(light).to_be_disabled()
+        await expect(channels).to_contain_text("(brak wolnego miejsca w zakresie kanałów)")
+        # eco keeps its place: off and on again.
+        await eco.uncheck()
+        await expect(page.get_by_test_id("settings-status")).to_contain_text("tylko w panelu")
+        await expect(light).to_be_disabled()
+        await eco.check()
+        await expect(eco).to_be_checked()
         blocking = [v for v in await run_axe(page, axe_source()) if v["impact"] in BLOCKING]
         assert blocking == []
     finally:

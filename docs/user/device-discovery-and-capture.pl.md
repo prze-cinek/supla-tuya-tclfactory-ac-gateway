@@ -176,8 +176,12 @@ mówi, na co patrzeć. Te same kroki z wiersza poleceń:
 docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --steps eco,sleep --lang pl
 ```
 
-Wyślij plik sesji ze zmianą, którą widzisz: potwierdzona hipoteza staje się
-w profilu prawdziwą funkcją (`device_read`).
+Wyślij plik sesji ze zmianą, którą widzisz. „Porównaj z profilem” (albo
+`propose-profile --base`) pokaże wtedy „Hipoteza potwierdzona”: w scalonym
+profilu funkcja nie jest już ukryta i dostaje `local_only: true`, kafel w
+panelu i żadnego kanału w SUPLI. Kanał dajesz jej w S7, jeśli chcesz (każdy
+zajmuje miejsce w zakresie na stałe). Sesja, która widziała inny DP, tylko
+to zgłasza.
 
 **Weryfikacja zapisu** (`--mode verify --write`): przed pierwszą komendą
 wpisujesz id urządzenia (albo podajesz `--confirm`). Potem dla każdej

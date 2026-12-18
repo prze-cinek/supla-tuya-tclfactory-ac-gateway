@@ -24,6 +24,7 @@ from aiohttp import web
 
 from gateway.backup import BackupInfo, BackupOptions
 from gateway.core import (
+    ChannelRangeFullError,
     ConfirmIdMismatchError,
     ConflictActiveIdError,
     CoreValidationError,
@@ -78,6 +79,7 @@ MESSAGES: Mapping[str, str] = {
     "reservation_active": "The channel range belongs to a configured device.",
     "confirm_mismatch": "The confirmation does not match the device id.",
     "reset_refused": "The device cannot be restarted now.",
+    "channel_range_full": "No free SUPLA channel is left in the device's channel range.",
     "capture_active": "A capture session is already running for this device.",
     "invalid_step_action": "This action does not fit the capture session now.",
     "invalid_image": "The picture cannot be used; the field says why.",
@@ -227,6 +229,7 @@ ERRORS_BY_CLASS: Sequence[tuple[type[BaseException], int, str]] = (
     (ResetRefusedError, 409, "reset_refused"),
     (PanelFileUnusableError, 409, "panel_file_unusable"),
     (DeviceBusyError, 409, "busy"),
+    (ChannelRangeFullError, 409, "channel_range_full"),
 )
 """Subclasses before their parents (``SecretStoreLockedError`` before ``CoreValidationError``)."""
 
@@ -352,6 +355,7 @@ def device_dto(
         "image": config.image if config else None,
         "file_name": config.file_name if config else None,
         "supla_channels": [dict(item) for item in config.supla_channels] if config else [],
+        "supla_channel_room": config.supla_channel_room if config else None,
         "dp_change": config.dp_change if config else None,
     }
 

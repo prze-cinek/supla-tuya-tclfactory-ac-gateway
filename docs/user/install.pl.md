@@ -163,8 +163,10 @@ Co zmienić, a co zostawić:
 - `channels.range_size`: liczba kanałów SUPLA zarezerwowanych na jeden
   klimatyzator. Jedno urządzenie SUPLA ma najwyżej 128 kanałów, więc 16
   wystarcza na 8 klimatyzatorów. Fresh używa 6; przy `range_size: 6`
-  zmieści się do 21. Dotyczy tylko urządzeń dodanych później, więc ustaw to
-  przed pierwszym startem.
+  zmieści się do 21, ale wtedy żadna funkcja dodatkowa nie dostanie potem
+  kanału (każda zajmuje miejsce w zakresie na stałe; S7 pokazuje, ile
+  zostało). Dotyczy tylko urządzeń dodanych później, więc ustaw to przed
+  pierwszym startem.
 
 Kolejne urządzenia: powtórz blok od `- id:` z innymi nazwami i zmiennymi.
 

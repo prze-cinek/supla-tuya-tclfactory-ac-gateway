@@ -231,3 +231,23 @@ def test_t9_failed_save_keeps_the_stored_slots_logs_once_and_retries(
     monkeypatch.setattr(channels_module, "write_atomic", real)
     retried = registry.assign_extra_channels("test-ac-1", caps)
     assert retried is not None and [s.offset for s in retried.extra_channels] == [4]
+
+
+def test_a_full_range_is_a_config_error_once_per_function(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    registry = _registry_with_device(tmp_path)
+    switch = {"access": "read_only", "type": "boolean"}
+    caps = {f"features.f{index:02d}": switch for index in range(14)}
+    with caplog.at_level(logging.WARNING, logger="gateway.registry"):
+        for _ in range(2):
+            registry.assign_extra_channels("test-ac-1", caps)
+    full = [r for r in caplog.records if "extra_channel_range_full" in r.getMessage()]
+    # Two functions without a place, each logged once, as errors for "Recent errors".
+    assert [r.getMessage().split("function=")[1].split(" ")[0] for r in full] == [
+        "features.f12",
+        "features.f13",
+    ]
+    assert {r.levelno for r in full} == {logging.ERROR}
+    assert {getattr(r, "error_kind", None) for r in full} == {"config"}
+    assert {getattr(r, "error_scope", None) for r in full} == {"test-ac-1"}

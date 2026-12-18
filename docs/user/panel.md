@@ -135,6 +135,14 @@ Good to know:
   restart to register it: enable the registration of new devices in SUPLA
   Cloud first (see [SUPLA](supla.md)). A channel turned off stays in SUPLA
   as inactive and comes back on the same number when turned on again.
+  Above the list, "Free places for extra function channels: 11 of 12"
+  counts the places of the device's channel range (`channels.range_size`
+  less the four fixed channels). A place given once is kept for good, also
+  for a channel turned off or a function gone from the profile. With no
+  place left, a function that never had a channel cannot be checked ("(no
+  free place in the channel range)"); the others still turn on and off. A
+  function that the profile wants on a channel but that finds no place is
+  in "Recent errors" of S1 (`extra_channel_range_full`).
 - **New device** (S8, needs a panel password; from S7 "New model" or the
   S5 card "New device"). Six numbered steps, the current one is marked:
   1. *Find and add*: "Search the network" listens 6 s for Tuya devices and

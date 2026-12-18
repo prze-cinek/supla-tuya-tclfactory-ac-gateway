@@ -26,6 +26,7 @@ from gateway.registry import (
     assign_extra_channels,
     extra_channels_of,
 )
+from gateway.registry.channels import feature_room
 
 Capabilities = dict[str, dict[str, Any]]
 
@@ -254,3 +255,24 @@ def test_local_only_is_only_for_features() -> None:
         "type": "boolean",
         "local_only": True,
     }
+
+
+def test_feature_room_counts_every_slot_ever_given() -> None:
+    features = {f"features.f{i}": cap("boolean") for i in range(3)}
+    caps = {"fan_speed": cap("enum", values=["low"]), **features}
+    updated, _ = assign_extra_channels(allocation(16), caps)
+    room = feature_room(updated)
+    assert room.to_dict() == {"total": 12, "used": 3, "free": 9}  # fan_speed is not counted
+    assert room.fits("features.f0") and room.fits("features.new")
+    # A slot of a function gone from the profile still takes its place.
+    later, _ = assign_extra_channels(updated, {"features.f0": cap("boolean")})
+    assert feature_room(later).used == 3
+
+
+def test_feature_room_when_full_and_in_tiny_ranges() -> None:
+    caps = {f"features.f{index:02d}": cap("boolean") for index in range(12)}
+    full = feature_room(assign_extra_channels(allocation(16), caps)[0])
+    assert (full.free, full.fits("features.f00"), full.fits("features.other")) == (0, True, False)
+    tiny = feature_room(allocation(3))
+    assert tiny.to_dict() == {"total": 0, "used": 0, "free": 0}
+    assert not tiny.fits("features.f00")

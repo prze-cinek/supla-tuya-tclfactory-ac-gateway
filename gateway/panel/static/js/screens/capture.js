@@ -60,6 +60,7 @@ const FINDING_TONES = {
   read_confirmed: "ok",
   measured: "ok",
   other_dp: "warn",
+  hypothesis_confirmed: "ok",
   new_function: "info",
   energy: "info",
   not_checked: "muted",

@@ -8,6 +8,24 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- Panel S7, "Channels in SUPLA": "Free places for extra function channels:
+  N of M" for the device's range. With no place left a function that never
+  had a channel cannot be checked; the API refuses it with 409
+  `channel_range_full`. Devices get `supla_channel_room` and
+  `supla_channels[].has_channel`.
+- `propose-profile --base` and the panel's "Compare with the profile":
+  a hidden hypothesis that the sessions saw change on its DP is confirmed
+  (`hypothesis_confirmed`) as a visible function with `local_only: true`,
+  so its SUPLA channel is a choice in S7.
+
+### Changed
+
+- A function that finds no free channel in its range
+  (`extra_channel_range_full`) is now an error in "Recent errors" of S1,
+  not only a warning in the log.
+
 ## [0.1.13] - 2026-12-18
 
 Hypotheses from the tuya-local device files in both profiles and a way to

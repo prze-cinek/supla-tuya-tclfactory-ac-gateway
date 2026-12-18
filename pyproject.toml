@@ -85,7 +85,10 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = ["-ra", "--strict-markers"]
-markers = ["browser: Playwright tests against the panel, run only by make panel-browser"]
+markers = [
+    "browser: Playwright tests against the panel, run only by make panel-browser",
+    "range_size: the SUPLA channel range size of the gateway in a panel test",
+]
 
 [tool.coverage.run]
 source = ["gateway"]

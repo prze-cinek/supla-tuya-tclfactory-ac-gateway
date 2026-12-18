@@ -309,3 +309,88 @@ def test_a_measurement_keeps_a_higher_level_and_ignores_text_values() -> None:
     assert [f.kind for f in result.ordered()].index("measured") < [
         f.kind for f in result.ordered()
     ].index("not_checked")
+
+
+HYPOTHESES: dict[str, Any] = {
+    **BASE,
+    "datapoints": {
+        **BASE["datapoints"],
+        "features.sleep": {
+            "dp": "105",
+            "type": "boolean",
+            "writable": False,
+            "hidden": True,
+            "description": "sleep mode (tuya-local)",
+            "confidence": "hypothesis",
+            "physical_confirmation": "none",
+        },
+        "features.quiet": {
+            "dp": None,
+            "type": "boolean",
+            "writable": False,
+            "hidden": True,
+            "confidence": "hypothesis",
+            "physical_confirmation": "none",
+        },
+        "features.filter_dirty": {
+            "dp": "110",
+            "type": "boolean",
+            "writable": False,
+            "hidden": True,
+            "confidence": "hypothesis",
+            "physical_confirmation": "none",
+        },
+    },
+}
+
+
+def _seen(dp: str, confidence: str = "device_read", writable: bool = False) -> dict[str, Any]:
+    return {
+        "dp": dp,
+        "type": "boolean",
+        "writable": writable,
+        "confidence": confidence,
+        "physical_confirmation": "none",
+    }
+
+
+def test_a_seen_hypothesis_becomes_a_panel_only_function() -> None:
+    proposal = {
+        "features.sleep": _seen("105", "device_confirmed_change", writable=True),
+        "features.quiet": _seen("126"),  # the hypothesis had no DP yet
+    }
+    result = compare(HYPOTHESES, proposal, [])
+    kinds = {f.function: (f.kind, f.detail) for f in result.findings}
+    assert kinds["features.sleep"] == ("hypothesis_confirmed", "dp 105")
+    assert kinds["features.quiet"] == ("hypothesis_confirmed", "dp 126")
+    sleep = result.datapoints["features.sleep"]
+    assert "hidden" not in sleep
+    assert sleep["local_only"] is True
+    assert (sleep["confidence"], sleep["writable"]) == ("device_confirmed_change", True)
+    assert sleep["description"] == "sleep mode (tuya-local)"  # kept from the hypothesis
+    assert result.datapoints["features.quiet"]["dp"] == "126"
+    assert "local_only" in result.comments["features.sleep"][0]
+    merged = {**HYPOTHESES, "datapoints": result.datapoints}
+    profile = parse_profile(merged, "AC-like-Test", ProfileSource.VOLUME, TERMS)
+    assert profile.datapoints["features.sleep"].local_only
+    assert not profile.datapoints["features.sleep"].hidden
+
+
+def test_a_hypothesis_on_another_dp_or_still_unclear_stays_hidden() -> None:
+    proposal = {
+        "features.filter_dirty": _seen("111"),  # another DP than the hypothesis
+        "features.sleep": _seen("105", "hypothesis"),  # the sessions are not sure either
+    }
+    result = compare(HYPOTHESES, proposal, [])
+    kinds = {(f.kind, f.function) for f in result.findings}
+    assert ("other_dp", "features.filter_dirty") in kinds
+    assert not any(kind == "hypothesis_confirmed" for kind, _ in kinds)
+    filter_dirty = HYPOTHESES["datapoints"]["features.filter_dirty"]
+    assert result.datapoints["features.filter_dirty"] == filter_dirty
+    assert result.datapoints["features.sleep"]["hidden"] is True
+    # A hidden function that is not a hypothesis (energy) is not touched either.
+    base = copy.deepcopy(HYPOTHESES)
+    base["datapoints"]["features.sleep"]["confidence"] = "device_read"
+    again = compare(base, {"features.sleep": _seen("105")}, [])
+    assert again.datapoints["features.sleep"]["hidden"] is True
+    assert not again.findings or all(f.kind != "hypothesis_confirmed" for f in again.findings)
