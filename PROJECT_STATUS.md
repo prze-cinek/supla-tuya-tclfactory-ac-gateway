@@ -41,6 +41,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Nazwa i zdjęcie klimatyzatora, nowa Diagnostyka, uzupełnione testy (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1089, 95 %; C++ 166/166; panel JS 78; przeglądarka 23; e2e 23) | wydanie 0.1.8 (v0.1.8) |
 | Zdjęcie jako kafel w S3, kolumna Ustawienia w S7 (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1089, 95 %; C++ 166/166; panel JS 78; przeglądarka 23; e2e 23) | wydanie 0.1.9 (v0.1.9) |
 | Profil Teta z sesji capture T1, krok temperatury 1 °C (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1099, 95 %; C++ 166/166; panel JS 78; przeglądarka 23; e2e 23) | wydanie 0.1.10 (v0.1.10) |
+| Kopia zapasowa, wykrywanie zmiany DP, kanały SUPLA z panelu, nowe kroki kreatora (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1156, 95 %; C++ 166/166; panel JS 83; przeglądarka 26; e2e 23) | wydanie 0.1.11 (v0.1.11) |
 
 ---
 
@@ -1707,6 +1708,23 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   (`device_read`); podświetlenie, dźwięk, health i samoczyszczenie tylko do
   odczytu. Zapis bramki niesprawdzony (`REQUIRES_PHYSICAL_DEVICE`): następna
   jest sesja weryfikacji z zapisem.
+
+### Kopia zapasowa, zmiana DP, kanały SUPLA z panelu (2026-12-18, wydanie 0.1.11)
+
+- Zaszyfrowana kopia `/data` (`gateway/backup.py`, format GWBK 1) z panelu
+  S5 i z `gateway backup create | list | verify | restore`; odtworzenie
+  przy następnym starcie, zastąpione dane w `restore-previous-<czas>`.
+  Dotychczasowe `make backup-data` / `restore-data` zostają.
+- Wykrywanie zmiany zestawu DP albo protokołu (`gateway/dp_watch.py`,
+  `data/device-dps.json`, trzy równe odczyty): ostrzeżenie w S3, link do
+  weryfikacji, „Przyjmij zmianę”.
+- S7 „Kanały w SUPLA”: funkcja dodatkowa z kanałem albo tylko w panelu,
+  osobno dla urządzenia; `local_only` w profilu jest wartością domyślną.
+- Kreator: kroki światła, dźwięku, health, czyszczenia, łagodnego nawiewu i
+  „inna funkcja” (każdy model); weryfikacja tylko wybranych funkcji;
+  pomiary jako „measured”.
+- `UNVERIFIED`: czy SUPLA Cloud przyjmuje nowy kanał znanego urządzenia bez
+  włączonej rejestracji; odtworzenie kopii na prawdziwym NAS-ie.
 
 ## Dokumentacja (poza AI-DLC)
 

@@ -8,6 +8,15 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-18
+
+Encrypted backup of `data/` from the panel and the CLI, a warning when an air
+conditioner changes its DPs (firmware update), SUPLA channels of the extras
+chosen per device, and new wizard steps for every model. New files in
+`data/`: `device-dps.json`, `backups/`; `device-settings.json` gains
+`supla`. Rollback: the image of 0.1.10 (it ignores the new files and the
+`supla` choices: the extras follow `local_only` again).
+
 ### Added
 
 - Capture (discover): steps for the display light, the beep, health,
