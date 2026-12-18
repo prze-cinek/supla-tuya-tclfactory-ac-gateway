@@ -41,6 +41,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "timeout_range": "--timeout must be between 1 and {maximum} s",
         "unknown_command": "unknown command",
         "unknown_steps": "unknown capture steps: {steps} (allowed: {allowed})",
+        "unknown_functions": (
+            "functions to verify not in the profile or not settable: {functions}"
+            " (allowed: {allowed})"
+        ),
         "unknown_source": "unknown capture source: {source} (allowed: {allowed})",
         "brand_in_profile_id": (
             "the profile id contains a brand name ({term}); use e.g. AC-like-Fresh"
@@ -100,7 +104,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "guide_base_temperature": "target temperature {value}",
         "guide_base_fan": "fan Auto",
         "guide_base_swing": "vertical and horizontal swing off",
-        "guide_base_extras": "Turbo, Eco, quiet (Mute/Sleep) and I FEEL off",
+        "guide_base_extras": (
+            "Turbo, Eco, quiet (Mute/Sleep), I FEEL, health, self-cleaning and gentle wind"
+            " off; display light and beep on"
+        ),
         "guide_base_fresh": "fresh air (Fresh) off, if the model has it",
         "guide_power_off": "Turn the unit off.",
         "guide_power_on": "Turn the unit back on.",
@@ -161,6 +168,25 @@ MESSAGES: dict[str, dict[str, str]] = {
         "guide_fresh_fan_high": "Set the fresh air fan to High (Strong).",
         "guide_fresh_fan_auto": "Set the fresh air fan to Auto.",
         "guide_fresh_fan_off": "Turn the fresh air fan off (Off).",
+        "guide_light_off": "Turn the display light off (Light or Display). Skip if there is none.",
+        "guide_light_on": "Turn the display light on again.",
+        "guide_beep_off": "Turn the beep off (Beep or Sound). Skip if there is none.",
+        "guide_beep_on": "Turn the beep on again.",
+        "guide_health_on": "Turn Health (ionizer) on. Skip if there is none.",
+        "guide_health_off": "Turn Health off.",
+        "guide_cleaning_on": (
+            "Turn self-cleaning on (Clean). Skip if there is none; it may start a cleaning cycle."
+        ),
+        "guide_cleaning_off": "Turn self-cleaning off at once.",
+        "guide_gentle_wind_on": (
+            "Turn gentle wind on (Gentle wind or Soft wind). Skip if there is none."
+        ),
+        "guide_gentle_wind_off": "Turn gentle wind off.",
+        "guide_other_change": (
+            "Change one function the script did not name (in Smart Life or on the remote)."
+            " Skip if there is none."
+        ),
+        "guide_other_restore": "Set that function back as it was.",
         "capture_meter_prompt": (
             "[{step}/{total}] {instruction}\n  kWh (Enter = no meter, q = quit): "
         ),
@@ -256,6 +282,7 @@ MESSAGES: dict[str, dict[str, str]] = {
             "  WRITE OK  {function} ({values}): confidence device_confirmed_change"
         ),
         "compare_read_confirmed": "  READ OK   {function} ({values})",
+        "compare_measured": "  MEASURED  {function}: raw DP {values}, {detail} reads",
         "compare_other_dp": "  OTHER DP  {function}: {detail} (not changed)",
         "compare_new_function": "  NEW       {function}: {detail}",
         "compare_energy": "  ENERGY    {function}: {detail} (hidden function)",
@@ -335,6 +362,41 @@ MESSAGES: dict[str, dict[str, str]] = {
             "a file error stopped the reset; the old identity stays; see the gateway log and "
             "docs/next-steps/nas-deployment.md"
         ),
+        "backup_password_prompt": "backup password: ",
+        "backup_password_again": "the same password again: ",
+        "backup_password_needed": (
+            "a password is needed: run in a terminal (docker exec -it) or give --password-file"
+        ),
+        "backup_password_file": "cannot read the password file {path}",
+        "backup_password_mismatch": "the passwords differ; nothing was written",
+        "backup_password_length": "the backup password needs {minimum}-{maximum} characters",
+        "backup_created": "backup written: {path} ({size} bytes)",
+        "backup_contents": "made {created} by gateway {version}: {files} files, {size} bytes",
+        "backup_entries": "it replaces in /data: {entries}",
+        "backup_store_keyfile": "the secret store and its key are in the backup",
+        "backup_store_password": (
+            "the secret store needs the same GATEWAY_SECRET_STORE_PASSWORD after a restore"
+        ),
+        "backup_store_none": "there is no secret store in the backup",
+        "backup_keep_safe": (
+            "copy the file off this machine and keep the password apart from it; without the "
+            "password the backup cannot be opened"
+        ),
+        "backup_none": "no backups in /data/backups",
+        "backup_ok": "the backup opens and every file matches its checksum",
+        "backup_restore_confirm": "restore replaces the gateway data: add --confirm",
+        "backup_staged": "backup checked and staged in /data/restore-pending",
+        "backup_restart": (
+            "restart the container (docker compose restart); at its start the gateway puts the "
+            "backup in place and moves the replaced files to /data/restore-previous-<time>"
+        ),
+        "backup_not_a_backup": "this is not a gateway backup",
+        "backup_unknown_format": "unknown backup format {detail}",
+        "backup_wrong_password": "wrong password",
+        "backup_damaged": "the backup is damaged ({detail})",
+        "backup_too_large": "the backup is larger than allowed",
+        "backup_read_failed": "cannot read the backup ({detail})",
+        "backup_write_failed": "cannot write ({detail})",
     },
     "pl": {
         "remote_error": "błąd bramki {code}: {message}",
@@ -360,6 +422,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "timeout_range": "--timeout musi wynosić od 1 do {maximum} s",
         "unknown_command": "nieznana komenda",
         "unknown_steps": "nieznane kroki capture: {steps} (dozwolone: {allowed})",
+        "unknown_functions": (
+            "funkcje do weryfikacji spoza profilu albo nie do ustawienia: {functions}"
+            " (dozwolone: {allowed})"
+        ),
         "unknown_source": "nieznane źródło capture: {source} (dozwolone: {allowed})",
         "brand_in_profile_id": (
             "identyfikator profilu zawiera nazwę marki ({term}); użyj np. AC-like-Fresh"
@@ -421,7 +487,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "guide_base_temperature": "temperatura zadana {value}",
         "guide_base_fan": "wentylator Auto",
         "guide_base_swing": "wachlowanie (swing) pionowe i poziome wyłączone",
-        "guide_base_extras": "Turbo, Eco, tryb cichy (Mute/Sleep) i I FEEL wyłączone",
+        "guide_base_extras": (
+            "Turbo, Eco, tryb cichy (Mute/Sleep), I FEEL, health, samoczyszczenie i łagodny"
+            " nawiew wyłączone; podświetlenie i dźwięk włączone"
+        ),
         "guide_base_fresh": "świeże powietrze (Fresh) wyłączone, jeśli model je ma",
         "guide_power_off": "Wyłącz klimatyzator.",
         "guide_power_on": "Włącz klimatyzator z powrotem.",
@@ -486,6 +555,27 @@ MESSAGES: dict[str, dict[str, str]] = {
         "guide_fresh_fan_high": "Ustaw wentylator świeżego powietrza na wysoki (Strong).",
         "guide_fresh_fan_auto": "Ustaw wentylator świeżego powietrza na Auto.",
         "guide_fresh_fan_off": "Wyłącz wentylator świeżego powietrza (Off).",
+        "guide_light_off": (
+            "Wyłącz podświetlenie wyświetlacza (Light albo Display). Pomiń, jeśli go nie ma."
+        ),
+        "guide_light_on": "Włącz z powrotem podświetlenie wyświetlacza.",
+        "guide_beep_off": "Wyłącz sygnał dźwiękowy (Beep albo Sound). Pomiń, jeśli go nie ma.",
+        "guide_beep_on": "Włącz z powrotem sygnał dźwiękowy.",
+        "guide_health_on": "Włącz Health (jonizator). Pomiń, jeśli go nie ma.",
+        "guide_health_off": "Wyłącz Health.",
+        "guide_cleaning_on": (
+            "Włącz samoczyszczenie (Clean). Pomiń, jeśli go nie ma; może zacząć cykl czyszczenia."
+        ),
+        "guide_cleaning_off": "Od razu wyłącz samoczyszczenie.",
+        "guide_gentle_wind_on": (
+            "Włącz łagodny nawiew (Gentle wind albo Soft wind). Pomiń, jeśli go nie ma."
+        ),
+        "guide_gentle_wind_off": "Wyłącz łagodny nawiew.",
+        "guide_other_change": (
+            "Zmień jedną funkcję, której skrypt nie wymienił (w Smart Life albo pilotem)."
+            " Pomiń, jeśli nie ma takiej."
+        ),
+        "guide_other_restore": "Ustaw tę funkcję z powrotem tak, jak była.",
         "capture_meter_prompt": (
             "[{step}/{total}] {instruction}\n  kWh (Enter = nie mam gniazdka, q = zakończ): "
         ),
@@ -584,6 +674,7 @@ MESSAGES: dict[str, dict[str, str]] = {
             "  ZAPIS OK   {function} ({values}): pewność device_confirmed_change"
         ),
         "compare_read_confirmed": "  ODCZYT OK  {function} ({values})",
+        "compare_measured": "  POMIAR     {function}: surowy DP {values}, odczyty: {detail}",
         "compare_other_dp": "  INNY DP    {function}: {detail} (bez zmian)",
         "compare_new_function": "  NOWA       {function}: {detail}",
         "compare_energy": "  ENERGIA    {function}: {detail} (funkcja ukryta)",
@@ -663,6 +754,43 @@ MESSAGES: dict[str, dict[str, str]] = {
             "błąd pliku przerwał reset; zostaje stara tożsamość; sprawdź log bramki i "
             "docs/next-steps/nas-deployment.md"
         ),
+        "backup_password_prompt": "hasło kopii: ",
+        "backup_password_again": "to samo hasło jeszcze raz: ",
+        "backup_password_needed": (
+            "potrzebne hasło: uruchom w terminalu (docker exec -it) albo podaj --password-file"
+        ),
+        "backup_password_file": "nie można odczytać pliku z hasłem {path}",
+        "backup_password_mismatch": "hasła się różnią; nic nie zostało zapisane",
+        "backup_password_length": "hasło kopii musi mieć od {minimum} do {maximum} znaków",
+        "backup_created": "zapisano kopię: {path} ({size} bajtów)",
+        "backup_contents": (
+            "utworzona {created} przez bramkę {version}: plików {files}, bajtów {size}"
+        ),
+        "backup_entries": "zastępuje w /data: {entries}",
+        "backup_store_keyfile": "magazyn sekretów i jego klucz są w kopii",
+        "backup_store_password": (
+            "magazyn sekretów po odtworzeniu wymaga tego samego GATEWAY_SECRET_STORE_PASSWORD"
+        ),
+        "backup_store_none": "w kopii nie ma magazynu sekretów",
+        "backup_keep_safe": (
+            "skopiuj plik poza ten komputer, a hasło trzymaj osobno; bez hasła kopii nie da się "
+            "otworzyć"
+        ),
+        "backup_none": "brak kopii w /data/backups",
+        "backup_ok": "kopia się otwiera i każdy plik zgadza się z sumą kontrolną",
+        "backup_restore_confirm": "odtworzenie zastępuje dane bramki: dodaj --confirm",
+        "backup_staged": "kopia sprawdzona i przygotowana w /data/restore-pending",
+        "backup_restart": (
+            "uruchom ponownie kontener (docker compose restart); przy starcie bramka wstawi kopię, "
+            "a zastąpione pliki przeniesie do /data/restore-previous-<czas>"
+        ),
+        "backup_not_a_backup": "to nie jest kopia bramki",
+        "backup_unknown_format": "nieznany format kopii {detail}",
+        "backup_wrong_password": "złe hasło",
+        "backup_damaged": "kopia jest uszkodzona ({detail})",
+        "backup_too_large": "kopia jest większa, niż to dozwolone",
+        "backup_read_failed": "nie można odczytać kopii ({detail})",
+        "backup_write_failed": "nie można zapisać ({detail})",
     },
 }
 

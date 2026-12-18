@@ -416,7 +416,7 @@ export function createDeviceHealthScreen(ctx, params = []) {
                 { key: "status", label: i18n.t("health.col_status") },
               ],
               rows: data.fields.map((row) => ({
-                field: i18n.value("function", row.field.replace(/^features\./, "")),
+                field: i18n.functionName(row.field),
                 device: shown(row.device),
                 wanted: shown(row.pending ?? row.desired),
                 supla: shown(row.published),
@@ -450,7 +450,7 @@ export function createDeviceHealthScreen(ctx, params = []) {
                 number: String(row.number),
                 role: ["hvac", "thermometer"].includes(row.role)
                   ? i18n.t(`health.role.${row.role}`)
-                  : i18n.value("function", row.role.replace(/^features\./, "")),
+                  : i18n.functionName(row.role),
                 status: badge(row.status),
               })),
             })

@@ -386,8 +386,13 @@ def _channel_function(function: str) -> bool:
 
 
 def channel_kind(capability: Mapping[str, Any] | None) -> ExtraChannelKind | None:
-    """The kind of a visible function's channel; ``None`` for hidden, ``string`` or untyped."""
+    """The kind of a visible function's channel.
+
+    ``None`` for hidden, ``local_only`` (panel only), ``string`` or untyped.
+    """
     if capability is None or capability.get("access") == "hidden":
+        return None
+    if capability.get("local_only"):
         return None
     return KIND_BY_TYPE.get(str(capability.get("type")))
 

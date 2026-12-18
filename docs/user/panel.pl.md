@@ -60,11 +60,11 @@ WSL: zob. punkt 8 w `docs/user/install.pl.md`.
 |---|---|
 | S1 Logowanie | wpisujesz hasło panelu |
 | S2 Sterowanie | jeden kafel na klimatyzator: nazwa i stan połączenia, okrągły przycisk zasilania (pod nim „włączone”/„wyłączone”), temperatura w pomieszczeniu, tryb jako kolorowa plakietka i −/+ dla temperatury zadanej; włączony kafel ma kolor swojego trybu, wyłączony jest szary; gdy działa harmonogram SUPLA, linijka z jego następną zmianą („o 22:00 → Chłodzenie 26,0 °C”, kropka w kolorze programu) |
-| S3 Urządzenie | pełne sterowanie: karta główna z temperaturą w pomieszczeniu, trybem, temperaturą zadaną (−/+ i suwak) i przyciskiem zasilania; karta „Ustawienia” z trybem, wentylatorem, wachlowaniem i innymi wyborami, na które pozwala profil, z podświetlonym wybranym; karta „Funkcje i odczyty” z przełącznikami i wartościami niepotwierdzonymi (oznaczonymi); karta „Historia temperatury” (opis niżej); karta „Harmonogram SUPLA” z podglądem harmonogramu tygodniowego tylko do odczytu (działa albo tryb ręczny, program teraz, tydzień) |
+| S3 Urządzenie | ostrzeżenie „Klimatyzator zmienił zestaw danych”, gdy zgłasza inne DP albo inny protokół niż wcześniej (opis niżej); pełne sterowanie: karta główna z temperaturą w pomieszczeniu, trybem, temperaturą zadaną (−/+ i suwak) i przyciskiem zasilania; karta „Ustawienia” z trybem, wentylatorem, wachlowaniem i innymi wyborami, na które pozwala profil, z podświetlonym wybranym; karta „Funkcje i odczyty” z przełącznikami i wartościami niepotwierdzonymi (oznaczonymi); karta „Historia temperatury” (opis niżej); karta „Harmonogram SUPLA” z podglądem harmonogramu tygodniowego tylko do odczytu (działa albo tryb ręczny, program teraz, tydzień) |
 | S4 Status | bezpieczeństwo panelu, połączenie z SUPLA Cloud, urządzenia z uwagami, ostatnie błędy |
-| S5 Diagnostyka | u góry „Nowe urządzenie” (S8) i, dla całej bramki, paczka dla zgłoszenia; dalej urządzenia jako małe kafle ze stanem połączenia (urządzenie bez profilu mówi o tym i prowadzi do swojego kreatora); narzędzia dla wybranego urządzenia: stan urządzenia (S9) i kreator capture jako odkrywanie funkcji, weryfikacja odczytu, weryfikacja zapisu albo pomiar energii; jego surowe punkty danych na żywo, tylko odczyt |
+| S5 Diagnostyka | u góry „Nowe urządzenie” (S8) i, dla całej bramki, paczka dla zgłoszenia; na dole „Kopia zapasowa bramki” (zaszyfrowana kopia `data/`, zob. [eksploatacja](operations.pl.md)); dalej urządzenia jako małe kafle ze stanem połączenia (urządzenie bez profilu mówi o tym i prowadzi do swojego kreatora); narzędzia dla wybranego urządzenia: stan urządzenia (S9) i kreator capture jako odkrywanie funkcji, weryfikacja odczytu, weryfikacja zapisu albo pomiar energii; jego surowe punkty danych na żywo, tylko odczyt |
 | S6 Kreator diagnostyczny | kreator capture, ten sam co `gateway capture`, z trybami; na końcu „Porównaj z profilem” (zob. `docs/user/device-discovery-and-capture.pl.md`) |
-| S7 Urządzenia | lista urządzeń, dodanie urządzenia (adres, profil, protokół, `device_id`, `local_key`), usunięcie urządzenia dodanego w panelu; „Nowy model” otwiera S8; „Ustawienia” otwiera pod urządzeniem wiersz z jego nazwą i zdjęciem (zob. niżej) |
+| S7 Urządzenia | lista urządzeń, dodanie urządzenia (adres, profil, protokół, `device_id`, `local_key`), usunięcie urządzenia dodanego w panelu; „Nowy model” otwiera S8; „Ustawienia” otwiera pod urządzeniem wiersz z jego nazwą, zdjęciem i kanałami w SUPLA (zob. niżej) |
 | S9 Stan urządzenia | jakość połączenia (czasy odpowiedzi, błędy, ponowne połączenia, pasek dostępności), sprawdzenie połączenia, nowy `local_key` albo adres urządzenia z panelu, porównanie urządzenia, bramki i SUPLI oraz dziennik urządzenia (zob. niżej) |
 | S8 Nowe urządzenie | prowadzona ścieżka dla modelu bez profilu: wyszukanie w sieci, dodanie jako nieznany model, porównanie ze znanymi profilami, lista funkcji, zapis profilu i przełączenie, raport do udostępnienia (zob. niżej) |
 
@@ -114,6 +114,26 @@ Warto wiedzieć:
   widoczne w S3 jako kafel na lewo od głównej karty (na węższych ekranach nad
   nią) i w S5 obok „Narzędzia dla”; leży w
   `data/device-images/` i znika razem z urządzeniem.
+- **Zmienione dane klimatyzatora** (S3). Bramka zapamiętuje dla każdego
+  urządzenia protokół i numery DP z jego odczytów (`data/device-dps.json`).
+  Gdy urządzenie przez trzy odczyty z rzędu zgłasza inny zestaw albo inny
+  protokół, często po aktualizacji oprogramowania, S3 pokazuje ostrzeżenie z
+  brakującymi DP, funkcjami, które straciły swój DP, i nowymi DP; w logu jest
+  `device DP set changed`. „Sprawdź w kreatorze” otwiera kreator capture w
+  trybie weryfikacji; „Przyjmij zmianę” (wymaga hasła panelu) robi z nowego
+  zestawu punkt odniesienia. Urządzenie, które wróci do starego zestawu,
+  samo kasuje ostrzeżenie.
+- **Kanały w SUPLA** (S7 „Ustawienia”, wymaga hasła panelu). Po jednym
+  polu wyboru na każdą funkcję dodatkową profilu (`features.*`, np. eco,
+  tryb cichy, podświetlenie, sygnał dźwiękowy): zaznaczona dostaje własny
+  kanał w SUPLA, niezaznaczona działa tylko w panelu. Domyślny wybór
+  wynika z `local_only` w profilu („(w profilu: tylko panel)” widać, gdy
+  wybór jest inny); wybór dotyczy jednego urządzenia, leży w
+  `data/device-settings.json` i działa od razu, bez restartu bramki. Nowy
+  kanał uruchamia ponownie proces SUPLA, żeby go zarejestrować: najpierw
+  włącz rejestrację nowych urządzeń w SUPLA Cloud (zob. [SUPLA](supla.pl.md)).
+  Wyłączony kanał zostaje w SUPLI jako nieaktywny i wraca pod tym samym
+  numerem po ponownym włączeniu.
 - **Nowe urządzenie** (S8, wymaga hasła panelu; z S7 „Nowy model” albo z
   karty „Nowe urządzenie” w S5). Sześć ponumerowanych kroków, bieżący jest
   wyróżniony:

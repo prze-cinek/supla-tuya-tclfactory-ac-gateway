@@ -59,7 +59,7 @@ async def browser(request: pytest.FixtureRequest) -> AsyncIterator[Browser]:
             await connected.close()
 
 
-def gateway_yaml(names: list[str]) -> str:
+def gateway_yaml(names: list[str], profile: str = "test-sim-ac") -> str:
     """``gateway.yaml`` with simulated devices ``ac-1`` ... (env names per device)."""
     lines = [
         "gateway:",
@@ -74,7 +74,7 @@ def gateway_yaml(names: list[str]) -> str:
         lines += [
             f"  - id: ac-{index}",
             f"    name: {json.dumps(name)}",
-            "    profile: test-sim-ac",
+            f"    profile: {profile}",
             "    connection:",
             f"      address: 192.0.2.{10 + index}",
             f"      device_id_env: TEST_AC{index}_DEVICE_ID",
@@ -98,16 +98,28 @@ PanelServerFactory = Callable[..., Awaitable[PanelServer]]
 
 @pytest.fixture
 async def panel_server(tmp_path: Path) -> AsyncIterator[PanelServerFactory]:
-    """``await panel_server(mode="open", names=[...])``: a started panel; closed at the end."""
+    """``await panel_server(mode="open", names=[...])``: a started panel; closed at the end.
+
+    ``profiles`` (id -> YAML) go to the volume; ``profile`` is the devices' profile.
+    """
     started: list[tuple[TestServer, PanelContext, CoreRuntime]] = []
 
-    async def start(mode: str = "open", names: list[str] | None = None) -> PanelServer:
+    async def start(
+        mode: str = "open",
+        names: list[str] | None = None,
+        profile: str = "test-sim-ac",
+        profiles: dict[str, str] | None = None,
+    ) -> PanelServer:
         root = tmp_path / f"panel-{len(started)}"
         root.mkdir()
         devices = names if names is not None else ["Living room"]
-        (root / "gateway.yaml").write_text(gateway_yaml(devices), encoding="utf-8")
+        (root / "gateway.yaml").write_text(gateway_yaml(devices, profile), encoding="utf-8")
         data = root / "data"
         data.mkdir(mode=0o700)
+        if profiles:
+            (data / "profiles").mkdir(mode=0o700)
+            for profile_id, text in profiles.items():
+                (data / "profiles" / f"{profile_id}.yaml").write_text(text, encoding="utf-8")
         environ = {"GATEWAY_TRANSPORT": "fake", "GATEWAY_SECRET_STORE_PASSWORD": make_test_secret()}
         for index in range(1, len(devices) + 1):
             environ[f"TEST_AC{index}_DEVICE_ID"] = make_test_secret()

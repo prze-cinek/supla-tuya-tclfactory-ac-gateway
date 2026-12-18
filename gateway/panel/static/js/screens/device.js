@@ -6,6 +6,7 @@
 // with the history of temperature and humidity (zoomable chart, CSV export)
 // and the card of the SUPLA weekly schedule (read only).
 
+import { createDpChangeNotice } from "../components/dp-change.js";
 import { createDevicePicture } from "../components/picture.js";
 import {
   accentFor,
@@ -55,6 +56,7 @@ export const FEATURE_ICONS = Object.freeze({
   beep: "info-circle",
   health: "stethoscope",
   cleaning: "refresh",
+  gentle_wind: "wind",
 });
 
 /**
@@ -262,6 +264,7 @@ export function createDeviceScreen(ctx, params) {
   const message = createCommandMessage();
   const configText = h("p");
   const configPanel = h("div", { class: "config-error", hidden: true }, icon("alert-triangle"), configText);
+  const dpChange = createDpChangeNotice(ctx, deviceId);
   const modeIcon = h("span", { class: "mode-icon" });
   const modeText = h("span");
   const modePill = h("p", { class: "mode-pill", "data-testid": "detail-mode-pill" }, modeIcon, modeText);
@@ -285,6 +288,7 @@ export function createDeviceScreen(ctx, params) {
     { class: "detail-body", hidden: true },
     message.el,
     configPanel,
+    dpChange.el,
     top,
     h("div", { class: "detail-grid" }, settings, extras),
     history.el,
@@ -370,6 +374,7 @@ export function createDeviceScreen(ctx, params) {
       message.update(stored ? i18n.t(stored.key, stored.params) : null);
       toggleAttr(configPanel, "hidden", !device.config_error);
       configText.textContent = device.config_error ? configErrorText(i18n, device.config_error) : "";
+      dpChange.update(device);
       const enabled = controlsEnabled(state, device);
       for (const part of parts) {
         part.update(state, device, enabled);

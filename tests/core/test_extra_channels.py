@@ -10,10 +10,11 @@ import statistics
 import time
 from typing import Any
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from gateway.profiles import ProfileLibrary
+from gateway.profiles import ProfileError, ProfileLibrary, parse_profile
 from gateway.registry import (
     EXTRA_CHANNEL_KIND_CONFLICT,
     EXTRA_CHANNEL_RANGE_FULL,
@@ -214,3 +215,42 @@ def test_nfr2_14_eight_devices_with_sixteen_functions_in_50_ms() -> None:
     median = statistics.median(runs)
     print(f"NFR2.14 median {median * 1000:.2f} ms")
     assert median <= 2 * 0.050
+
+
+def test_local_only_feature_gets_no_slot_and_an_old_slot_goes_inactive() -> None:
+    """A panel-only function (``local_only``) has no SUPLA channel."""
+    light = cap("boolean", "writable") | {"local_only": True}
+    caps = {**BASE, "features.light": light, "features.eco": cap("boolean")}
+    updated, warnings = assign_extra_channels(allocation(), caps)
+    assert slots(updated) == {"features.eco": (4, "switch")}
+    assert warnings == []
+    # the function had a channel before it became local_only: kept, but inactive
+    before, _ = assign_extra_channels(allocation(), {**BASE, "features.light": cap("boolean")})
+    channels = {item.function: item for item in extra_channels_of(before, caps)}
+    assert channels["features.light"].active is False
+
+
+def test_local_only_is_only_for_features() -> None:
+    document: dict[str, Any] = {
+        "schema_version": 1,
+        "profile": {"id": "AC-like-Test", "display_name": "test"},
+        "datapoints": {
+            "power": {
+                "dp": "1",
+                "type": "boolean",
+                "writable": True,
+                "confidence": "device_read",
+                "local_only": True,
+            },
+        },
+    }
+    with pytest.raises(ProfileError) as error:
+        parse_profile(document, "AC-like-Test")
+    assert "local_only" in str(error.value)
+    document["datapoints"]["features.light"] = document["datapoints"].pop("power")
+    profile = parse_profile(document, "AC-like-Test")
+    assert profile.capabilities()["features.light"] == {
+        "access": "writable",
+        "type": "boolean",
+        "local_only": True,
+    }

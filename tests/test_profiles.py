@@ -16,12 +16,14 @@ from gateway.profiles import (
     DatapointMapping,
     ProfileError,
     ProfileLibrary,
+    channel_choice_functions,
     check_transport,
     parse_profile,
     validate_profile,
+    with_channel_choices,
 )
 from gateway.registry import AllocationStatus, ChannelAllocation
-from gateway.registry.channels import assign_extra_channels
+from gateway.registry.channels import assign_extra_channels, extra_channels_of
 from gateway.registry.config import TransportKind
 from gateway.state.commands import value_fits
 from gateway.transport.fake import SIMULATED_SCHEMA
@@ -269,7 +271,11 @@ def test_teta_profile_follows_capture_t1() -> None:
     }
     assert capabilities["features.quiet"]["values"] == ["off", "on"]
     for name in ("light", "beep", "health", "cleaning"):
-        assert capabilities[f"features.{name}"] == {"access": "read_only", "type": "boolean"}
+        assert capabilities[f"features.{name}"] == {
+            "access": "read_only",
+            "type": "boolean",
+            "local_only": True,
+        }
 
 
 def test_teta_maps_the_values_seen_in_capture_t1() -> None:
@@ -310,24 +316,18 @@ def test_teta_ignores_values_it_does_not_know() -> None:
     assert profile.state_from_dps({"7": True, "39": True}) == {}
 
 
-def test_teta_channel_plan_fits_the_default_range() -> None:
+def test_teta_channel_plan_leaves_out_the_panel_only_functions() -> None:
+    """light, beep, health and cleaning are local_only: no SUPLA channel."""
     expected = [
         ("fan_speed", 2, "level"),
         ("swing", 3, "level"),
-        ("features.beep", 4, "switch"),
-        ("features.cleaning", 5, "switch"),
-        ("features.eco", 6, "switch"),
-        ("features.health", 7, "switch"),
-        ("features.light", 8, "switch"),
-        ("features.quiet", 9, "level"),
+        ("features.eco", 4, "switch"),
+        ("features.quiet", 5, "level"),
     ]
     assert _plan("AC-like-Teta", 16) == (expected, [])
-    slots, warnings = _plan("AC-like-Teta", 8)  # too small: the last two are left out
-    assert slots == expected[:6]
-    assert warnings == [
-        "extra_channel_range_full:features.light",
-        "extra_channel_range_full:features.quiet",
-    ]
+    slots, warnings = _plan("AC-like-Teta", 5)  # too small: quiet is left out
+    assert slots == expected[:3]
+    assert warnings == ["extra_channel_range_full:features.quiet"]
 
 
 def _verification_table(path: Path) -> dict[str, tuple[str, str]]:
@@ -372,3 +372,34 @@ def test_verification_table_without_section_fails(tmp_path: Path) -> None:
     readme.write_text("# no table\n", encoding="utf-8")
     with pytest.raises(ValueError):
         _verification_table(readme)
+
+
+def test_panel_choices_give_a_panel_only_function_a_channel_and_back() -> None:
+    """The panel's choice wins over local_only; the slots the plan gave stay where they were."""
+    profile = ProfileLibrary().get("AC-like-Teta")
+    choices = channel_choice_functions(profile)
+    assert "features.light" in choices and "features.eco" in choices
+    assert not any(name.startswith(("power", "mode", "fan_speed")) for name in choices)
+
+    chosen = with_channel_choices(profile, {"features.light": True, "features.eco": False})
+    assert chosen.datapoints["features.light"].local_only is False
+    assert chosen.datapoints["features.eco"].local_only is True
+    assert profile.datapoints["features.light"].local_only is True  # the library's is untouched
+    allocation = ChannelAllocation("test-ac-1", 0, 16, AllocationStatus.ACTIVE, "t", 1)
+    first, _ = assign_extra_channels(allocation, profile.capabilities())
+    second, _ = assign_extra_channels(first, chosen.capabilities())
+    slots = {slot.function: (slot.offset, slot.kind.value) for slot in second.extra_channels}
+    assert slots["features.eco"] == (4, "switch")  # kept, now inactive
+    assert slots["features.light"] == (6, "switch")  # new, after quiet
+    extras = {
+        item.function: item.active for item in extra_channels_of(second, chosen.capabilities())
+    }
+    assert extras["features.eco"] is False and extras["features.light"] is True
+
+
+def test_panel_choices_that_change_nothing_or_name_no_extra_are_ignored() -> None:
+    profile = ProfileLibrary().get("AC-like-Teta")
+    assert with_channel_choices(profile, {}) is profile
+    assert with_channel_choices(profile, {"features.light": False}) is profile  # as the profile
+    assert with_channel_choices(profile, {"power": False, "features.none": True}) is profile
+    assert channel_choice_functions(ProfileLibrary().get("test-sim-ac")) == []

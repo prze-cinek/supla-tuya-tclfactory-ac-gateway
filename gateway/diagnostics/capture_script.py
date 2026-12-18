@@ -1,8 +1,9 @@
 """The guided script of a capture session: what to set, in which order, from which state.
 
 Every session starts from one known base state (``BASE_STATE``): unit on,
-mode cool, 24 degrees C, fan auto, swing off, turbo, eco, quiet, I FEEL and
-fresh air off. Each item asks for one concrete change from the state left by
+mode cool, 24 degrees C, fan auto, swing off, turbo, eco, quiet, I FEEL,
+health, self-cleaning, gentle wind and fresh air off, display light and beep
+on. Each item asks for one concrete change from the state left by
 the item before, so a window sees one change only, and every function ends
 with a ``restore`` item that brings the unit back to the base state (that
 change is recorded too: it is the other direction of an on/off function and
@@ -63,6 +64,8 @@ DEFAULT_SOURCES = ("smart_life",)
 SOURCE_CHOICES = {"smart_life": ("smart_life",), "remote": ("remote",), "both": SOURCES}
 
 BASE_TEMPERATURE = 24
+# The step of a function the script does not name (``SCRIPT[OTHER]``).
+OTHER = "other"
 
 # The state every function starts from and returns to (shown before the baseline).
 BASE_STATE = (
@@ -95,6 +98,14 @@ def _on_off(function: str) -> tuple[GuideItem, ...]:
     return (
         GuideItem(function, CHANGE, "on", f"{function}_on"),
         GuideItem(function, CHANGE, "off", f"{function}_off", restore=True),
+    )
+
+
+def _off_on(function: str) -> tuple[GuideItem, ...]:
+    """An on/off function that is on in the base state (light, beep)."""
+    return (
+        GuideItem(function, CHANGE, "off", f"{function}_off"),
+        GuideItem(function, CHANGE, "on", f"{function}_on", restore=True),
     )
 
 
@@ -137,10 +148,38 @@ SCRIPT: dict[str, tuple[GuideItem, ...]] = {
     "i_feel": _on_off("i_feel"),
     "fresh": _on_off("fresh"),
     "fresh_fan": _values("fresh_fan", ("low", "medium", "high", "auto"), "off"),
+    # Extras of many models (not only one family): the display light and the
+    # beep are on in the base state, the others off.
+    "light": _off_on("light"),
+    "beep": _off_on("beep"),
+    "health": _on_off("health"),
+    "cleaning": _on_off("cleaning"),
+    "gentle_wind": _on_off("gentle_wind"),
+    # Any function the script does not name: the user changes it and sets it
+    # back; the report shows which DPs changed. ``propose-profile`` leaves it
+    # out (it has no function name).
+    OTHER: (
+        GuideItem(OTHER, CHANGE, None, "other_change"),
+        GuideItem(OTHER, CHANGE, None, "other_restore", restore=True),
+    ),
 }
 
 STEPS = tuple(SCRIPT)
-FEATURE_STEPS = frozenset({"turbo", "eco", "quiet", "i_feel", "fresh", "fresh_fan"})
+FEATURE_STEPS = frozenset(
+    {
+        "turbo",
+        "eco",
+        "quiet",
+        "i_feel",
+        "fresh",
+        "fresh_fan",
+        "light",
+        "beep",
+        "health",
+        "cleaning",
+        "gentle_wind",
+    }
+)
 
 
 def function_key(step: str) -> str:

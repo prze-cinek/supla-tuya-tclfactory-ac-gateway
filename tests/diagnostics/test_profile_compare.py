@@ -6,6 +6,7 @@ test profile. Every value is a fake test value.
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 from typing import Any
@@ -252,3 +253,59 @@ def test_compare_reports_other_dp_and_skips_skipped_steps() -> None:
     assert ("not_checked", "power") in kinds
     assert result.datapoints["power"]["dp"] == "1"
     assert json.dumps([f.to_dict() for f in result.ordered()])
+
+
+MEASURING: dict[str, Any] = {
+    **BASE,
+    "datapoints": {
+        **BASE["datapoints"],
+        "current_temperature": {
+            "dp": "3",
+            "type": "integer",
+            "writable": False,
+            "scale": 2,
+            "confidence": "hypothesis",
+            "physical_confirmation": "none",
+        },
+        "features.light": {"dp": "13", "type": "boolean", "writable": False},
+    },
+}
+
+
+def test_a_read_measurement_counts_as_checked() -> None:
+    """No step sets the room temperature: being in the reads is its check."""
+    power = step("power", False, {"1": True, "3": 2360, "13": True}, {"1": False, "3": 2670})
+    result = compare(MEASURING, {}, [power])
+    found = {f.function: f for f in result.findings}
+    assert found["current_temperature"].kind == "measured"
+    assert found["current_temperature"].values == ("2360", "2670")
+    assert found["current_temperature"].detail == "2"  # before and after
+    entry = result.datapoints["current_temperature"]
+    assert entry["confidence"] == "device_read"
+    assert entry["physical_confirmation"] == "read"
+    assert entry["writable"] is False
+    # a read-only switch that never changed is still not checked
+    assert found["features.light"].kind == "not_checked"
+
+
+def test_a_measurement_not_in_any_read_stays_not_checked() -> None:
+    power = step("power", False, {"1": True}, {"1": False})
+    result = compare(MEASURING, {}, [power])
+    kinds = {f.function: f.kind for f in result.findings}
+    assert kinds["current_temperature"] == "not_checked"
+    assert result.datapoints["current_temperature"]["confidence"] == "hypothesis"
+
+
+def test_a_measurement_keeps_a_higher_level_and_ignores_text_values() -> None:
+    base = copy.deepcopy(MEASURING)
+    base["datapoints"]["current_temperature"]["confidence"] = "device_schema"
+    base["datapoints"]["current_temperature"]["physical_confirmation"] = "read"
+    one = step("power", False, {"1": True, "3": 2400}, {"1": False})
+    text = step("power", True, {"1": False, "3": "n/a"}, {"1": True}) | {"after": None}
+    result = compare(base, {}, [one, text])
+    found = {f.function: f for f in result.findings}
+    assert found["current_temperature"].values == ("2400",)
+    assert result.datapoints["current_temperature"]["confidence"] == "device_schema"
+    assert [f.kind for f in result.ordered()].index("measured") < [
+        f.kind for f in result.ordered()
+    ].index("not_checked")

@@ -25,7 +25,7 @@ CSP = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 
 def _path(path: str) -> str:
     return "/api/v1" + path.replace("{id}", DEVICE_ID).replace(
         "{capture_id}", "00000000-0000-4000-8000-000000000000"
-    )
+    ).replace("{name}", "gateway-backup-20261218-120000.gwbk")
 
 
 async def _call(harness: Harness, method: str, path: str) -> int:

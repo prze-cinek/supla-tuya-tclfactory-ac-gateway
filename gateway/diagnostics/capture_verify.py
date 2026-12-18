@@ -18,7 +18,7 @@ degrees C for the temperature, value names for enums).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 from gateway.diagnostics.capture_script import (
@@ -101,15 +101,51 @@ def _item(
     )
 
 
+def chosen_functions(profile: DeviceProfile, names: Collection[str] | None) -> list[str]:
+    """The settable functions of ``profile`` to verify: all, or only ``names``.
+
+    A name may drop the ``features.`` prefix (``light`` is ``features.light``).
+    Names of functions that cannot be set (the room temperature) are left
+    out; a name the profile does not have raises ``ValueError``, and so does
+    a choice that leaves nothing to verify.
+    """
+    settable_names = functions_of(profile)
+    if names is None:
+        return settable_names
+    wanted: set[str] = set()
+    unknown: list[str] = []
+    for raw in names:
+        name = raw.strip()
+        if name in profile.datapoints:
+            wanted.add(name)
+        elif f"features.{name}" in profile.datapoints:
+            wanted.add(f"features.{name}")
+        else:
+            unknown.append(name)
+    if unknown:
+        raise ValueError(",".join(unknown))
+    chosen = [name for name in settable_names if name in wanted]
+    if not chosen:
+        raise ValueError(",".join(sorted(wanted)) or "-")
+    return chosen
+
+
 def verify_items(
-    profile: DeviceProfile, sources: Sequence[str]
+    profile: DeviceProfile,
+    sources: Sequence[str],
+    functions: Collection[str] | None = None,
 ) -> tuple[tuple[str, GuideItem], ...]:
-    """The verify script for ``profile``, once per source (``gateway`` last)."""
+    """The verify script for ``profile``, once per source (``gateway`` last).
+
+    ``functions`` limits the script to these functions (``chosen_functions``),
+    for example the ones a comparison found not checked.
+    """
     items: list[tuple[str, GuideItem]] = []
+    names = chosen_functions(profile, functions)
     ordered = [s for s in sources if s != GATEWAY] + [s for s in sources if s == GATEWAY]
     for source in ordered:
         write = source == GATEWAY
-        for name in functions_of(profile):
+        for name in names:
             mapping = profile.datapoints[name]
             if write and mapping.access is not Access.WRITABLE:
                 continue

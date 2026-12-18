@@ -53,7 +53,7 @@ import yaml
 
 from gateway.diagnostics.anonymize import load_schema
 from gateway.diagnostics.capture import CAPTURE_KIND, STEPS
-from gateway.diagnostics.capture_script import function_key, step_name
+from gateway.diagnostics.capture_script import OTHER, function_key, step_name
 from gateway.diagnostics.context import CliContext
 from gateway.diagnostics.energy import COUNTER, POWER, EnergyReport, analyze
 from gateway.diagnostics.errors import EXIT_OK, DeviceError, UsageError
@@ -302,7 +302,8 @@ class ProposalBuilder:
 
     def build(self) -> Proposal:
         for step in STEPS:
-            self._from_capture(step)
+            if step != OTHER:  # no function name: the report shows its DPs
+                self._from_capture(step)
         self._from_schema()
         self._energy()
         return self.result

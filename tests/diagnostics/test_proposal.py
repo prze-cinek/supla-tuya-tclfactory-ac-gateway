@@ -15,6 +15,7 @@ import yaml
 from core.conftest import FakeClock
 
 from diagnostics.conftest import FakeAdmin, Session, make_context
+from gateway.diagnostics.capture_script import SCRIPT, STEPS, function_key
 from gateway.diagnostics.context import CliContext
 from gateway.diagnostics.errors import DeviceError, UsageError
 from gateway.diagnostics.proposal import ProposeOptions, consistent_pairs, run_propose
@@ -291,3 +292,41 @@ def test_validate_profile_on_a_snapshot(ctx: tuple[CliContext, Session], tmp_pat
     issues = validate_file(path, snapshot, terms=TERMS)
     assert sorted(issue.field for issue in issues) == ["datapoints.fan_speed", "datapoints.mode"]
     assert "AC-like-Snap.yaml: OK" in session.out.getvalue()
+
+
+def test_extras_of_any_model_and_the_other_step(
+    ctx: tuple[CliContext, Session], tmp_path: Path
+) -> None:
+    """light, beep, health, cleaning, gentle wind become features; "other" never does."""
+    context, _ = ctx
+    base = {**BASE_B, "13": True, "16": True, "26": False, "105": False}
+    steps = [
+        *family_b_steps(),
+        step("light", "off", base, {"13": False}),
+        step("light", "on", {**base, "13": False}, {"13": True}),
+        step("beep", "off", base, {"16": False}),
+        step("health", "on", base, {"26": True}),
+        step("gentle_wind", "on", base, {"105": True}),
+        step("other", None, base, {"105": True}),
+        step("other", None, {**base, "105": True}, {"105": False}),
+    ]
+    path = capture_file(tmp_path, FAMILY_B, steps, base)
+    points = propose(context, tmp_path, [path])["datapoints"]
+    assert points["features.light"]["dp"] == "13"
+    assert points["features.light"]["type"] == "boolean"
+    assert points["features.beep"]["dp"] == "16"
+    assert points["features.health"]["dp"] == "26"
+    assert points["features.gentle_wind"]["dp"] == "105"
+    assert "other" not in points and "features.other" not in points
+    # cleaning was not in the session: no entry from nothing
+    assert "features.cleaning" not in points
+
+
+def test_new_steps_have_texts_and_the_right_base_order() -> None:
+    assert SCRIPT["light"][0].target == "off" and SCRIPT["light"][-1].restore
+    assert SCRIPT["health"][0].target == "on"
+    assert [item.instruction for item in SCRIPT["other"]] == ["other_change", "other_restore"]
+    assert STEPS[-1] == "other"
+    for name in ("light", "beep", "health", "cleaning", "gentle_wind"):
+        assert function_key(name) == f"features.{name}"
+    assert function_key("other") == "other"

@@ -147,7 +147,7 @@ def test_full_script_length_per_source() -> None:
     through_baseline(capture)
     prompt = capture.sub_step_started(snap(FIRST)).prompt
     single = sum(len(items) for items in SCRIPT.values())
-    assert prompt is not None and prompt.total_steps == single == 41
+    assert prompt is not None and prompt.total_steps == single == 53
     both = engine(STEPS, sources=("remote", "smart_life"))
     through_baseline(both)
     assert len(both.items) == 2 * single

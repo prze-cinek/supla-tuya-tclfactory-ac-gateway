@@ -43,6 +43,57 @@ back to `INFO` afterwards.
 <!-- section: backup -->
 ## Backup and restore
 
+### Encrypted backup from the running gateway
+
+The gateway makes the backup itself, while it runs, encrypted with a
+password you choose (12-128 characters; scrypt and AES-GCM). The password is
+never stored: keep it apart from the file, without it the backup cannot be
+opened. A backup holds `supla/` (GUID, AUTHKEY, registered channels),
+`channels.json`, `secrets/` (with `store.key`, unless you set a store
+password: then the restored store needs the same
+`GATEWAY_SECRET_STORE_PASSWORD`), `config/devices.panel.yaml`,
+`device-settings.json`, `device-images/`, `device-dps.json` and `profiles/`.
+Optional: the temperature history and `diagnostics/`. Never in it: logs,
+earlier backups, the panel session key (everyone logs in again after a
+restore).
+
+- Panel: S5 "Diagnostics", "Gateway backup" at the bottom. The last three
+  backups stay in `data/backups/` with a download link; download one and
+  keep it off this machine.
+- Command line:
+
+```bash
+docker exec -it supla-tuya-gateway gateway backup create --history
+docker exec supla-tuya-gateway gateway backup list
+```
+
+  `--diagnostics` adds the diagnostics sessions, `--output <file>` writes
+  elsewhere, `--password-file <file>` reads the password from the file's
+  first line instead of asking.
+
+Check a backup (it opens and every file matches its checksum):
+
+```bash
+docker exec -it supla-tuya-gateway gateway backup verify --file /data/backups/<file>
+```
+
+Restore: copy the file into the data folder (e.g. `data/backups/`), then:
+
+```bash
+docker exec -it supla-tuya-gateway gateway backup restore --file /data/backups/<file> --confirm
+docker compose restart
+```
+
+`restore` checks the whole backup and stages it in `data/restore-pending/`;
+nothing changes until the restart. At its start the gateway puts every entry
+of the backup in place before it opens any file, moves the entries it
+replaces to `data/restore-previous-<time>/` (remove that folder once all is
+well) and logs `data restored from the backup of ...`. Entries the backup
+does not have stay as they are. On a new machine: start the container once
+(it makes an empty `data/`), stage the backup, restart.
+
+### Archive of the data folder from the host
+
 A backup of `data/` holds the SUPLA identity (GUID and AUTHKEY), the
 encrypted key store with the key that opens it (`secrets/store.key`, unless
 you set a store password) and the panel session key. Keep it private and

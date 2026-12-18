@@ -1,7 +1,8 @@
 // S7 DevicesScreen (WF6, WF7, BR6.1-BR6.5): the device list with removal of
 // panel devices, reserved channel ranges and the add wizard. "Ustawienia"
-// opens a row below the device: its name and its picture (JPG, PNG, SVG or a
-// DXF drawing that the gateway turns into SVG).
+// opens a row below the device: its name, its picture (JPG, PNG, SVG or a
+// DXF drawing that the gateway turns into SVG) and which extra functions get a
+// SUPLA channel (the rest stay in the panel only).
 
 import { openConfirmDialog } from "../components/dialog.js";
 import { h, icon, render, uid } from "../components/dom.js";
@@ -20,6 +21,7 @@ import { openAddDeviceWizard } from "./add-device.js";
 /** @typedef {import("../context.js").Screen} Screen */
 /** @typedef {import("../types.js").AppState} AppState */
 /** @typedef {import("../types.js").Device} Device */
+/** @typedef {import("../types.js").SuplaChannelChoice} SuplaChannelChoice */
 /** @typedef {{ device_id: string, channel_range?: { first: number, size: number }, active?: boolean }} ReservationItem */
 /** @typedef {{ profile_id: string, diagnostic_only?: boolean }} ProfileItem */
 
@@ -262,7 +264,16 @@ export function createDevicesScreen(ctx) {
     /** @param {AppState} state */
     update(state) {
       const next = JSON.stringify(
-        state.devices.map((d) => [d.id, d.name, d.address, d.profile_id, d.origin, d.image?.version ?? "", d.file_name ?? ""]),
+        state.devices.map((d) => [
+          d.id,
+          d.name,
+          d.address,
+          d.profile_id,
+          d.origin,
+          d.image?.version ?? "",
+          d.file_name ?? "",
+          (d.supla_channels ?? []).map((item) => `${item.function}:${item.enabled}`).join(","),
+        ]),
       );
       if (next === signature) {
         return;
@@ -319,7 +330,7 @@ export function pictureError(i18n, result) {
 }
 
 /**
- * The settings of one device: the name and the picture.
+ * The settings of one device: the name, the picture and the SUPLA channels.
  * @param {AppContext} ctx
  * @param {string} deviceId
  * @returns {DeviceSettings}
@@ -402,6 +413,22 @@ function createDeviceSettings(ctx, deviceId) {
     dirty = true;
   });
   fileInput.addEventListener("change", () => void sendPicture());
+  const channelsHintId = uid("settings-channels");
+  /** @type {Map<string, HTMLInputElement>} */
+  const channelBoxes = new Map();
+  const channelList = h("div", { class: "settings-channel-list" });
+  const channels = h(
+    "fieldset",
+    {
+      class: "settings-channels",
+      "aria-describedby": channelsHintId,
+      "data-testid": "settings-supla-channels",
+      hidden: true,
+    },
+    h("legend", { class: "field-label", text: i18n.t("devices.supla_channels") }),
+    h("p", { class: "field-hint", id: channelsHintId, text: i18n.t("devices.supla_channels_hint") }),
+    channelList,
+  );
   const el = h(
     "div",
     { class: "device-settings", role: "group", "aria-labelledby": headingId, "data-testid": "device-settings" },
@@ -423,6 +450,7 @@ function createDeviceSettings(ctx, deviceId) {
         removePicture,
       ),
     ),
+    channels,
     status,
   );
 
@@ -497,6 +525,80 @@ function createDeviceSettings(ctx, deviceId) {
     fileInput.focus();
   }
 
+  /**
+   * The SUPLA channel of one extra: `null` when the choice is the profile's own.
+   * @param {SuplaChannelChoice} choice
+   * @param {HTMLInputElement} box
+   */
+  async function saveChannel(choice, box) {
+    const enabled = box.checked;
+    const name = i18n.functionName(choice.function);
+    box.disabled = true;
+    const result = await ctx.api.post(`${base}/supla-channels`, {
+      function: choice.function,
+      enabled: enabled === choice.default ? null : enabled,
+    });
+    box.disabled = false;
+    if (!result.ok) {
+      box.checked = !enabled;
+      say(i18n.error(result.code), true);
+      return;
+    }
+    const saved = /** @type {Device | undefined} */ (result.data);
+    if (saved?.supla_channels) {
+      updateChannels(saved.supla_channels);  // at once; the device list follows from the stream
+    }
+    const text = i18n.t(enabled ? "devices.supla_channel_on" : "devices.supla_channel_off", { function: name });
+    say(text);
+    ctx.announce(text);
+  }
+
+  /** @param {SuplaChannelChoice[]} choices */
+  function updateChannels(choices) {
+    channels.hidden = choices.length === 0;
+    const names = choices.map((choice) => choice.function).join("\n");
+    if (names !== [...channelBoxes.keys()].join("\n")) {
+      channelBoxes.clear();
+      render(channelList, () =>
+        choices.map((choice) => {
+          const box = /** @type {HTMLInputElement} */ (
+            h("input", {
+              type: "checkbox",
+              "data-testid": `settings-supla-${choice.function}`,
+              "data-key": `supla-${choice.function}`,
+            })
+          );
+          box.addEventListener("change", () => {
+            const current = (device?.supla_channels ?? []).find((item) => item.function === choice.function);
+            void saveChannel(current ?? choice, box);
+          });
+          channelBoxes.set(choice.function, box);
+          return h(
+            "label",
+            { class: "checkbox" },
+            box,
+            h("span", { text: i18n.functionName(choice.function) }),
+            h("span", { class: "field-hint settings-channel-default" }),
+          );
+        }),
+      );
+    }
+    for (const choice of choices) {
+      const box = channelBoxes.get(choice.function);
+      if (!box) {
+        continue;
+      }
+      if (!box.disabled) {
+        box.checked = choice.enabled;
+      }
+      const note = /** @type {HTMLElement} */ (box.parentElement?.querySelector(".settings-channel-default"));
+      note.textContent =
+        choice.enabled === choice.default
+          ? ""
+          : i18n.t(choice.default ? "devices.supla_channel_default_on" : "devices.supla_channel_default_off");
+    }
+  }
+
   return {
     el,
     update(next) {
@@ -520,6 +622,7 @@ function createDeviceSettings(ctx, deviceId) {
       noPicture.hidden = image !== null;
       removePicture.hidden = image === null;
       source.textContent = image?.source === "dxf" ? i18n.t("devices.picture_from_dxf") : "";
+      updateChannels(next.supla_channels ?? []);
     },
     focus() {
       if (device) {

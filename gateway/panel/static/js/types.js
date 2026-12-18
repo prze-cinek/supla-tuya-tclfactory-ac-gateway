@@ -13,6 +13,11 @@
  * @typedef {{ command_id: string, source?: string, changes?: Record<string, unknown> }} PendingCommand
  * @typedef {{ field: string, value: string, expected: string }} ConfigError
  * @typedef {{ type: string, version: string, source: string }} DeviceImage
+ * @typedef {{ function: string, enabled: boolean, default: boolean }} SuplaChannelChoice
+ * @typedef {{
+ *   since: string, baseline_since: string, protocol_before: string | null, protocol_now: string | null,
+ *   added: string[], missing: string[], missing_functions: string[], unknown_added: string[]
+ * }} DpChange
  * @typedef {{
  *   id: string,
  *   name: string,
@@ -31,7 +36,9 @@
  *   last_change_source?: string,
  *   last_change_at?: string | null,
  *   image?: DeviceImage | null,
- *   file_name?: string | null
+ *   file_name?: string | null,
+ *   supla_channels?: SuplaChannelChoice[],
+ *   dp_change?: DpChange | null
  * }} Device
  *
  * @typedef {{

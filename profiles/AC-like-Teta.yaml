@@ -25,7 +25,8 @@
 #   the fan speed did not change;
 # - features.light (13), features.beep (16), features.health (26),
 #   features.cleaning (27): only in the local read of T1 (their meaning comes
-#   from the cloud schema), not changed in T1, so read only.
+#   from the cloud schema), not changed in T1, so read only. They are
+#   local_only: shown in the panel, no SUPLA channel (not needed there).
 # No write of the gateway was checked yet: every write is
 # REQUIRES_PHYSICAL_DEVICE until a verify session with writes.
 # Left out: DP 39 (fresh air valve in the cloud schema, not in the local
@@ -117,23 +118,27 @@ datapoints:
     dp: "13"
     type: boolean
     writable: false
+    local_only: true
     confidence: device_read
     physical_confirmation: read
   features.beep:
     dp: "16"
     type: boolean
     writable: false
+    local_only: true
     confidence: device_read
     physical_confirmation: read
   features.health:
     dp: "26"
     type: boolean
     writable: false
+    local_only: true
     confidence: device_read
     physical_confirmation: read
   features.cleaning:
     dp: "27"
     type: boolean
     writable: false
+    local_only: true
     confidence: device_read
     physical_confirmation: read

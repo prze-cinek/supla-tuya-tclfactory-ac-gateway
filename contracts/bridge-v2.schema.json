@@ -51,7 +51,8 @@
           "values": {"type": "array", "items": {"type": "string"}},
           "minimum": {"type": "number"},
           "maximum": {"type": "number"},
-          "step": {"type": "number"}
+          "step": {"type": "number"},
+          "local_only": {"type": "boolean", "description": "true: panel only, no SUPLA channel (the channel plan leaves it out)."}
         }
       }
     },

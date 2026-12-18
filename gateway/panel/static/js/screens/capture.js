@@ -58,6 +58,7 @@ const FINDING_TONES = {
   write_not_seen: "warn",
   write_confirmed: "ok",
   read_confirmed: "ok",
+  measured: "ok",
   other_dp: "warn",
   new_function: "info",
   energy: "info",
@@ -84,6 +85,19 @@ export function resultTone(result) {
     return "warn";
   }
   return "ok";
+}
+
+/**
+ * The functions a comparison found not checked, for a verify session of
+ * only these (none without a base profile: there is nothing to verify).
+ * @param {{ base_profile_id?: string | null, findings: { kind: string, function: string }[] } | null} proposal
+ * @returns {string[]}
+ */
+export function uncheckedFunctions(proposal) {
+  if (!proposal?.base_profile_id) {
+    return [];
+  }
+  return proposal.findings.filter((item) => item.kind === "not_checked").map((item) => item.function);
 }
 
 /**
@@ -182,7 +196,7 @@ export function guideText(t, instruction, target, options) {
     const group = /** @type {Record<string, string>} */ (VALUE_GROUPS)[fn];
     value = group ? label(group, String(target ?? "")) : String(target ?? "");
   }
-  return t(`capture_guide.${instruction}`, { value, function: fn ? label("function", fn) : "" });
+  return t(`capture_guide.${instruction}`, { value, function: fn ? label("function", fn.replace(/^features\./, "")) : "" });
 }
 
 /**
@@ -213,6 +227,8 @@ export function createCaptureScreen(ctx, params) {
   let tickTimer = null;
   /** @type {CaptureProposal | null} */
   let proposal = null;
+  /** Functions for the next verify session only (from "check only these"). @type {string[] | null} */
+  let only = null;
 
   /** @returns {string} */
   function deviceName() {
@@ -296,7 +312,7 @@ export function createCaptureScreen(ctx, params) {
   /** @param {CaptureSession["results"][number]} result */
   function resultLine(result) {
     const how = i18n.t(`capture.with.${result.source}`);
-    return `${i18n.value("function", result.function)} · ${how}: ${resultText(result)}`;
+    return `${i18n.functionName(result.function)} · ${how}: ${resultText(result)}`;
   }
 
   /**
@@ -325,10 +341,15 @@ export function createCaptureScreen(ctx, params) {
     busy = true;
     draw();
     const body = startBody(mode, source, readToo, ctx.store.get().prefs.lang);
+    if (only) {
+      body.functions = only;
+    }
     const result = await ctx.api.post(`/diagnostics/${segment(deviceId)}/capture`, body);
     busy = false;
+    only = null;
     if (result.ok) {
       notice = null;
+      proposal = null;
       setSession(result.data);
       return;
     }
@@ -336,6 +357,8 @@ export function createCaptureScreen(ctx, params) {
       notice = i18n.t("capture.active");
     } else if (result.status === 422 && result.field === "no_profile") {
       notice = i18n.t("capture.no_profile");
+    } else if (result.status === 422 && result.field === "functions") {
+      notice = i18n.t("capture.compare.nothing_to_verify");
     } else {
       notice = i18n.error(result.code);
     }
@@ -544,7 +567,7 @@ export function createCaptureScreen(ctx, params) {
           "data-testid": "capture-step-counter",
           text: i18n.t("capture.step_of", { n: Math.max(current.step, 0), m: current.total_steps }),
         }),
-        prompt ? h("span", { class: "badge badge-function", text: i18n.value("function", prompt.function) }) : null,
+        prompt ? h("span", { class: "badge badge-function", text: i18n.functionName(prompt.function) }) : null,
       ),
       h("progress", {
         max: String(Math.max(current.total_steps, 1)),
@@ -886,7 +909,7 @@ export function createCaptureScreen(ctx, params) {
                     h(
                       "tr",
                       {},
-                      h("td", { text: i18n.value("function", result.function) }),
+                      h("td", { text: i18n.functionName(result.function) }),
                       h("td", { text: i18n.t(`capture.with.${result.source === "gateway" ? "gateway" : result.source}`) }),
                       h("td", {}, h("span", { class: "result-cell" }, resultBadge(result), h("span", { text: resultText(result) }))),
                     ),
@@ -897,6 +920,20 @@ export function createCaptureScreen(ctx, params) {
       ),
       ...(current.file ? proposalView(current) : []),
     ];
+  }
+
+  /**
+   * A new verify session for only these functions (a read check with the
+   * source chosen before; nothing is written by the gateway).
+   * @param {string[]} names
+   */
+  async function verifyOnly(names) {
+    if (busy) {
+      return;
+    }
+    mode = "verify";
+    only = names;
+    await start();
   }
 
   async function compareWithProfile() {
@@ -915,6 +952,28 @@ export function createCaptureScreen(ctx, params) {
       notice = i18n.error(result.code);
     }
     draw();
+  }
+
+  /** The "check only what is not checked" offer under the findings. @returns {HTMLElement | null} */
+  function uncheckedView() {
+    const names = uncheckedFunctions(proposal);
+    if (names.length === 0) {
+      return null;
+    }
+    return h(
+      "div",
+      { class: "verify-only", "data-testid": "capture-verify-only" },
+      h("p", { text: i18n.t("capture.compare.unchecked_lead", { count: names.length }) }),
+      h("button", {
+        type: "button",
+        class: "btn btn-primary",
+        "data-key": "capture-verify-only",
+        "data-testid": "capture-verify-only-button",
+        disabled: busy,
+        text: i18n.t("capture.compare.unchecked_button"),
+        onclick: () => void verifyOnly(names),
+      }),
+    );
   }
 
   /**
@@ -963,7 +1022,7 @@ export function createCaptureScreen(ctx, params) {
                   h("span", { class: `badge badge-${tone}`, text: i18n.t(`capture.finding.${finding.kind}`) }),
                   h("span", {
                     text: i18n.t(`capture.compare.${finding.kind}`, {
-                      function: i18n.value("function", finding.function),
+                      function: i18n.functionName(finding.function),
                       values: finding.values.join(", ") || "-",
                       detail: finding.detail || "-",
                     }),
@@ -974,6 +1033,7 @@ export function createCaptureScreen(ctx, params) {
         proposal.issues.length > 0
           ? h("p", { class: "notice" }, icon("alert-triangle"), h("span", { text: i18n.t("capture.compare.issues", { issues: proposal.issues.join("; ") }) }))
           : null,
+        uncheckedView(),
         h("p", { class: "fine-print", text: i18n.t("capture.compare.hint") }),
         h(
           "a",

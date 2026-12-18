@@ -63,6 +63,29 @@ components:
         last_change_at: {type: ["string", "null"], format: date-time}
         image: {type: ["object", "null"], description: "The device picture: type png, jpg or svg; version (changes with the file); source png, jpg, svg or dxf", properties: {type: {enum: [png, jpg, svg]}, version: {type: string}, source: {enum: [png, jpg, svg, dxf]}}}
         file_name: {type: ["string", "null"], description: "A gateway.yaml device renamed in the panel: its name in the file"}
+        supla_channels:
+          type: array
+          description: "Extra functions (features.*) that may have a SUPLA channel: enabled now, and the default of the profile (local_only false)"
+          items: {type: object, required: [function, enabled, default], properties: {function: {type: string}, enabled: {type: boolean}, default: {type: boolean}}}
+        dp_change:
+          type: ["object", "null"]
+          description: "The device reports another set of DPs or another protocol than its baseline, the same in 3 full reads in a row (e.g. after a firmware update); null when unchanged"
+          properties:
+            since: {type: string, format: date-time}
+            baseline_since: {type: string, format: date-time}
+            protocol_before: {type: ["string", "null"]}
+            protocol_now: {type: ["string", "null"]}
+            added: {type: array, items: {type: string}}
+            missing: {type: array, items: {type: string}}
+            missing_functions: {type: array, items: {type: string}, description: "profile functions whose DP is missing"}
+            unknown_added: {type: array, items: {type: string}, description: "added DPs the profile does not know"}
+    Backup:
+      type: object
+      required: [name, size, url]
+      properties:
+        name: {type: string}
+        size: {type: integer}
+        url: {type: string}
     Status:
       type: object
       properties:
@@ -417,6 +440,42 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
         "409": {description: "panel_file_unusable"}
         "422": {description: "validation_error (empty, longer than 64 characters, control characters; null for a panel device)"}
+  /devices/{id}/supla-channels:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      summary: "Give an extra function (features.*) a SUPLA channel or keep it in the panel only; null follows the profile's local_only. Kept in data/device-settings.json; the device is rebuilt with the new channel plan, a new channel restarts the SUPLA process, a removed one stays registered and inactive (password only)"
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [function, enabled], properties: {function: {type: string, minLength: 1, maxLength: 64}, enabled: {type: ["boolean", "null"]}}}}}}
+      responses:
+        "200": {description: "the device", content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {description: "validation_error (field function: not an extra of the device's profile; field enabled: not true, false or null)"}
+  /devices/{id}/dp-baseline:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      summary: "Accept a changed DP set: it becomes the device's baseline and dp_change goes (password only)"
+      responses:
+        "200": {description: "the device", content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {description: "validation_error (field device_id: the device has no DP change)"}
+  /backups:
+    get:
+      summary: "The encrypted backups kept in /data/backups (the newest three), newest first (password only)"
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {type: object, properties: {backups: {type: array, items: {$ref: "#/components/schemas/Backup"}}}}}}}
+    post:
+      summary: "Make an encrypted backup of /data (format GWBK 1: scrypt and AES-GCM). The password is never stored; without it the file cannot be opened. Restore with gateway backup restore (password only)"
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [password], properties: {password: {type: string, minLength: 12, maxLength: 128}, history: {type: boolean, default: false}, diagnostics: {type: boolean, default: false}}}}}}
+      responses:
+        "201": {description: "the backup", content: {application/json: {schema: {allOf: [{$ref: "#/components/schemas/Backup"}, {type: object, properties: {created_at: {type: string}, files: {type: integer}, entries: {type: array, items: {type: string}}, secret_store: {enum: [keyfile, password, none]}}}]}}}}
+        "409": {description: "busy: a backup is being made"}
+        "422": {description: "validation_error (field password, history or diagnostics)"}
+  /backups/{name}:
+    parameters: [{name: name, in: path, required: true, schema: {type: string, pattern: "^gateway-backup-[0-9]{8}-[0-9]{6}\\.gwbk$"}}]
+    get:
+      summary: "Download one backup (application/octet-stream, attachment) (password only)"
+      responses:
+        "200": {description: ok, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+        "404": {description: "not_found"}
   /devices/{id}/image:
     parameters: [{$ref: "#/components/parameters/id"}]
     get:
@@ -561,7 +620,7 @@ paths:
     parameters: [{$ref: "#/components/parameters/id"}]
     post:
       summary: "Start the capture wizard (password only)"
-      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {language: {enum: [en, pl]}, mode: {enum: [discover, verify, energy], default: discover}, source: {enum: [smart_life, remote, both, none], default: smart_life, description: "none only for verify with write"}, write: {type: boolean, default: false, description: "verify only: the gateway also writes each writable value of the profile (422 field no_profile without a usable profile)"}}}}}}
+      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {language: {enum: [en, pl]}, mode: {enum: [discover, verify, energy], default: discover}, source: {enum: [smart_life, remote, both, none], default: smart_life, description: "none only for verify with write"}, write: {type: boolean, default: false, description: "verify only: the gateway also writes each writable value of the profile (422 field no_profile without a usable profile)"}, functions: {type: array, maxItems: 64, minItems: 1, items: {type: string, minLength: 1, maxLength: 64}, description: "verify only: check only these functions of the profile (features. may be left out); functions that cannot be set are skipped; 422 field functions for an unknown name or when nothing is left"}}}}}}
       responses:
         "201": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/CaptureSession"}}}}
         "404": {$ref: "#/components/responses/Error"}

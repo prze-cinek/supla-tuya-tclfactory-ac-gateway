@@ -17,10 +17,12 @@ import json
 import logging
 import re
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any, Protocol
 
 from aiohttp import web
 
+from gateway.backup import BackupInfo, BackupOptions
 from gateway.core import (
     ConfirmIdMismatchError,
     ConflictActiveIdError,
@@ -173,6 +175,18 @@ class PanelCore(Protocol):
 
     async def rename_device(self, device_id: str, name: str | None) -> DeviceConfigView: ...
 
+    async def set_supla_channel(
+        self, device_id: str, function: str, enabled: bool | None
+    ) -> DeviceConfigView: ...
+
+    async def accept_dp_change(self, device_id: str) -> DeviceConfigView: ...
+
+    async def create_backup(self, password: str, options: BackupOptions) -> BackupInfo: ...
+
+    def backups(self) -> list[tuple[str, int]]: ...
+
+    def backup_file(self, name: str) -> Path | None: ...
+
     async def set_device_image(self, device_id: str, fmt: str, data: bytes) -> DeviceConfigView: ...
 
     async def remove_device_image(self, device_id: str) -> DeviceConfigView: ...
@@ -226,6 +240,7 @@ _EXACT_FIELDS: Mapping[str, str] = {
     "connection.protocol_version": "protocol_version",
     "device_id": "device_id",
     "local_key": "local_key",
+    "function": "function",
 }
 _PROFILE_FILE_RE = re.compile(r".*/[A-Za-z0-9._-]+\.yaml")
 _PROFILE_LABEL_RE = re.compile(r"profile [A-Za-z0-9._-]+")
@@ -336,6 +351,8 @@ def device_dto(
         "last_change_at": view.last_change_at if view else None,
         "image": config.image if config else None,
         "file_name": config.file_name if config else None,
+        "supla_channels": [dict(item) for item in config.supla_channels] if config else [],
+        "dp_change": config.dp_change if config else None,
     }
 
 

@@ -43,11 +43,22 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from gateway import __version__
+from gateway.backup import (
+    BACKUPS_DIR,
+    BackupInfo,
+    BackupOptions,
+    backup_name,
+    create_backup,
+    list_backups,
+    prune_backups,
+)
 from gateway.bridge import (
     BRIDGE_SNAPSHOT_TOO_LARGE,
     ENTRY_MAX_BYTES,
@@ -57,6 +68,7 @@ from gateway.bridge import (
 )
 from gateway.clock import Clock, RandomSource, SystemClock, system_random
 from gateway.device_settings import NAME_MAX, DeviceNameError, DeviceSettingsStore, clean_name
+from gateway.dp_watch import DpChange, DpWatchStore
 from gateway.history import (
     FLUSH_S,
     HISTORY_FILE,
@@ -78,12 +90,15 @@ from gateway.observability.status import (
     registration_hint,
 )
 from gateway.profiles.library import (
+    DeviceProfile,
     ProfileError,
     ProfileLibrary,
     ProfileSource,
+    channel_choice_functions,
     check_transport,
     parse_profile,
     validate_profile,
+    with_channel_choices,
 )
 from gateway.registry.channels import (
     EXTRA_CHANNEL_STORE_FAILED,
@@ -158,6 +173,7 @@ HISTORY_SOURCE = "history"
 
 YAML_DEFINED = "device defined in gateway.yaml; edit the file and restart"
 DEVICE_SETTINGS_SOURCE = "device_settings"
+DP_WATCH_SOURCE = "dp_watch"
 REGISTERED_CHANNELS_FILE = "channels-registered.json"
 FIXED_CHANNEL_OFFSETS = 2
 """Offsets 0 (HVAC) and 1 (thermometer) are planned apart from the extra channels."""
@@ -262,6 +278,11 @@ class DeviceConfigView:
     """Kind, version and source of the device's picture (panel), ``None`` without one."""
     file_name: str | None = None
     """For a ``gateway.yaml`` device renamed in the panel: the name in the file."""
+    dp_change: dict[str, Any] | None = None
+    """The device's DP set or protocol changed since its baseline (``dp_watch``)."""
+    supla_channels: tuple[dict[str, Any], ...] = ()
+    """``features.*`` that may have a SUPLA channel: ``function``, ``enabled``
+    (now) and ``default`` (as the profile says)."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -277,7 +298,24 @@ class DeviceConfigView:
             "protocol_version": self.protocol_version,
             "image": self.image,
             "file_name": self.file_name,
+            "supla_channels": [dict(item) for item in self.supla_channels],
+            "dp_change": self.dp_change,
         }
+
+
+def _dp_change_dict(change: DpChange, functions: Mapping[str, list[str]]) -> dict[str, Any]:
+    """A ``DpChange`` for the panel; ``functions``: DP id -> profile functions on it."""
+    missing = change.missing
+    return {
+        "since": change.now.since,
+        "baseline_since": change.baseline.since,
+        "protocol_before": change.baseline.protocol_version,
+        "protocol_now": change.now.protocol_version,
+        "added": list(change.added),
+        "missing": list(missing),
+        "missing_functions": sorted({name for dp in missing for name in functions.get(dp, [])}),
+        "unknown_added": [dp for dp in change.added if dp not in functions],
+    }
 
 
 @dataclass(frozen=True)
@@ -410,6 +448,9 @@ class CoreRuntime:
         """Temperature and humidity history (``data/history.sqlite3``); ``None`` when off."""
         self._history_task: asyncio.Task[None] | None = None
         self.device_settings = DeviceSettingsStore(paths.data_dir)
+        self.dp_watch = DpWatchStore(paths.data_dir)
+        self._background: set[asyncio.Task[None]] = set()
+        self._backup_lock = asyncio.Lock()
         """Names given in the panel to ``gateway.yaml`` devices and device pictures."""
         self._file_names: dict[str, str] = {}
         self._journal_task: asyncio.Task[None] | None = None
@@ -463,6 +504,7 @@ class CoreRuntime:
             LOG.warning("data subdirectories cannot be created error=%s", error.strerror)
         await self._open_history()
         await self._load_device_settings()
+        await self._load_dp_watch()
         config = self._named(config)
         self.config = config
         if config.panel_file_error is not None:
@@ -618,7 +660,7 @@ class CoreRuntime:
             LOG.info("device disabled device=%s", device.device_id)
             return DeviceSpec(device, item.allocation, None, None, ConnectionState.DISABLED)
         try:
-            profile = self._library().get(device.profile_id)
+            profile = self._chosen(device.device_id, self._library().get(device.profile_id))
             issue = issue or check_transport(profile, self._config().transport_kind)
         except ProfileError as error:
             issue = issue or error.issues[0]
@@ -667,6 +709,7 @@ class CoreRuntime:
 
     def start(self) -> None:
         sync = self._sync()
+        sync.status_observer = self._observe_status
         if self.history is not None:
             recorder = JournalRecorder(self.history, self._now_ms)
             sync.command_observer = recorder.on_command
@@ -676,6 +719,8 @@ class CoreRuntime:
             self._history_task = asyncio.create_task(self._record_history())
 
     async def close(self) -> None:
+        if self._background:  # DP watch saves: let them end
+            await asyncio.gather(*self._background, return_exceptions=True)
         for task in (self._history_task, self._journal_task):
             if task is not None:
                 task.cancel()
@@ -907,6 +952,8 @@ class CoreRuntime:
                 protocol_version=self._protocol_version(device.device_id),
                 image=self._image_dict(device.device_id),
                 file_name=self._renamed_from(device),
+                supla_channels=self._channel_choices(device),
+                dp_change=self.dp_change(device.device_id),
             )
             for device in self._devices.values()
         ]
@@ -997,7 +1044,7 @@ class CoreRuntime:
                 [ValidationIssue("profile_id", "a device on a diagnostic profile")],
             )
         try:
-            profile = library.get(profile_id)
+            profile = self._chosen(device_id, library.get(profile_id))
         except ProfileError as error:
             raise CoreValidationError(str(error), list(error.issues)) from None
         issue = check_transport(profile, self._config().transport_kind)
@@ -1249,6 +1296,65 @@ class CoreRuntime:
 
     # --- device name and picture (panel) ---------------------------------------------------
 
+    # --- DP watch: a changed DP set or protocol (firmware update) ----------------------
+
+    async def _load_dp_watch(self) -> None:
+        watch = self.dp_watch
+        try:
+            await self.writer.run(watch.load)
+        except OSError as error:
+            LOG.warning("device DP watch not read error=%s", error)
+        self.report_problem(DP_WATCH_SOURCE, watch.problem)
+
+    def _observe_status(self, device_id: str, dps: Mapping[str, Any], protocol: str | None) -> None:
+        if device_id not in self._devices:
+            return
+        at = self.clock.now().astimezone(UTC).isoformat(timespec="seconds")
+        if self.dp_watch.observe(device_id, dps.keys(), protocol, at):
+            self._save_dp_watch(device_id)
+
+    def _save_dp_watch(self, device_id: str) -> None:
+        async def save() -> None:
+            try:
+                await self.writer.run(self.dp_watch.save)
+            except OSError as error:
+                LOG.warning("device DP watch not saved error=%s", error)
+            if self.sync is not None and self.sync.knows(device_id):
+                self.sync.publish_updated(device_id)
+
+        task = asyncio.create_task(save())
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    def dp_change(self, device_id: str) -> dict[str, Any] | None:
+        """The device's DP change for the panel, with the functions it touches."""
+        change = self.dp_watch.change(device_id)
+        device = self._devices.get(device_id)
+        if change is None or device is None:
+            return None
+        profile = self._library().profiles().get(device.profile_id)
+        by_dp: dict[str, list[str]] = {}
+        for name, mapping in profile.datapoints.items() if profile else ():
+            if mapping.dp:
+                by_dp.setdefault(str(mapping.dp), []).append(name)
+        return _dp_change_dict(change, by_dp)
+
+    async def accept_dp_change(self, device_id: str) -> DeviceConfigView:
+        """The device's new DP set becomes its baseline (panel "Accept the change")."""
+        if device_id not in self._devices:
+            raise UnknownDeviceError(f"device {device_id} is not configured")
+        watch = self.dp_watch
+        try:
+            accepted = await self.writer.run(lambda: watch.accept(device_id))
+        except OSError as error:
+            raise StorageError(f"device {device_id} DP baseline not saved: {error}") from None
+        if not accepted:
+            issue = ValidationIssue("device_id", "a device with a changed DP set")
+            raise CoreValidationError(issue.render(), [issue])
+        LOG.info("device DP change accepted device=%s", device_id)
+        self._sync().publish_updated(device_id)
+        return self._view(device_id)
+
     async def _load_device_settings(self) -> None:
         settings = self.device_settings
         try:
@@ -1275,6 +1381,71 @@ class CoreRuntime:
     def _image_dict(self, device_id: str) -> dict[str, str] | None:
         info = self.device_settings.image(device_id)
         return info.to_dict() if info is not None else None
+
+    # --- SUPLA channels of the extras (panel choice over ``local_only``) ------------------
+
+    def _chosen(self, device_id: str, profile: DeviceProfile) -> DeviceProfile:
+        """The profile with the device's SUPLA channel choices from the panel."""
+        return with_channel_choices(profile, self.device_settings.supla_channels(device_id))
+
+    def _channel_choices(self, device: DeviceConfig) -> tuple[dict[str, Any], ...]:
+        profile = self._library().profiles().get(device.profile_id)
+        if profile is None or profile.diagnostic_only:
+            return ()
+        chosen = self.device_settings.supla_channels(device.device_id)
+        return tuple(
+            {
+                "function": name,
+                "enabled": chosen.get(name, not profile.datapoints[name].local_only),
+                "default": not profile.datapoints[name].local_only,
+            }
+            for name in channel_choice_functions(profile)
+        )
+
+    async def set_supla_channel(
+        self, device_id: str, function: str, enabled: bool | None
+    ) -> DeviceConfigView:
+        """Give an extra a SUPLA channel or keep it in the panel only (``None``: as the profile).
+
+        The choice is kept in ``data/device-settings.json``. The device is
+        then rebuilt with the new channel plan, as after a profile change: a
+        new channel makes the SUPLA process restart (channel set changed), a
+        channel taken away stays registered and inactive and comes back on
+        the same number.
+        """
+        device = self._devices.get(device_id)
+        if device is None:
+            raise UnknownDeviceError(f"device {device_id} is not configured")
+        allowed = {item["function"] for item in self._channel_choices(device)}
+        if function not in allowed:
+            issue = ValidationIssue("function", "an extra function of the device's profile")
+            raise CoreValidationError(issue.render(), [issue])
+        settings = self.device_settings
+        try:
+            await self.writer.run(lambda: settings.set_supla_channel(device_id, function, enabled))
+        except OSError as error:
+            raise StorageError(f"device {device_id} channel choice not saved: {error}") from None
+        await self._rebuild_channels(device)
+        LOG.info(
+            "device supla channel device=%s function=%s enabled=%s",
+            device_id,
+            function,
+            "profile" if enabled is None else str(enabled).lower(),
+        )
+        return self._view(device_id)
+
+    async def _rebuild_channels(self, device: DeviceConfig) -> None:
+        """The running device again with the channel plan of its chosen profile."""
+        sync = self._sync()
+        if not sync.knows(device.device_id):
+            return
+        old = sync.spec(device.device_id)
+        if old.profile is None or old.allocation is None:
+            return
+        profile = self._chosen(device.device_id, self._library().get(device.profile_id))
+        spec = await self.writer.run(lambda: self._extra_channels(replace(old, profile=profile)))
+        await sync.remove_device(device.device_id, publish=False)
+        sync.add_device(spec)
 
     def _renamed_from(self, device: DeviceConfig) -> str | None:
         original = self._file_names.get(device.device_id)
@@ -1320,6 +1491,41 @@ class CoreRuntime:
         self._sync().update_config(device_id, renamed)
         LOG.info("device renamed device=%s origin=%s", device_id, device.origin.value)
         return self._view(device_id)
+
+    # --- encrypted backup of /data (panel; the CLI uses gateway.backup itself) ---------
+
+    async def create_backup(self, password: str, options: BackupOptions) -> BackupInfo:
+        """A new backup in ``/data/backups`` (three kept); ``DeviceBusyError`` while one runs."""
+        if self._backup_lock.locked():
+            raise DeviceBusyError("a backup is being made")
+        async with self._backup_lock:
+            now = self.clock.now().astimezone(UTC)
+            data_dir = self.paths.data_dir
+            target = data_dir / BACKUPS_DIR / backup_name(now)
+            info = await asyncio.to_thread(
+                create_backup, data_dir, target, password, options, version=__version__, now=now
+            )
+            await asyncio.to_thread(prune_backups, data_dir)
+        LOG.info(
+            "backup created file=%s files=%d bytes=%d history=%s",
+            target.name,
+            len(info.manifest.files),
+            info.size,
+            str(options.history).lower(),
+        )
+        return info
+
+    def backups(self) -> list[tuple[str, int]]:
+        """``(name, bytes)`` of the backups in ``/data/backups``, newest first."""
+        found = []
+        for path in list_backups(self.paths.data_dir):
+            with contextlib.suppress(OSError):
+                found.append((path.name, path.stat().st_size))
+        return found
+
+    def backup_file(self, name: str) -> Path | None:
+        """The path of one backup in ``/data/backups``, ``None`` for any other name."""
+        return next((p for p in list_backups(self.paths.data_dir) if p.name == name), None)
 
     async def set_device_image(self, device_id: str, fmt: str, data: bytes) -> DeviceConfigView:
         """Check (DXF: convert) and keep the device's picture; ``MediaError`` when unusable."""
@@ -1437,7 +1643,7 @@ class CoreRuntime:
         self._devices[device.device_id] = device
         self._hashes[device.device_id] = device_hash(new.tuya_device_id)
         secrets = DeviceSecrets(new.tuya_device_id, new.local_key)
-        profile = self._library().get(new.profile_id)
+        profile = self._chosen(device.device_id, self._library().get(new.profile_id))
         try:
             spec = DeviceSpec(
                 device,
@@ -1568,8 +1774,16 @@ class CoreRuntime:
             self.schedules.forget(device_id)
             await self._forget_history(device_id)
             await self._forget_settings(device_id)
+            await self._forget_dp_watch(device_id)
             self._sync().publish_removed(device_id, reserved=True)
         LOG.info("device removed device=%s range=reserved", device_id)
+
+    async def _forget_dp_watch(self, device_id: str) -> None:
+        watch = self.dp_watch
+        try:
+            await self.writer.run(lambda: watch.forget(device_id))
+        except OSError as error:
+            LOG.warning("device DP watch not cleaned device=%s error=%s", device_id, error)
 
     async def _forget_settings(self, device_id: str) -> None:
         settings = self.device_settings

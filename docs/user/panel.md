@@ -61,11 +61,11 @@ of the gateway keeps running. On Windows with WSL see section 8 of
 |---|---|
 | S1 Login | type the panel password |
 | S2 Control | one tile per air conditioner: name and connection state, the round power button ("on"/"off" under it), room temperature, the mode as a coloured badge and −/+ for the target temperature; a unit that is on is tinted in the colour of its mode, a unit that is off is grey; while the SUPLA schedule runs, a line with its next change ("at 22:00 → Cooling 26.0 °C", the dot in the colour of the program) |
-| S3 Device | full control: a main card with the room temperature, the mode, the target temperature (−/+ and slider) and the power button; a card "Settings" with the mode, fan speed, swing and other choices the profile allows, the chosen one highlighted; a card "Functions and readings" with switches and the values that are not confirmed (marked); a card "Temperature history" (see below); a card "SUPLA schedule" with a read-only preview of the weekly schedule (running or manual mode, the program now, the week) |
+| S3 Device | a warning "The air conditioner changed its data" when it reports other DPs or another protocol than before (see below); full control: a main card with the room temperature, the mode, the target temperature (−/+ and slider) and the power button; a card "Settings" with the mode, fan speed, swing and other choices the profile allows, the chosen one highlighted; a card "Functions and readings" with switches and the values that are not confirmed (marked); a card "Temperature history" (see below); a card "SUPLA schedule" with a read-only preview of the weekly schedule (running or manual mode, the program now, the week) |
 | S4 Status | panel security, SUPLA Cloud connection, devices with notes, recent errors |
-| S5 Diagnostics | at the top "New device" (S8) and, for the whole gateway, the support bundle; then the devices as small tiles with their connection state (a device without a profile says so and links to its wizard); the tools for the chosen device: device health (S9) and the capture wizard as discover the functions, verify the reading, verify the writing or energy measurement; its raw data points live, read only |
+| S5 Diagnostics | at the top "New device" (S8) and, for the whole gateway, the support bundle; at the bottom "Gateway backup" (an encrypted backup of `data/`, see [operations](operations.md)); then the devices as small tiles with their connection state (a device without a profile says so and links to its wizard); the tools for the chosen device: device health (S9) and the capture wizard as discover the functions, verify the reading, verify the writing or energy measurement; its raw data points live, read only |
 | S6 Diagnostic wizard | the capture wizard, the same as `gateway capture` with its modes; at the end "Compare with the profile" (see `docs/user/device-discovery-and-capture.md`) |
-| S7 Devices | list of devices, add a device (address, profile, protocol, `device_id`, `local_key`), remove a device added in the panel; "New model" opens S8; "Settings" opens a row below the device with its name and picture (see below) |
+| S7 Devices | list of devices, add a device (address, profile, protocol, `device_id`, `local_key`), remove a device added in the panel; "New model" opens S8; "Settings" opens a row below the device with its name, picture and SUPLA channels (see below) |
 | S9 Device health | connection quality (answer times, errors, reconnections, availability bar), a timed check, a new `local_key` or address for a panel device, the device, the gateway and SUPLA side by side, and the device journal (see below) |
 | S8 New device | the guided path for a model without a profile: search the network, add it as an unknown model, compare it with the known profiles, the function checklist, save a profile and switch to it, a report to share (see below) |
 
@@ -114,6 +114,25 @@ Good to know:
   Converter. The picture is shown in S3 as a card left of the main card
   (above it on narrower screens) and in S5 next to "Tools for"; it is kept in `data/device-images/` and removed with the
   device.
+- **Changed data of an air conditioner** (S3). The gateway keeps, per
+  device, the protocol and the DP ids of its reads (`data/device-dps.json`).
+  When the device reports another set or protocol in three reads in a row,
+  often after a firmware update, S3 shows a warning with the missing DPs,
+  the functions that lost their DP and the new DPs; the log has
+  `device DP set changed`. "Check in the wizard" opens the capture wizard in
+  "verify" mode; "Accept the change" (needs a panel password) makes the new
+  set the reference. A device that goes back to its old set clears the
+  warning by itself.
+- **Channels in SUPLA** (S7 "Settings", needs a panel password). One
+  checkbox per extra function of the profile (`features.*`, e.g. eco,
+  quiet, display light, beep): checked gives it its own SUPLA channel,
+  unchecked keeps it in the panel only. The profile's `local_only` is the
+  default ("(profile: panel only)" shows when the choice differs); the
+  choice is per device, kept in `data/device-settings.json`, and works at
+  once without a gateway restart. A new channel makes the SUPLA process
+  restart to register it: enable the registration of new devices in SUPLA
+  Cloud first (see [SUPLA](supla.md)). A channel turned off stays in SUPLA
+  as inactive and comes back on the same number when turned on again.
 - **New device** (S8, needs a panel password; from S7 "New model" or the
   S5 card "New device"). Six numbered steps, the current one is marked:
   1. *Find and add*: "Search the network" listens 6 s for Tuya devices and

@@ -8,6 +8,41 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- Capture (discover): steps for the display light, the beep, health,
+  self-cleaning and gentle wind (every model), and a last "another function"
+  step whose changed DPs the summary shows.
+- Verify of only some functions: `--steps` in `gateway capture --mode verify`
+  names functions of the profile; the panel's comparison offers "Check only
+  these" for the functions it found not checked (API: `functions`).
+- Profile flag `local_only` (`features.*`): shown and set in the panel, no
+  SUPLA channel. `AC-like-Teta` uses it for light, beep, health, cleaning.
+- Panel S7 "Settings" → "Channels in SUPLA": per device, a checkbox for each
+  extra function gives it a SUPLA channel or keeps it in the panel only
+  (default: the profile's `local_only`; kept in `data/device-settings.json`;
+  API `POST /devices/{id}/supla-channels`). Turned off, a channel stays
+  inactive and comes back on the same number.
+- Encrypted backup of `data/` made by the running gateway (format `GWBK` 1:
+  scrypt and AES-GCM, a password of 12-128 characters that is never stored):
+  panel S5 "Gateway backup" (the last three stay in `data/backups/` with a
+  download link; API `GET/POST /backups`, `GET /backups/{name}`) and
+  `gateway backup create | list | verify | restore`. `restore` checks the
+  backup and stages it; the next start puts it in place before any file
+  opens and keeps the replaced entries in `data/restore-previous-<time>/`.
+- Changed data of an air conditioner: the gateway keeps each device's DP ids
+  and protocol (`data/device-dps.json`); another set or protocol in three
+  reads in a row (e.g. a firmware update) shows a warning in S3 with the
+  missing DPs and the functions they carry, a link to the wizard's verify
+  mode and "Accept the change" (API `POST /devices/{id}/dp-baseline`).
+
+### Changed
+
+- Comparison with a profile: a measurement no step can set (the room
+  temperature) that was in the reads is `measured`, not `not_checked`.
+- Panel: function names drop `features.` everywhere (no more
+  `features.beep` in lists).
+
 ## [0.1.10] - 2026-12-18
 
 New SUPLA channels for Teta units (fan, swing, eco, quiet and four read-only

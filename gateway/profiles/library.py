@@ -13,6 +13,11 @@ tile); ``writable`` only when the profile marks it
 writable and its confidence is level 1-3 (``device_read``,
 ``device_schema``, ``device_confirmed_change``); otherwise ``read_only``.
 
+``local_only: true`` (``features.*`` only): the function has a state and a
+panel tile and can be set from the panel, but gets no SUPLA channel (a
+display light or a beep the SUPLA app does not need). The capability
+carries ``local_only: true``; the channel plan leaves it out.
+
 Composite functions (U3, BR8.1): ``type: composite`` describes a function
 by a set of several DPs (``dps``); ``values`` maps each model value to the
 full set of DP values. A read gives the first model value whose set matches
@@ -101,6 +106,7 @@ class DatapointMapping:
     step: float | None = None
     unsupported: bool = False
     hidden: bool = False
+    local_only: bool = False
     unit: str | None = None
     mode_dependency: tuple[str, ...] = ()
     physical_confirmation: str = "none"
@@ -130,6 +136,8 @@ class DatapointMapping:
             value = getattr(self, key)
             if value is not None:
                 entry[key] = value
+        if self.local_only:
+            entry["local_only"] = True
         return entry
 
     def available_in(self, mode: str | None) -> bool:
@@ -254,6 +262,7 @@ def _mapping(name: str, entry: Mapping[str, Any]) -> DatapointMapping:
         step=entry.get("step"),
         unsupported=entry.get("unsupported", False),
         hidden=entry.get("hidden", False),
+        local_only=entry.get("local_only", False),
         unit=entry.get("unit"),
         mode_dependency=tuple(str(mode) for mode in dependency.get("modes", ())),
         physical_confirmation=entry.get("physical_confirmation", "none"),
@@ -321,6 +330,11 @@ def parse_profile(
         if mapping.composite
         for issue in composite_issues(name, mapping)
     ]
+    issues += [
+        ValidationIssue(f"datapoints.{name}.local_only", "local_only only on features.*")
+        for name, mapping in datapoints.items()
+        if mapping.local_only and not name.startswith("features.")
+    ]
     if issues:
         raise ProfileError(profile_id, issues)
     return DeviceProfile(
@@ -330,6 +344,35 @@ def parse_profile(
         source=source,
         diagnostic_only=bool(profile.get("diagnostic_only", False)),
     )
+
+
+def channel_choice_functions(profile: DeviceProfile) -> list[str]:
+    """``features.*`` that may have a SUPLA channel: visible and of a channel type."""
+    return sorted(
+        name
+        for name, mapping in profile.datapoints.items()
+        if name.startswith("features.")
+        and mapping.access is not Access.HIDDEN
+        and mapping.type in ("boolean", "enum", "composite", "integer")
+    )
+
+
+def with_channel_choices(profile: DeviceProfile, chosen: Mapping[str, bool]) -> DeviceProfile:
+    """The profile with the panel's SUPLA channel choices applied to ``local_only``.
+
+    ``True`` gives the function a channel, ``False`` keeps it in the panel
+    only. A choice for a function the profile cannot give a channel is
+    ignored; without choices the profile itself is returned.
+    """
+    allowed = set(channel_choice_functions(profile))
+    changes = {
+        name: replace(profile.datapoints[name], local_only=not enabled)
+        for name, enabled in chosen.items()
+        if name in allowed and profile.datapoints[name].local_only == enabled
+    }
+    if not changes:
+        return profile
+    return replace(profile, datapoints={**profile.datapoints, **changes})
 
 
 def validate_profile(profile: DeviceProfile) -> list[ValidationIssue]:

@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from gateway import cli
+from gateway.backup import BackupOptions, create_backup, stage_restore
 from gateway.clock import isoformat
 from gateway.observability.health import read_health
 from gateway.observability.logs import configure_logging, forward_line
@@ -412,3 +413,38 @@ def test_runtime_paths_from_environment() -> None:
     assert paths.bridge_socket == Path("/srv/gateway-run/bridge.sock")
     assert paths.supla_command == ("python3", "stand_in.py", "bridge")
     assert RuntimePaths.from_environment({}).data_dir == Path("/data")
+
+
+# --- a restore staged by gateway backup restore -----------------------------------------
+
+
+async def test_gateway_start_puts_a_staged_restore_in_place_first(tmp_path: Path) -> None:
+    source = tmp_path / "old-data"
+    source.mkdir()
+    (source / "channels.json").write_text('{"from": "backup"}\n', encoding="utf-8")
+    password = "test-backup-pass"  # noqa: S105 - a test value
+    made = create_backup(source, tmp_path / "b.gwbk", password, BackupOptions(), version="0")
+    paths = paths_for(tmp_path, stand_in("bridge"))
+    (paths.data_dir / "channels.json").write_text('{"from": "now"}\n', encoding="utf-8")
+    stage_restore(paths.data_dir, made.path, password)
+    output = io.StringIO()
+    # A bad configuration stops the start right after the restore (no core runs).
+    code = await Gateway(paths, {"GATEWAY_TRANSPORT": "serial"}, output).run()
+    assert code == EXIT_CONFIG
+    restored = (paths.data_dir / "channels.json").read_text(encoding="utf-8")
+    assert restored == '{"from": "backup"}\n'
+    assert "data restored from the backup" in output.getvalue()
+    assert not (paths.data_dir / "restore-pending").exists()
+
+
+async def test_a_restore_that_cannot_be_applied_stops_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(data_dir: Path) -> None:
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr("gateway.runtime.apply_pending_restore", broken)
+    output = io.StringIO()
+    code = await Gateway(paths_for(tmp_path, stand_in("bridge")), {}, output).run()
+    assert code == EXIT_CONFIG
+    assert "restore-pending not applied: read-only file system" in output.getvalue()

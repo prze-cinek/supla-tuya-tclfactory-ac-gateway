@@ -60,6 +60,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, TextIO
 
 from gateway.admin import SOCKET_NAME, AdminServer
+from gateway.backup import PENDING_DIR, apply_pending_restore
 from gateway.bridge import BridgeServer
 from gateway.clock import Clock, SystemClock, finishes_within
 from gateway.core import CorePaths, CoreRuntime
@@ -662,6 +663,22 @@ class Gateway:
     def request_stop(self) -> None:
         self._stop.set()
 
+    def _apply_restore(self) -> None:
+        """A restore staged by ``gateway backup restore`` goes in place before any file opens."""
+        try:
+            result = apply_pending_restore(self.paths.data_dir)
+        except OSError as error:
+            raise DataDirError(
+                f"restore of {self.paths.data_dir / PENDING_DIR} not applied: {error}; "
+                "fix the data directory or remove that folder"
+            ) from None
+        if result is not None:
+            LOG.warning(
+                "data restored from the backup of %s; the replaced files are in %s",
+                result.manifest.created_at,
+                result.previous,
+            )
+
     async def run(self) -> int:
         """Run until SIGTERM/SIGINT or ``request_stop``; return the exit code."""
         self.panel_password = take_panel_password(
@@ -672,6 +689,7 @@ class Gateway:
         (self._undumpable or make_process_undumpable)(logging.getLogger("gateway.panel"))
         try:
             check_data_dir(self.paths.data_dir)
+            await asyncio.to_thread(self._apply_restore)
             self.core = await CoreRuntime.open(
                 self.paths.core,
                 self.environ,

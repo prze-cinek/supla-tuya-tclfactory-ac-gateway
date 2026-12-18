@@ -1,10 +1,13 @@
-"""Per-device settings from the panel: a display name and a picture.
+"""Per-device settings from the panel: a display name, a picture, SUPLA channels.
 
 ``data/device-settings.json`` (0600, written atomically) holds, per device
 id, the name given in the panel for a ``gateway.yaml`` device (the file is
 mounted read-only, so the panel cannot change it there; a panel device keeps
-its name in the panel device file instead) and the kind and version of its
-picture. The pictures are ``data/device-images/<id>.<png|jpg|svg>`` (0600).
+its name in the panel device file instead), the kind and version of its
+picture and ``supla``: which ``features.*`` get a SUPLA channel against the
+profile's ``local_only`` (``true`` a channel, ``false`` panel only; a
+function not listed follows the profile). The pictures are
+``data/device-images/<id>.<png|jpg|svg>`` (0600).
 
 A file that cannot be read is moved aside and the settings start empty: a
 lost name or picture never stops the gateway. Every method is blocking (call
@@ -32,6 +35,7 @@ IMAGES_DIR = "device-images"
 FORMAT = 1
 NAME_MAX = 64
 SAFE_ID = re.compile(r"^[a-z0-9-]{1,64}$")
+FEATURE = re.compile(r"^features\.[a-z0-9_]{1,48}$")
 
 
 class DeviceNameError(ValueError):
@@ -68,12 +72,13 @@ class DeviceSettingsStore:
         self.images = data_dir / IMAGES_DIR
         self._names: dict[str, str] = {}
         self._images: dict[str, ImageInfo] = {}
+        self._supla: dict[str, dict[str, bool]] = {}
         self.problem: str | None = None
 
     # --- reading ---------------------------------------------------------------------
 
     def load(self) -> None:
-        self._names, self._images = {}, {}
+        self._names, self._images, self._supla = {}, {}, {}
         if not self.path.exists():
             return
         try:
@@ -97,11 +102,20 @@ class DeviceSettingsStore:
                     )
                     if self._image_path(device_id, info.kind).exists():
                         self._images[device_id] = info
+                supla = entry.get("supla")
+                if isinstance(supla, dict):
+                    chosen = {
+                        str(name): value
+                        for name, value in supla.items()
+                        if FEATURE.match(str(name)) and isinstance(value, bool)
+                    }
+                    if chosen:
+                        self._supla[device_id] = chosen
         except (OSError, ValueError) as error:
             aside = self.path.with_name(f"{SETTINGS_FILE}.broken")
             LOG.warning("device settings unusable, moved aside error=%s", error)
             self.problem = f"device settings unusable and moved to {aside.name}"
-            self._names, self._images = {}, {}
+            self._names, self._images, self._supla = {}, {}, {}
             with contextlib.suppress(OSError):
                 self.path.replace(aside)
 
@@ -110,6 +124,10 @@ class DeviceSettingsStore:
 
     def image(self, device_id: str) -> ImageInfo | None:
         return self._images.get(device_id)
+
+    def supla_channels(self, device_id: str) -> dict[str, bool]:
+        """``features.*`` -> SUPLA channel yes/no chosen in the panel (a copy)."""
+        return dict(self._supla.get(device_id, {}))
 
     def image_bytes(self, device_id: str) -> tuple[bytes, str, str] | None:
         """``(data, content type, version)`` of the device's picture, or ``None``."""
@@ -133,6 +151,30 @@ class DeviceSettingsStore:
             self._names[device_id] = clean_name(name)
         self._save()
 
+    def set_supla_channel(self, device_id: str, function: str, enabled: bool | None) -> None:
+        """Choose whether ``function`` gets a SUPLA channel; ``None``: as the profile says."""
+        self._check_id(device_id)
+        if not FEATURE.match(function):
+            raise ValueError(f"not a feature function {function!r}")
+        chosen = dict(self._supla.get(device_id, {}))
+        if enabled is None:
+            chosen.pop(function, None)
+        else:
+            chosen[function] = enabled
+        previous = self._supla.get(device_id)
+        if chosen:
+            self._supla[device_id] = chosen
+        else:
+            self._supla.pop(device_id, None)
+        try:
+            self._save()
+        except OSError:
+            if previous is None:
+                self._supla.pop(device_id, None)
+            else:
+                self._supla[device_id] = previous
+            raise
+
     def set_image(self, device_id: str, picture: Picture) -> ImageInfo:
         self._check_id(device_id)
         self.images.mkdir(mode=DIR_MODE, exist_ok=True)
@@ -155,9 +197,10 @@ class DeviceSettingsStore:
         return True
 
     def forget(self, device_id: str) -> None:
-        """Drop the name and the picture of a removed device."""
-        had = device_id in self._names or device_id in self._images
+        """Drop the name, the picture and the channel choices of a removed device."""
+        had = device_id in self._names or device_id in self._images or device_id in self._supla
         self._names.pop(device_id, None)
+        self._supla.pop(device_id, None)
         info = self._images.pop(device_id, None)
         if had:
             self._save()
@@ -177,6 +220,8 @@ class DeviceSettingsStore:
             devices.setdefault(device_id, {})["name"] = name
         for device_id, info in self._images.items():
             devices.setdefault(device_id, {})["image"] = info.to_dict()
+        for device_id, chosen in self._supla.items():
+            devices.setdefault(device_id, {})["supla"] = dict(sorted(chosen.items()))
         document = {"format": FORMAT, "devices": dict(sorted(devices.items()))}
         data = json.dumps(document, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
         write_atomic(self.path, data)

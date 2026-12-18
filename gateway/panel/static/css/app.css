@@ -1833,6 +1833,19 @@ button:disabled,
   border-bottom: 1px solid var(--border-soft);
 }
 
+.verify-only {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.verify-only p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+
 .capture-duration,
 .how,
 .next-hint {
@@ -3008,6 +3021,79 @@ button:disabled,
   border: 1px solid var(--border);
   border-radius: var(--radius-button);
   cursor: pointer;
+}
+
+.backup-panel {
+  margin-top: var(--space-5);
+  max-width: 72ch;
+}
+
+.backup-form {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.backup-form .input {
+  width: min(100%, 360px);
+}
+
+.backup-list {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-4);
+}
+
+.backup-list a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  word-break: break-all;
+}
+
+.dp-change {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
+  color: var(--text);
+  border-left: 4px solid var(--warning);
+  background: var(--surface);
+  border-radius: var(--radius-button);
+}
+
+.dp-change p {
+  margin: 0;
+}
+
+.dp-change-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.dp-change-title .icon {
+  color: var(--warning);
+}
+
+.dp-change-lines {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.settings-channels {
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings-channels .field-hint {
+  max-width: 72ch;
+}
+
+.settings-channel-list {
+  display: grid;
+  gap: 0 var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
 }
 
 .settings-status:empty {

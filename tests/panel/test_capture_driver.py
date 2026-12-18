@@ -21,6 +21,7 @@ from gateway.panel.capture import (
     IDLE_LIMIT_S,
     CaptureRegistry,
     PanelCaptureDriver,
+    function_choice,
     mode_choice,
     source_choice,
 )
@@ -475,3 +476,41 @@ async def test_energy_session_reports_the_counter(
     assert [(c["dp"], c["kind"], c["scale"]) for c in energy["candidates"]] == [
         ("116", "energy_counter", 2)
     ]
+
+
+async def test_verify_of_only_some_functions(
+    tmp_path: Path, clock: FakeClock, core: FakeCaptureCore
+) -> None:
+    """The "check only these" offer: a verify script of the chosen functions."""
+    _with_profile(tmp_path, core)
+    driver = _driver(tmp_path, clock, core)
+    handle = await driver.start(DEVICE, "pl", mode="verify", functions=("eco",))
+    await _advance(clock, 30)
+    dto = driver.dto(handle)
+    assert dto["mode"] == "verify"
+    assert {item["function"] for item in dto["results"]} <= {"features.eco"}
+    assert dto["current"]["function"] == "features.eco"
+
+
+async def test_verify_subset_errors(
+    tmp_path: Path, clock: FakeClock, core: FakeCaptureCore
+) -> None:
+    _with_profile(tmp_path, core)
+    driver = _driver(tmp_path, clock, core)
+    with pytest.raises(ApiError) as unknown:
+        await driver.start(DEVICE, "en", mode="verify", functions=("warp",))
+    assert (unknown.value.status, unknown.value.field) == (422, "functions")
+    assert driver.registry.sessions == {}
+    assert function_choice(None, "verify") is None
+    assert function_choice(["eco", "power"], "verify") == ("eco", "power")
+    for bad, mode in (
+        (["eco"], "discover"),
+        ([], "verify"),
+        ("eco", "verify"),
+        ([1], "verify"),
+        (["x" * 65], "verify"),
+        (["eco"] * 65, "verify"),
+    ):
+        with pytest.raises(ApiError) as error:
+            function_choice(bad, mode)
+        assert error.value.field == "functions"

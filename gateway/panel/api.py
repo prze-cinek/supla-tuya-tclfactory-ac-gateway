@@ -16,6 +16,7 @@ import asyncio
 import csv
 import io
 import json
+import logging
 import re
 import uuid
 import zipfile
@@ -24,6 +25,7 @@ from typing import Any
 
 from aiohttp import web
 
+from gateway.backup import BACKUP_NAME, PASSWORD_MAX, PASSWORD_MIN, BackupError, BackupOptions
 from gateway.core import NewDevice
 from gateway.diagnostics.anonymize import anonymize
 from gateway.diagnostics.capture_engine import dp_key
@@ -36,7 +38,7 @@ from gateway.panel.adapter import (
     devices_dto,
     json_response,
 )
-from gateway.panel.capture import mode_choice, source_choice
+from gateway.panel.capture import function_choice, mode_choice, source_choice
 from gateway.panel.context import CONTEXT, PanelContext
 from gateway.panel.middleware import PUBLIC_ORIGIN, SESSION
 from gateway.panel.tokens import IssuedToken, Session
@@ -655,8 +657,14 @@ async def start_capture(request: web.Request) -> web.StreamResponse:
         raise ApiError(422, "validation_error", "write")
     source = body.get("source")
     sources = () if mode == "verify" and source == "none" else source_choice(source)
+    functions = function_choice(body.get("functions"), mode)
     handle = await context.captures.start(
-        request.match_info["id"], language, sources=sources, mode=mode, write=write
+        request.match_info["id"],
+        language,
+        sources=sources,
+        mode=mode,
+        write=write,
+        functions=functions,
     )
     return json_response(context.captures.dto(handle), context.redaction, 201)
 
@@ -864,6 +872,91 @@ async def rename_device(request: web.Request) -> web.StreamResponse:
         raise ApiError(422, "validation_error", "name")
     await context.core.rename_device(device_id, name)
     return json_response(_device_dict(context, device_id), context.redaction)
+
+
+async def set_supla_channel(request: web.Request) -> web.StreamResponse:
+    """An extra with or without a SUPLA channel (``enabled: null``: as the profile says)."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _configured(context, device_id)
+    body = await read_json(request)
+    function = body.get("function")
+    if not isinstance(function, str) or not 1 <= len(function) <= 64:
+        raise ApiError(422, "validation_error", "function")
+    if "enabled" not in body:
+        raise ApiError(422, "validation_error", "enabled")
+    enabled = body["enabled"]
+    if enabled is not None and not isinstance(enabled, bool):
+        raise ApiError(422, "validation_error", "enabled")
+    await context.core.set_supla_channel(device_id, function, enabled)
+    return json_response(_device_dict(context, device_id), context.redaction)
+
+
+async def accept_dp_change(request: web.Request) -> web.StreamResponse:
+    """The device's changed DP set becomes its baseline (after a firmware update)."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _configured(context, device_id)
+    await context.core.accept_dp_change(device_id)
+    return json_response(_device_dict(context, device_id), context.redaction)
+
+
+def _backup_dict(name: str, size: int) -> dict[str, Any]:
+    return {"name": name, "size": size, "url": f"/api/v1/backups/{name}"}
+
+
+async def list_backups(request: web.Request) -> web.StreamResponse:
+    """The encrypted backups kept in /data/backups, newest first."""
+    context = _context(request)
+    items = [_backup_dict(name, size) for name, size in context.core.backups()]
+    return json_response({"backups": items}, context.redaction)
+
+
+async def create_backup(request: web.Request) -> web.StreamResponse:
+    """A new encrypted backup of /data; the password is never stored or logged."""
+    context = _context(request)
+    body = await read_json(request)
+    password = body.get("password")
+    if not isinstance(password, str) or not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
+        raise ApiError(422, "validation_error", "password")
+    options = []
+    for name in ("history", "diagnostics"):
+        value = body.get(name, False)
+        if not isinstance(value, bool):
+            raise ApiError(422, "validation_error", name)
+        options.append(value)
+    context.redaction.add(password)
+    try:
+        info = await context.core.create_backup(password, BackupOptions(*options))
+    except BackupError as error:
+        logging.getLogger("gateway.panel").error("backup failed reason=%s", error.reason)
+        raise ApiError(500, "internal_error") from None
+    manifest = info.manifest
+    answer = {
+        **_backup_dict(info.path.name, info.size),
+        "created_at": manifest.created_at,
+        "files": len(manifest.files),
+        "entries": manifest.entries,
+        "secret_store": manifest.secret_store,
+    }
+    return json_response(answer, context.redaction, status=201)
+
+
+async def download_backup(request: web.Request) -> web.StreamResponse:
+    """One backup file as an attachment."""
+    context = _context(request)
+    name = request.match_info["name"]
+    path = context.core.backup_file(name) if BACKUP_NAME.match(name) else None
+    if path is None:
+        raise ApiError(404, "not_found")
+    return web.FileResponse(
+        path,
+        headers={
+            "Content-Type": "application/octet-stream",
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 async def _read_upload(request: web.Request) -> bytes:

@@ -13,6 +13,8 @@
   the state of the SUPLA process and the note on limitation 1B.
 - ``gateway supla-identity reset --confirm <gateway.name>`` (U6 BR5.4): a
   new SUPLA identity after SUPLA Cloud rejected the gateway.
+- ``gateway backup create | list | verify | restore``: an encrypted backup
+  of ``/data`` and its restore at the next start (``gateway.backup``).
 
 Messages are English by default and Polish with ``--lang pl`` or
 ``GATEWAY_CLI_LANG=pl`` (BR2.1). Exit codes: 0 success, 1 device or
@@ -36,6 +38,12 @@ from pathlib import Path
 
 from gateway import __version__
 from gateway.diagnostics import commands
+from gateway.diagnostics.backup_commands import (
+    backup_create,
+    backup_list,
+    backup_restore,
+    backup_verify,
+)
 from gateway.diagnostics.capture import (
     DEFAULT_BASELINE_S,
     DEFAULT_WINDOW_S,
@@ -105,7 +113,11 @@ def _add_device_commands(commands_: argparse._SubParsersAction[argparse.Argument
     reset.add_argument("--confirm", required=True, help="gateway.name from gateway.yaml")
     capture = commands_.add_parser("capture", parents=parent, help="evidence wizard")
     _device(capture)
-    capture.add_argument("--steps", default=None, help="comma separated subset of steps")
+    capture.add_argument(
+        "--steps",
+        default=None,
+        help="comma separated subset of steps; verify: of the profile's functions",
+    )
     capture.add_argument("--mode", default="discover", help="discover (default), verify or energy")
     capture.add_argument(
         "--source", default=None, help="smart_life (default), remote, both; verify: also none"
@@ -139,6 +151,29 @@ def _add_file_commands(commands_: argparse._SubParsersAction[argparse.ArgumentPa
     validate = commands_.add_parser("validate-profile", parents=parent, help="check a profile")
     validate.add_argument("profile", type=Path)
     validate.add_argument("--snapshot", type=Path, default=None)
+    _add_backup_commands(commands_)
+
+
+def _add_backup_commands(commands_: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    parent = [_language_parent()]
+    backup = commands_.add_parser("backup", parents=parent, help="encrypted backup of /data")
+    actions = backup.add_subparsers(dest="backup_command")
+    password = argparse.ArgumentParser(add_help=False)
+    password.add_argument(
+        "--password-file", type=Path, default=None, help="first line is the password"
+    )
+    create = actions.add_parser("create", parents=[*parent, password], help="make a backup")
+    create.add_argument("--history", action="store_true", help="with the temperature history")
+    create.add_argument("--diagnostics", action="store_true", help="with /data/diagnostics")
+    create.add_argument("--output", type=Path, default=None, help="default /data/backups/")
+    actions.add_parser("list", parents=parent, help="backups in /data/backups")
+    verify = actions.add_parser("verify", parents=[*parent, password], help="check a backup")
+    verify.add_argument("--file", type=Path, required=True)
+    restore = actions.add_parser(
+        "restore", parents=[*parent, password], help="stage a backup for the next start"
+    )
+    restore.add_argument("--file", type=Path, required=True)
+    restore.add_argument("--confirm", action="store_true", help="replace the gateway data")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -197,13 +232,16 @@ def dispatch(arguments: argparse.Namespace, ctx: CliContext) -> int:
             raise UsageError("unknown_command")
         return commands.supla_identity_reset(ctx, arguments.confirm)
     if command == "capture":
+        mode = parse_mode(arguments.mode)
+        verifying = mode == "verify"
         options = build_options(
             ctx,
             arguments.device,
-            mode=parse_mode(arguments.mode),
+            mode=mode,
             source=arguments.source,
             write=arguments.write,
-            steps=parse_steps(arguments.steps),
+            steps=parse_steps(None if verifying else arguments.steps),
+            functions=arguments.steps if verifying else None,
             window_s=arguments.window,
             baseline_s=arguments.baseline,
             energy_off_s=arguments.energy_off,
@@ -232,6 +270,29 @@ def _dispatch_files(arguments: argparse.Namespace, ctx: CliContext) -> int:
         return run_propose(ctx, options)
     if command == "validate-profile":
         return run_validate(ctx, arguments.profile, arguments.snapshot)
+    if command == "backup":
+        return _dispatch_backup(arguments, ctx)
+    raise UsageError("unknown_command")
+
+
+def _dispatch_backup(arguments: argparse.Namespace, ctx: CliContext) -> int:
+    action = getattr(arguments, "backup_command", None)
+    if action == "create":
+        return backup_create(
+            ctx,
+            history=arguments.history,
+            diagnostics=arguments.diagnostics,
+            output=arguments.output,
+            password_file=arguments.password_file,
+        )
+    if action == "list":
+        return backup_list(ctx)
+    if action == "verify":
+        return backup_verify(ctx, arguments.file, arguments.password_file)
+    if action == "restore":
+        return backup_restore(
+            ctx, arguments.file, arguments.password_file, confirm=arguments.confirm
+        )
     raise UsageError("unknown_command")
 
 

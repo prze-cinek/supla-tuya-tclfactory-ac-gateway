@@ -136,3 +136,73 @@ def test_a_picture_file_that_cannot_be_read_is_no_picture(tmp_path: Path) -> Non
     (tmp_path / IMAGES_DIR / "test-ac-1.png").unlink()
     assert settings.image_bytes("test-ac-1") is None
     assert settings.remove_image("test-ac-1") is True  # removing it still works
+
+
+# --- SUPLA channels of the extras (panel choice over the profile's local_only) ------------
+
+
+def test_channel_choices_survive_a_restart_and_none_follows_the_profile(tmp_path: Path) -> None:
+    settings = store(tmp_path)
+    settings.set_supla_channel("test-ac-1", "features.light", True)
+    settings.set_supla_channel("test-ac-1", "features.eco", False)
+    again = store(tmp_path)
+    assert again.supla_channels("test-ac-1") == {"features.eco": False, "features.light": True}
+    document = json.loads((tmp_path / SETTINGS_FILE).read_text(encoding="utf-8"))
+    assert document["devices"]["test-ac-1"] == {
+        "supla": {"features.eco": False, "features.light": True}
+    }
+
+    again.set_supla_channel("test-ac-1", "features.light", None)
+    again.set_supla_channel("test-ac-1", "features.eco", None)
+    assert again.supla_channels("test-ac-1") == {}
+    document = json.loads((tmp_path / SETTINGS_FILE).read_text(encoding="utf-8"))
+    assert document["devices"] == {}
+    # A copy: changing it does not change the store.
+    again.supla_channels("test-ac-1")["features.x"] = True
+    assert again.supla_channels("test-ac-1") == {}
+
+
+def test_channel_choices_refuse_other_names_and_unsafe_ids(tmp_path: Path) -> None:
+    settings = store(tmp_path)
+    for name in ("power", "features.", "features.Light", "features.a.b", "mode"):
+        with pytest.raises(ValueError, match="not a feature"):
+            settings.set_supla_channel("test-ac-1", name, True)
+    with pytest.raises(ValueError, match="unusable device id"):
+        settings.set_supla_channel("../x", "features.light", True)
+    assert not (tmp_path / SETTINGS_FILE).exists()
+
+
+def test_bad_channel_choices_in_the_file_are_skipped_and_forget_drops_them(
+    tmp_path: Path,
+) -> None:
+    document = {
+        "format": 1,
+        "devices": {
+            "test-ac-1": {"supla": {"features.light": True, "power": True, "features.eco": "yes"}},
+            "test-ac-2": {"supla": ["features.light"]},
+        },
+    }
+    (tmp_path / SETTINGS_FILE).write_text(json.dumps(document), encoding="utf-8")
+    settings = store(tmp_path)
+    assert settings.supla_channels("test-ac-1") == {"features.light": True}
+    assert settings.supla_channels("test-ac-2") == {}
+    settings.forget("test-ac-1")
+    assert store(tmp_path).supla_channels("test-ac-1") == {}
+
+
+def test_a_choice_that_cannot_be_saved_is_not_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = store(tmp_path)
+    settings.set_supla_channel("test-ac-1", "features.light", True)
+
+    def broken(path: Path, data: bytes) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("gateway.device_settings.write_atomic", broken)
+    with pytest.raises(OSError, match="disk full"):
+        settings.set_supla_channel("test-ac-1", "features.light", False)
+    with pytest.raises(OSError, match="disk full"):
+        settings.set_supla_channel("test-ac-2", "features.eco", True)
+    assert settings.supla_channels("test-ac-1") == {"features.light": True}
+    assert settings.supla_channels("test-ac-2") == {}

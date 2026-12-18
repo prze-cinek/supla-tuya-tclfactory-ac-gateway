@@ -5,7 +5,9 @@
 // gateway); the device is chosen on small tiles with the connection state
 // (a radio group), and the tools below act on it: device health, the capture
 // wizard modes (discover, verify the reading, verify the writing, energy).
+// At the bottom: an encrypted backup of the whole gateway (/data).
 
+import { createBackupPanel } from "../components/backup.js";
 import { createDevicePicture } from "../components/picture.js";
 import { h, icon, render, timeText, uid } from "../components/dom.js";
 import { dataTable } from "../components/table.js";
@@ -93,6 +95,8 @@ export function createDiagnosticsScreen(ctx) {
   const picture = createDevicePicture({ className: "diag-picture", testid: "diagnostics-picture" });
   const deviceNote = h("div", {});
   const tableArea = h("div", { class: "dps-area", "data-testid": "dps-area" });
+  const backup = createBackupPanel(ctx);
+  void backup.load();
   const el = h(
     "section",
     { class: "screen diagnostics-screen" },
@@ -133,6 +137,7 @@ export function createDiagnosticsScreen(ctx) {
     ),
     h("span", { class: "badge badge-muted" }, icon("eye"), h("span", { text: i18n.t("diag.read_only") })),
     tableArea,
+    backup.el,
   );
   /** @type {{ id: string, name: string, connection_state: string, diagnostic_only?: boolean, image?: import("../types.js").DeviceImage | null }[]} */
   let devices = [];
@@ -167,7 +172,7 @@ export function createDiagnosticsScreen(ctx) {
           return {
             dp: row.dp,
             value: JSON.stringify(row.value),
-            meaning: row.function ? i18n.value("function", row.function) : i18n.t("diag.unknown"),
+            meaning: row.function ? i18n.functionName(row.function) : i18n.t("diag.unknown"),
             confidence: row.confidence ? i18n.value("confidence", row.confidence) : "-",
             changed: [
               timeText(row.changed_at, i18n.lang, true) ?? "-",

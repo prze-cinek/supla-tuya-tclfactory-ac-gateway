@@ -82,7 +82,7 @@ from gateway.diagnostics.capture_script import (
     VERIFY,
     energy_items,
 )
-from gateway.diagnostics.capture_verify import verify_items
+from gateway.diagnostics.capture_verify import functions_of, verify_items
 from gateway.diagnostics.client import ReadOnlyAdminClient, WritableAdminClient
 from gateway.diagnostics.context import CliContext
 from gateway.diagnostics.energy import analyze
@@ -187,8 +187,13 @@ def build_options(
     baseline_s: float = DEFAULT_BASELINE_S,
     energy_off_s: float = DEFAULT_ENERGY_OFF_S,
     energy_load_s: float = DEFAULT_ENERGY_LOAD_S,
+    functions: str | None = None,
 ) -> CaptureOptions:
-    """The options of ``gateway capture`` for one mode (the profile is read for verify)."""
+    """The options of ``gateway capture`` for one mode (the profile is read for verify).
+
+    ``functions`` (verify only, ``--steps``): a comma separated subset of the
+    profile's functions.
+    """
     if mode == ENERGY:
         for name, seconds in (("--energy-off", energy_off_s), ("--energy-load", energy_load_s)):
             if seconds < MIN_ENERGY_S:
@@ -209,7 +214,12 @@ def build_options(
         if not sources:
             raise UsageError("unknown_source", source="none", allowed=",".join(SOURCE_CHOICES))
         profile = device_profile(ctx, ctx.client(), device_id)
-        items = verify_items(profile, sources)
+        names = [name for name in functions.split(",") if name.strip()] if functions else None
+        try:
+            items = verify_items(profile, sources, names)
+        except ValueError as error:
+            allowed = ",".join(functions_of(profile))
+            raise UsageError("unknown_functions", functions=str(error), allowed=allowed) from error
         return CaptureOptions(
             device_id,
             steps,

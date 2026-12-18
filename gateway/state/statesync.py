@@ -285,6 +285,8 @@ class StateSync:
         self._subscribers: list[Subscription] = []
         self.command_observer: Callable[[Command, int], None] | None = None
         """Called with every finished command and its duration (the core's journal)."""
+        self.status_observer: Callable[[str, Dps, str | None], None] | None = None
+        """Called with every full status read (connect, poll) and the protocol (DP watch)."""
         self._timers: set[asyncio.Task[None]] = set()
         self.abandoned = AbandonedThreads()
         self.watchdog = HangWatchdog(
@@ -385,6 +387,10 @@ class StateSync:
         return isoformat(self.clock.now())
 
     # --- queries ---------------------------------------------------------------------
+
+    def spec(self, device_id: str) -> DeviceSpec:
+        """The spec the device runs with (``UnknownDeviceError`` when it is not known)."""
+        return self._require(device_id).spec
 
     def knows(self, device_id: str) -> bool:
         return device_id in self._devices
@@ -793,11 +799,20 @@ class StateSync:
         self._sync_connection(record, force=True)
         LOG.info("device online device=%s generation=%d", device_id, generation)
         self._apply_reading(record, dps, full=True)
+        self._observe_status(record, dps)
 
     def supervisor_read(self, device_id: str, generation: int, dps: Dps) -> None:
         record = self._current(device_id, generation)
         if record is not None:
             self._apply_reading(record, dps, full=False)
+            self._observe_status(record, dps)
+
+    def _observe_status(self, record: _Device, dps: Dps) -> None:
+        if self.status_observer is not None:
+            try:
+                self.status_observer(record.device_id, dps, record.state.protocol_version)
+            except Exception:  # an observer never stops the device
+                LOG.exception("status observer failed device=%s", record.device_id)
 
     def supervisor_push(self, device_id: str, generation: int, dps: Dps) -> None:
         record = self._current(device_id, generation)

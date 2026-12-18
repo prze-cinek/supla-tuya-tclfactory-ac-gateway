@@ -15,6 +15,7 @@ import pytest
 from core.conftest import FakeClock
 
 from diagnostics.conftest import DEVICE, FakeAdmin, Session, make_context
+from gateway.cli import build_parser, dispatch
 from gateway.diagnostics.capture import build_options, run_capture
 from gateway.diagnostics.capture_engine import (
     CaptureEngine,
@@ -387,3 +388,40 @@ def test_energy_items_and_meter_parsing() -> None:
             started_at="t",
             redaction=RedactionList(),
         )
+
+
+def test_verify_can_check_only_some_functions(tmp_path: Path) -> None:
+    """``--steps`` in verify picks functions of the profile; ``features.`` may be left out."""
+    ctx = context(tmp_path, FakeAdmin(FakeClock()), [])
+    options = build_options(ctx, DEVICE, mode="verify", functions="eco")
+    assert options.items is not None
+    assert {item.function for _, item in options.items} == {"features.eco"}
+    both = build_options(ctx, DEVICE, mode="verify", functions="mode, features.eco")
+    assert both.items is not None
+    assert next(item.function for _, item in both.items) == "mode"
+
+
+def test_verify_subset_refuses_unknown_and_unsettable_functions(tmp_path: Path) -> None:
+    ctx = context(tmp_path, FakeAdmin(FakeClock()), [])
+    with pytest.raises(UsageError) as unknown:
+        build_options(ctx, DEVICE, mode="verify", functions="eco,warp")
+    assert unknown.value.key == "unknown_functions"
+    assert unknown.value.args_["functions"] == "warp"
+    # the room temperature cannot be set: nothing is left to verify
+    with pytest.raises(UsageError) as nothing:
+        build_options(ctx, DEVICE, mode="verify", functions="current_temperature")
+    assert nothing.value.key == "unknown_functions"
+
+
+def test_cli_steps_mean_functions_in_verify_and_steps_in_discover(tmp_path: Path) -> None:
+    ctx = context(tmp_path, FakeAdmin(FakeClock()), [])
+    verify = build_parser().parse_args(
+        ["capture", "--device", DEVICE, "--mode", "verify", "--steps", "warp"]
+    )
+    with pytest.raises(UsageError) as functions:
+        dispatch(verify, ctx)
+    assert functions.value.key == "unknown_functions"
+    discover = build_parser().parse_args(["capture", "--device", DEVICE, "--steps", "eco_x"])
+    with pytest.raises(UsageError) as steps:
+        dispatch(discover, ctx)
+    assert steps.value.key == "unknown_steps"

@@ -77,7 +77,7 @@ export function suggestProfileId(deviceId) {
  * @returns {string}
  */
 export function functionLabel(i18n, name) {
-  return i18n.value("function", name.replace(/^features\./, ""));
+  return i18n.functionName(name);
 }
 
 /**

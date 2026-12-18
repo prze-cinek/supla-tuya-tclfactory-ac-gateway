@@ -12,10 +12,12 @@ from gateway.profiles.library import (
     ProfileError,
     ProfileLibrary,
     ProfileSource,
+    channel_choice_functions,
     check_transport,
     composite_issues,
     parse_profile,
     validate_profile,
+    with_channel_choices,
 )
 
 __all__ = [
@@ -30,8 +32,10 @@ __all__ = [
     "ProfileError",
     "ProfileLibrary",
     "ProfileSource",
+    "channel_choice_functions",
     "check_transport",
     "composite_issues",
     "parse_profile",
     "validate_profile",
+    "with_channel_choices",
 ]

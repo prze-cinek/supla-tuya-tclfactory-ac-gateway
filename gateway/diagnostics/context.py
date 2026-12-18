@@ -8,6 +8,7 @@ used only by ``gateway.diagnostics.testwrite`` after the confirmation
 
 from __future__ import annotations
 
+import getpass
 import json
 import sys
 import time
@@ -25,6 +26,13 @@ from gateway.diagnostics.snapshots import diagnostics_dir
 from gateway.observability.redaction import RedactionList
 
 DEFAULT_SOCKET = Path("/run/gateway/admin.sock")
+
+
+def _ask_secret(prompt: str) -> str | None:
+    try:
+        return getpass.getpass(prompt)
+    except (EOFError, OSError):
+        return None
 
 
 def _ask(prompt: str) -> str | None:
@@ -46,6 +54,8 @@ class CliContext:
     err: TextIO = field(default_factory=lambda: sys.stderr)
     ask: Callable[[str], str | None] = _ask
     """Prompt for one line; ``None`` when there is no input (no terminal)."""
+    ask_secret: Callable[[str], str | None] = field(default_factory=lambda: _ask_secret)
+    """Prompt for a password without echo; ``None`` without a terminal."""
     clock: Clock = field(default_factory=SystemClock)
     sleep: Callable[[float], None] = time.sleep
     read_client: Callable[[Path], ReadOnlyAdminClient] = ReadOnlyAdminClient

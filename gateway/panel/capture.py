@@ -196,6 +196,24 @@ def source_choice(value: Any) -> tuple[str, ...]:
     return SOURCE_CHOICES[value]
 
 
+MAX_FUNCTIONS = 64
+
+
+def function_choice(value: Any, mode: str) -> tuple[str, ...] | None:
+    """``functions`` of the start request: verify only, a list of function names."""
+    if value is None:
+        return None
+    if (
+        mode != VERIFY
+        or not isinstance(value, list)
+        or not value
+        or len(value) > MAX_FUNCTIONS
+        or not all(isinstance(item, str) and 0 < len(item) <= 64 for item in value)
+    ):
+        raise ApiError(422, "validation_error", "functions")
+    return tuple(value)
+
+
 def mode_choice(value: Any) -> str:
     """``mode`` of the start request: ``discover`` (default), ``verify`` or ``energy``."""
     if value is None:
@@ -263,6 +281,7 @@ class PanelCaptureDriver:
         mode: str = DISCOVER,
         write: bool = False,
         energy_s: tuple[float, float] = (DEFAULT_ENERGY_OFF_S, DEFAULT_ENERGY_LOAD_S),
+        functions: tuple[str, ...] | None = None,
     ) -> CaptureHandle:
         states = self.core.connection_states()
         if device_id not in states:
@@ -271,7 +290,7 @@ class PanelCaptureDriver:
             raise ApiError(409, "capture_active")
         if states[device_id] != ConnectionState.ONLINE.value:
             raise ApiError(409, "device_offline")
-        options = self.options(device_id, steps, sources, mode, write, energy_s)
+        options = self.options(device_id, steps, sources, mode, write, energy_s, functions)
         if window_s is not None or baseline_s is not None:
             options = replace(
                 options,
@@ -304,8 +323,13 @@ class PanelCaptureDriver:
         mode: str,
         write: bool,
         energy_s: tuple[float, float],
+        functions: tuple[str, ...] | None = None,
     ) -> CaptureOptions:
-        """The session options of one mode; verify needs a profile (422 ``no_profile``)."""
+        """The session options of one mode; verify needs a profile (422 ``no_profile``).
+
+        ``functions`` (verify only) limits the script; 422 ``functions`` when a
+        name is not in the profile or nothing settable is left.
+        """
         if mode == ENERGY:
             items = energy_items(*energy_s)
             return CaptureOptions(
@@ -318,7 +342,10 @@ class PanelCaptureDriver:
             chosen = (*sources, GATEWAY) if write else sources
             if not chosen:
                 raise ApiError(422, "validation_error", "source")
-            items = verify_items(self.core.library.get(profile_id), chosen)
+            try:
+                items = verify_items(self.core.library.get(profile_id), chosen, functions)
+            except ValueError as error:
+                raise ApiError(422, "validation_error", "functions") from error
             return CaptureOptions(
                 device_id, steps, sources=chosen, mode=VERIFY, items=items, profile_id=profile_id
             )

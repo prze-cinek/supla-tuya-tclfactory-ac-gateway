@@ -54,6 +54,14 @@ test("t fills placeholders and returns the key when it is missing", () => {
   assert.equal(pl.value("mode", "turbo-x"), "turbo-x");
 });
 
+test("functionName drops the features. prefix and falls back to the name", () => {
+  const pl = new I18n("pl", PL);
+  assert.equal(pl.functionName("current_temperature"), "temperatura w pokoju");
+  assert.equal(pl.functionName("features.beep"), "sygnał dźwiękowy");
+  assert.equal(pl.functionName("features.brand_new"), "brand_new");
+  assert.equal(pl.functionName(""), "");
+});
+
 test("the default language is the first pl or en of the browser, else en", () => {
   assert.equal(browserLanguage(["de-DE", "pl-PL", "en"]), "pl");
   assert.equal(browserLanguage(["en-GB", "pl"]), "en");

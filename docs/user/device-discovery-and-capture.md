@@ -69,20 +69,26 @@ docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --lang pl
 
 1. **Base state.** The wizard lists the state to start from: unit on, mode
    Cool, 24 °C, fan Auto, vertical and horizontal swing off, Turbo, Eco,
-   quiet and I FEEL off, fresh air off. Set it, then press Enter. Every
+   quiet, I FEEL, health, self-cleaning and gentle wind off, fresh air off,
+   display light and beep on. Set it, then press Enter. Every
    function starts from this state, so each step sees only one change.
 2. **Baseline, 30 seconds: do not touch anything.** The wizard records which
    DPs change by themselves (clocks, counters). They go on the "background"
    list and are ignored later.
 3. **Steps.** Each prompt says exactly what to set, for example
-   `[5/41] Smart Life: Set the target temperature to 25.5 °C (mode Cool).`
+   `[5/53] Smart Life: Set the target temperature to 25.5 °C (mode Cool).`
    Make that one change only after the prompt appears, wait for the beep,
    press Enter, then wait 15 seconds while the wizard collects the changes.
    The order: power (off, on), target temperature (23, 25.5, 24 °C in Cool,
    then 22 and 24 °C in Heat), mode (Heat, Dry, Fan, Auto, Cool), fan speed
    (silent to the strongest, then Auto), swing (vertical on and off,
-   horizontal on and off), Turbo, Eco, quiet, I FEEL, fresh air and the
-   fresh air fan.
+   horizontal on and off), Turbo, Eco, quiet, I FEEL, fresh air, the
+   fresh air fan, the display light and the beep (off, on), health,
+   self-cleaning and gentle wind. The last step, "another function", asks
+   you to change one function the script did not name and set it back; the
+   summary shows which DPs it changed (it never goes into a proposed
+   profile on its own). These steps are for every model: skip the ones your
+   unit does not have.
 4. **Every function ends with a return to the base state** (for example
    "turn Turbo off", "set the fan back to Auto"). That step is measured too:
    it shows the other direction of the change.
@@ -110,7 +116,8 @@ Each step ends with a status:
 
 Only some functions: `--steps power,mode,fan_speed` (names: power,
 target_temperature, mode, fan_speed, swing, turbo, eco, quiet, i_feel,
-fresh, fresh_fan; comma separated). Shorter or longer waits: `--baseline 30`
+fresh, fresh_fan, light, beep, health, cleaning, gentle_wind, other; comma
+separated). Shorter or longer waits: `--baseline 30`
 and `--window 15` (seconds).
 
 The session file is `data/diagnostics/capture-*.json`. Each step in it has
@@ -144,6 +151,13 @@ changed with the ones the profile expects. Each step gets a verdict:
 ```bash
 docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --mode verify --lang pl
 ```
+
+**Only what is not checked yet.** In `verify`, `--steps` names functions of
+the profile instead of discover steps (`--steps light,beep` or
+`features.light`): the script then has only those. A function that cannot
+be set (the room temperature) is left out; a name the profile does not have
+ends with code 2. In the panel, the comparison with the profile offers
+"Check only these" when it found functions not checked.
 
 **Verify the writing** (`--mode verify --write`): before the first command
 you type the device id (or give `--confirm`). Then for every writable
@@ -200,7 +214,9 @@ At the end the summary shows the session file, a table of the steps with
 a result badge (OK, Check, Problem, Skipped, Reading) and, for energy, the
 DP found. "Compare with the profile" runs `propose-profile --base` on
 this one session (see below): the findings and a "Download the merged
-profile" button. Nothing is written to the profiles. Capture needs a panel
+profile" button. When some functions were not checked, "Check only these"
+starts a verify session of just those functions (the reading, with the
+source chosen before). Nothing is written to the profiles. Capture needs a panel
 password: in the open mode without a password it is refused. See
 `docs/user/panel.md`.
 
@@ -255,6 +271,12 @@ uv run --locked gateway validate-profile profiles/AC-like-Mine.yaml
   hidden function has no SUPLA channel and no panel tile; it records the DP
   for later. Its confidence is `hypothesis` until two sessions with meter
   readings give the same scale.
+- `local_only: true` (only on `features.*`) keeps a function in the panel
+  (tile, state, setting) without a SUPLA channel: for extras the SUPLA app
+  does not need, such as the display light or the beep. A channel the
+  function had before stays in SUPLA as inactive. It is only the default:
+  the panel (S7 "Settings", "Channels in SUPLA") can turn the channel on or
+  off per device.
 - `validate-profile` checks the file; `--snapshot <file>` also checks it
   against a saved snapshot.
 - Profiles in `profiles/` are part of the image. A new or changed profile
@@ -276,6 +298,7 @@ uv run --locked gateway propose-profile --base profiles/AC-like-Fresh.yaml --cap
 | `CHECK` | the unit did not do a gateway write | unchanged |
 | `WRITE OK` | every gateway write matched and you saw it | `device_confirmed_change`, `physical_confirmation: write` |
 | `READ OK` | every read check matched | at least `physical_confirmation: read`; a lower confidence becomes `device_read` with `writable: false` |
+| `MEASURED` | a measurement no step can set (the room temperature) was in the reads | at least `physical_confirmation: read`, a lower confidence becomes `device_read`; read only |
 | `OTHER DP` | the sessions point at another DP | unchanged |
 | `NEW` | a function the profile lacks | added from the sessions |
 | `ENERGY` | an energy DP | added as a hidden function |

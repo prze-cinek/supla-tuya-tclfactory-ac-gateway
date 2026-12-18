@@ -14,10 +14,19 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from panel.conftest import make_test_secret
+from panel.test_supla_channels import PROFILE as EXTRAS
+from panel.test_supla_channels import PROFILE_ID as EXTRAS_ID
 from playwright.async_api import Browser, FilePayload, Request, Route, expect
 
 from gateway.core import NewDevice
-from panel_browser.conftest import PanelServerFactory, login, new_page, wait_live
+from panel_browser.conftest import (
+    PanelServerFactory,
+    axe_source,
+    login,
+    new_page,
+    run_axe,
+    wait_live,
+)
 
 pytestmark = pytest.mark.browser
 
@@ -191,7 +200,7 @@ async def test_capture_wizard_starts_and_stops_with_a_summary(
         await expect(page.get_by_test_id("capture-source-smart_life")).to_be_checked()
         await page.get_by_test_id("capture-start").click()
         counter = page.get_by_test_id("capture-step-counter")
-        await expect(counter).to_have_text("Krok 0 z 41")
+        await expect(counter).to_have_text("Krok 0 z 53")
         # While the wizard watches the background only "Stop and save" is offered.
         await expect(page.get_by_test_id("capture-watching")).to_be_visible()
         await expect(page.get_by_test_id("capture-done")).to_have_count(0)
@@ -237,6 +246,8 @@ async def test_diagnostic_tools_open_verify_the_writing_and_compare(
     finally:
         await context.close()
 
+
+BLOCKING = frozenset({"critical", "serious"})
 
 SVG_PICTURE = (
     b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30">'
@@ -310,6 +321,113 @@ async def test_device_settings_rename_and_picture(
         await expect(settings.get_by_test_id("settings-status")).to_have_text("Usunięto zdjęcie.")
         await expect(settings.get_by_test_id("settings-picture")).to_be_hidden()
         assert server.core.device_settings.name("ac-1") is None
+    finally:
+        await context.close()
+
+
+async def test_device_settings_give_an_extra_a_supla_channel(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    server = await panel_server(mode="protected", profile=EXTRAS_ID, profiles={EXTRAS_ID: EXTRAS})
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        await page.goto(server.url + "#/devices")
+        await page.get_by_test_id("device-settings-button").first.click()
+        settings = page.get_by_test_id("device-settings")
+        channels = settings.get_by_test_id("settings-supla-channels")
+        await expect(channels).to_be_visible()
+        light = channels.get_by_test_id("settings-supla-features.light")
+        eco = channels.get_by_test_id("settings-supla-features.eco")
+        await expect(light).not_to_be_checked()
+        await expect(eco).to_be_checked()
+        await expect(channels.get_by_role("checkbox", name="Podświetlenie")).to_be_visible()
+
+        await light.check()
+        await expect(settings.get_by_test_id("settings-status")).to_contain_text(
+            "kanał w SUPLA włączony"
+        )
+        await expect(channels).to_contain_text("(w profilu: tylko panel)")
+        await expect(light).to_be_checked()
+        extras = {item.function: item.active for item in server.core.snapshot()[0].extra_channels}
+        assert extras == {"features.eco": True, "features.light": True}
+
+        # Back to the profile's choice: the note goes, the channel stays inactive.
+        await light.uncheck()
+        await expect(settings.get_by_test_id("settings-status")).to_contain_text("tylko w panelu")
+        await expect(channels).not_to_contain_text("(w profilu")
+        assert server.core.device_settings.supla_channels("ac-1") == {}
+        blocking = [v for v in await run_axe(page, axe_source()) if v["impact"] in BLOCKING]
+        assert blocking == []
+    finally:
+        await context.close()
+
+
+async def test_backup_is_made_and_downloaded_from_diagnostics(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    server = await panel_server(mode="protected")
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        await page.goto(server.url + "#/diagnostics")
+        panel = page.get_by_test_id("backup-panel")
+        await expect(panel.get_by_test_id("backup-list")).to_contain_text("Nie ma jeszcze kopii.")
+        password = panel.get_by_test_id("backup-password")
+        again = panel.get_by_test_id("backup-password-again")
+        await password.fill("test-backup-pass")
+        await again.fill("test-backup-other")
+        await panel.get_by_test_id("backup-create").click()
+        await expect(panel.get_by_test_id("backup-status")).to_have_text("Hasła się różnią.")
+        await expect(again).to_have_attribute("aria-invalid", "true")
+
+        await again.fill("test-backup-pass")
+        await panel.get_by_test_id("backup-create").click()
+        await expect(panel.get_by_test_id("backup-status")).to_contain_text(
+            "Kopia gotowa", timeout=15_000
+        )
+        await expect(password).to_have_value("")
+        link = panel.get_by_test_id("backup-download")
+        await expect(link).to_have_count(1)
+        await expect(link).to_be_focused()
+        async with page.expect_download() as waiting:
+            await link.click()
+        download = await waiting.value
+        assert download.suggested_filename.startswith("gateway-backup-")
+        blocking = [v for v in await run_axe(page, axe_source()) if v["impact"] in BLOCKING]
+        assert blocking == []
+    finally:
+        await context.close()
+
+
+async def test_a_changed_dp_set_is_shown_on_the_device_and_accepted(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    server = await panel_server(mode="protected")
+    core = server.core
+    baseline = core.dp_watch.baseline("ac-1")
+    assert baseline is not None
+    updated = {dp: 0 for dp in baseline.dps if dp != "2"} | {"140": 0}
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        await page.goto(server.url + "#/device/ac-1")
+        notice = page.get_by_test_id("dp-change")
+        await expect(page.get_by_test_id("detail-hero")).to_be_visible()
+        await expect(notice).to_be_hidden()
+        for _ in range(3):
+            core._observe_status("ac-1", updated, baseline.protocol_version)
+        await expect(notice).to_be_visible(timeout=10_000)
+        await expect(notice).to_contain_text("Brakujące DP: 2")
+        await expect(notice).to_contain_text("Nowe DP: 140")
+        await expect(notice.get_by_test_id("dp-change-verify")).to_have_attribute(
+            "href", "#/diagnostics/ac-1/capture/verify"
+        )
+        blocking = [v for v in await run_axe(page, axe_source()) if v["impact"] in BLOCKING]
+        assert blocking == []
+        await notice.get_by_test_id("dp-change-accept").click()
+        await expect(notice).to_be_hidden(timeout=10_000)
+        assert core.dp_watch.change("ac-1") is None
     finally:
         await context.close()
 

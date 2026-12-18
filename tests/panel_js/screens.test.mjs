@@ -22,6 +22,7 @@ import {
   MODES,
   resultTone,
   startBody,
+  uncheckedFunctions,
 } from "../../gateway/panel/static/js/screens/capture.js";
 import { optionText, valueGroup, valueLabel } from "../../gateway/panel/static/js/components/controls.js";
 import { featureIcon } from "../../gateway/panel/static/js/screens/device.js";
@@ -47,6 +48,8 @@ import { journalText, seconds, shown } from "../../gateway/panel/static/js/scree
 import { deviceTileLook, mergeRawDps } from "../../gateway/panel/static/js/screens/diagnostics.js";
 import { pictureError } from "../../gateway/panel/static/js/screens/devices.js";
 import { pictureFormat, pictureUrl } from "../../gateway/panel/static/js/components/picture.js";
+import { backupPasswordProblem, sizeText } from "../../gateway/panel/static/js/components/backup.js";
+import { dpChangeLines } from "../../gateway/panel/static/js/components/dp-change.js";
 import {
   functionLabel,
   PROFILE_ID_PATTERN,
@@ -170,12 +173,28 @@ test("guided texts: temperature in the user's unit, value names as they are", ()
   );
   assert.equal(
     guideText(both, "verify_write_on", true, { unit: "C", lang: "en", fn: "features.eco", label }),
-    "capture_guide.verify_write_on|function.features.eco|value.on",
+    "capture_guide.verify_write_on|function.eco|value.on",
   );
   assert.equal(
     guideText(both, "verify_set", "x1", { unit: "C", lang: "en", fn: "features.other", label }),
-    "capture_guide.verify_set|function.features.other|x1",
+    "capture_guide.verify_set|function.other|x1",
   );
+});
+
+test("only the not checked functions of a comparison with a base profile are offered", () => {
+  const findings = [
+    { kind: "read_confirmed", function: "power" },
+    { kind: "not_checked", function: "features.light" },
+    { kind: "measured", function: "current_temperature" },
+    { kind: "not_checked", function: "features.beep" },
+  ];
+  assert.deepEqual(uncheckedFunctions({ base_profile_id: "AC-like-Teta", findings }), [
+    "features.light",
+    "features.beep",
+  ]);
+  assert.deepEqual(uncheckedFunctions({ base_profile_id: null, findings }), []);
+  assert.deepEqual(uncheckedFunctions({ base_profile_id: "AC-like-Teta", findings: [] }), []);
+  assert.deepEqual(uncheckedFunctions(null), []);
 });
 
 test("start requests of the modes and meter readings", () => {
@@ -505,4 +524,45 @@ test("picture: a refused upload says why, from the field", () => {
   // an unknown reason, or another error, falls back to the error text
   assert.equal(pictureError(i18n, fail(422, "invalid_image", "new_reason")), "Błąd");
   assert.equal(pictureError(i18n, fail(404, "not_found")), "Nie znaleziono");
+});
+
+test("backup: the password needs 12-128 characters and the same twice", () => {
+  assert.equal(backupPasswordProblem("test-backup-pass", "test-backup-pass"), null);
+  assert.equal(backupPasswordProblem("short", "short"), "backup.password_length");
+  assert.equal(backupPasswordProblem("x".repeat(129), "x".repeat(129)), "backup.password_length");
+  assert.equal(backupPasswordProblem("test-backup-pass", "test-backup-pas"), "backup.password_mismatch");
+  assert.equal(backupPasswordProblem("", ""), "backup.password_length");
+});
+
+test("backup: sizes in kB below 1 MB, in MB above", () => {
+  assert.equal(sizeText(2048, "en"), "2 kB");
+  assert.equal(sizeText(0, "en"), "0 kB");
+  assert.equal(sizeText(3 * 1024 * 1024 + 512 * 1024, "en"), "3.5 MB");
+  assert.equal(sizeText(1536, "pl"), "1,5 kB");
+});
+
+test("DP change: protocol, lost functions, missing and new DPs; empty parts left out", () => {
+  const change = {
+    since: "2026-12-18T12:00:00+00:00",
+    baseline_since: "2026-12-01T12:00:00+00:00",
+    protocol_before: "3.3",
+    protocol_now: "3.5",
+    added: ["140"],
+    missing: ["2", "39"],
+    missing_functions: ["target_temperature", "features.light"],
+    unknown_added: ["140"],
+  };
+  const lines = dpChangeLines(change, (name) => name.replace(/^features\./, "").toUpperCase());
+  assert.deepEqual(lines, [
+    { key: "dp_change.protocol", params: { before: "3.3", now: "3.5" } },
+    { key: "dp_change.missing_functions", params: { functions: "TARGET_TEMPERATURE, LIGHT" } },
+    { key: "dp_change.missing", params: { dps: "2, 39" } },
+    { key: "dp_change.added", params: { dps: "140" } },
+  ]);
+  const onlyNew = { ...change, protocol_now: "3.3", missing: [], missing_functions: [] };
+  assert.deepEqual(dpChangeLines(onlyNew, String), [{ key: "dp_change.added", params: { dps: "140" } }]);
+  const unknownProtocol = { ...change, protocol_before: null, added: [], missing: [], missing_functions: [] };
+  assert.deepEqual(dpChangeLines(unknownProtocol, String), [
+    { key: "dp_change.protocol", params: { before: "?", now: "3.5" } },
+  ]);
 });

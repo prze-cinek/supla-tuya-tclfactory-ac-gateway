@@ -43,6 +43,56 @@ wróć do `INFO`.
 <!-- section: backup -->
 ## Kopia zapasowa i przywracanie
 
+### Zaszyfrowana kopia z działającej bramki
+
+Bramka sama robi kopię w trakcie pracy i szyfruje ją hasłem, które wybierasz
+(12-128 znaków; scrypt i AES-GCM). Hasło nie jest nigdzie zapisywane: trzymaj
+je osobno od pliku, bez niego kopii nie da się otworzyć. Kopia zawiera
+`supla/` (GUID, AUTHKEY, zarejestrowane kanały), `channels.json`, `secrets/`
+(ze `store.key`, chyba że ustawisz hasło magazynu: wtedy odtworzony magazyn
+wymaga tego samego `GATEWAY_SECRET_STORE_PASSWORD`),
+`config/devices.panel.yaml`, `device-settings.json`, `device-images/`,
+`device-dps.json` i `profiles/`. Opcjonalnie: historię temperatury i
+`diagnostics/`. Nigdy: logów, wcześniejszych kopii i klucza sesji panelu (po
+odtworzeniu wszyscy logują się ponownie).
+
+- Panel: S5 „Diagnostyka”, na dole „Kopia zapasowa bramki”. Trzy ostatnie
+  kopie zostają w `data/backups/` z linkiem do pobrania; pobierz kopię i
+  trzymaj ją poza tym komputerem.
+- Wiersz poleceń:
+
+```bash
+docker exec -it supla-tuya-gateway gateway backup create --history --lang pl
+docker exec supla-tuya-gateway gateway backup list --lang pl
+```
+
+  `--diagnostics` dodaje sesje diagnostyki, `--output <plik>` zapisuje w
+  innym miejscu, `--password-file <plik>` czyta hasło z pierwszego wiersza
+  pliku zamiast pytać.
+
+Sprawdzenie kopii (otwiera się, a każdy plik zgadza się z sumą kontrolną):
+
+```bash
+docker exec -it supla-tuya-gateway gateway backup verify --file /data/backups/<plik> --lang pl
+```
+
+Odtworzenie: skopiuj plik do katalogu danych (np. `data/backups/`), potem:
+
+```bash
+docker exec -it supla-tuya-gateway gateway backup restore --file /data/backups/<plik> --confirm --lang pl
+docker compose restart
+```
+
+`restore` sprawdza całą kopię i przygotowuje ją w `data/restore-pending/`; do
+restartu nic się nie zmienia. Przy starcie bramka, zanim otworzy jakikolwiek
+plik, wstawia każdy wpis z kopii, przenosi zastępowane wpisy do
+`data/restore-previous-<czas>/` (usuń ten katalog, gdy wszystko działa) i
+zapisuje w logu `data restored from the backup of ...`. Wpisy, których nie ma
+w kopii, zostają bez zmian. Na nowym komputerze: uruchom kontener raz
+(utworzy pusty `data/`), przygotuj kopię, uruchom ponownie.
+
+### Archiwum katalogu danych z hosta
+
 Kopia `data/` zawiera tożsamość SUPLA (GUID i AUTHKEY), zaszyfrowany magazyn
 kluczy razem z kluczem, który go otwiera (`secrets/store.key`, jeśli nie
 ustawisz hasła magazynu), i klucz sesji panelu. Trzymaj ją prywatnie i nikomu

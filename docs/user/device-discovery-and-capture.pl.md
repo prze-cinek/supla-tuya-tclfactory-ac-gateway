@@ -69,15 +69,16 @@ docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --lang pl
 
 1. **Stan bazowy.** Kreator wypisuje stan, od którego zaczynasz:
    klimatyzator włączony, tryb Chłodzenie, 24 °C, wentylator Auto,
-   wachlowanie pionowe i poziome wyłączone, Turbo, Eco, tryb cichy i I FEEL
-   wyłączone, świeże powietrze wyłączone. Ustaw go i naciśnij Enter. Każda
+   wachlowanie pionowe i poziome wyłączone, Turbo, Eco, tryb cichy, I FEEL,
+   health, samoczyszczenie i łagodny nawiew wyłączone, świeże powietrze
+   wyłączone, podświetlenie i dźwięk włączone. Ustaw go i naciśnij Enter. Każda
    funkcja zaczyna się od tego stanu, więc każdy krok widzi tylko jedną
    zmianę.
 2. **Pomiar tła, 30 sekund: niczego nie dotykaj.** Kreator zapisuje, które
    DP zmieniają się same (zegary, liczniki). Trafiają na listę „tła” i są
    później pomijane.
 3. **Kroki.** Każde pytanie mówi dokładnie, co ustawić, np.
-   `[5/41] Smart Life: Ustaw temperaturę zadaną na 25,5 °C (tryb Chłodzenie).`
+   `[5/53] Smart Life: Ustaw temperaturę zadaną na 25,5 °C (tryb Chłodzenie).`
    Zrób tylko tę jedną zmianę i dopiero po pojawieniu się pytania, poczekaj
    na sygnał, naciśnij Enter i odczekaj 15 sekund, gdy kreator zbiera
    zmiany. Kolejność: zasilanie (wyłącz, włącz), temperatura zadana (23,
@@ -85,7 +86,12 @@ docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --lang pl
    Osuszanie, Wentylator, Auto, Chłodzenie), wentylator (od cichego do
    najmocniejszego, potem Auto), wachlowanie (pionowe włącz i wyłącz,
    poziome włącz i wyłącz), Turbo, Eco, tryb cichy, I FEEL, świeże
-   powietrze i jego wentylator.
+   powietrze i jego wentylator, podświetlenie wyświetlacza i dźwięk
+   (wyłącz, włącz), health, samoczyszczenie i łagodny nawiew. Ostatni krok,
+   „inna funkcja”, prosi o zmianę jednej funkcji, której skrypt nie
+   wymienił, i o jej przywrócenie; podsumowanie pokazuje, które DP zmieniła
+   (sama nigdy nie trafia do proponowanego profilu). Te kroki są dla każdego
+   modelu: pomiń te, których Twój klimatyzator nie ma.
 4. **Każda funkcja kończy się powrotem do stanu bazowego** (np. „wyłącz
    Turbo”, „ustaw wentylator z powrotem na Auto”). Ten krok też jest
    mierzony: pokazuje zmianę w drugą stronę.
@@ -112,7 +118,8 @@ Każdy krok kończy się statusem:
 
 Tylko wybrane funkcje: `--steps power,mode,fan_speed` (nazwy: power,
 target_temperature, mode, fan_speed, swing, turbo, eco, quiet, i_feel,
-fresh, fresh_fan; rozdzielone przecinkami). Krótsze albo dłuższe czekanie:
+fresh, fresh_fan, light, beep, health, cleaning, gentle_wind, other;
+rozdzielone przecinkami). Krótsze albo dłuższe czekanie:
 `--baseline 30` i `--window 15` (sekundy).
 
 Plik sesji to `data/diagnostics/capture-*.json`. Każdy krok ma w nim
@@ -147,6 +154,13 @@ się zmieniły, z tymi, których oczekuje profil. Każdy krok dostaje werdykt:
 ```bash
 docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --mode verify --lang pl
 ```
+
+**Tylko to, co jeszcze niesprawdzone.** W `verify` `--steps` wymienia
+funkcje profilu zamiast kroków odkrywania (`--steps light,beep` albo
+`features.light`): skrypt ma wtedy tylko je. Funkcja, której nie da się
+ustawić (temperatura w pokoju), jest pomijana; nazwa spoza profilu kończy
+się kodem 2. W panelu porównanie z profilem proponuje „Sprawdź tylko
+niesprawdzone”, gdy znalazło funkcje niesprawdzone.
 
 **Weryfikacja zapisu** (`--mode verify --write`): przed pierwszą komendą
 wpisujesz id urządzenia (albo podajesz `--confirm`). Potem dla każdej
@@ -200,7 +214,9 @@ Na końcu podsumowanie pokazuje plik sesji, tabelę kroków z oznaczeniem
 wyniku (OK, Sprawdź, Problem, Pominięty, Odczyt), a dla energii znaleziony
 DP. „Porównaj z profilem” uruchamia `propose-profile --base` na
 tej jednej sesji (zob. niżej): ustalenia i przycisk „Pobierz scalony
-profil”. Nic nie jest zapisywane w profilach. Capture wymaga hasła panelu:
+profil”. Gdy jakieś funkcje są niesprawdzone, „Sprawdź tylko
+niesprawdzone” zaczyna sesję weryfikacji tylko tych funkcji (odczyt, ze
+źródłem wybranym wcześniej). Nic nie jest zapisywane w profilach. Capture wymaga hasła panelu:
 w trybie otwartym bez hasła jest odrzucane. Zob. `docs/user/panel.pl.md`.
 
 **Cała ścieżka w panelu.** Dla modelu bez profilu ekran S8 „Nowe
@@ -254,6 +270,12 @@ uv run --locked gateway validate-profile profiles/AC-like-Mine.yaml
   ukryta nie ma kanału SUPLA ani kafelka w panelu; zapisuje DP na później.
   Jej pewność to `hypothesis`, dopóki dwie sesje z odczytami gniazdka nie
   dadzą tej samej skali.
+- `local_only: true` (tylko przy `features.*`) zostawia funkcję w panelu
+  (kafel, stan, ustawienie) bez kanału SUPLA: dla dodatków, których
+  aplikacja SUPLA nie potrzebuje, np. podświetlenia albo dźwięku. Kanał,
+  który funkcja miała wcześniej, zostaje w SUPLA jako nieaktywny. To tylko
+  wartość domyślna: panel (S7 „Ustawienia”, „Kanały w SUPLA”) włącza albo
+  wyłącza kanał dla każdego urządzenia osobno.
 - `validate-profile` sprawdza plik; `--snapshot <plik>` sprawdza go też
   względem zapisanego zrzutu.
 - Profile w `profiles/` są częścią obrazu. Nowy albo zmieniony profil
@@ -275,6 +297,7 @@ uv run --locked gateway propose-profile --base profiles/AC-like-Fresh.yaml --cap
 | `SPRAWDŹ` | klimatyzator nie wykonał zapisu bramki | bez zmian |
 | `ZAPIS OK` | każdy zapis bramki był zgodny i go widziałeś | `device_confirmed_change`, `physical_confirmation: write` |
 | `ODCZYT OK` | każde sprawdzenie odczytu było zgodne | co najmniej `physical_confirmation: read`; niższa pewność staje się `device_read` z `writable: false` |
+| `POMIAR` | pomiar, którego żaden krok nie ustawia (temperatura w pokoju), był w odczytach | co najmniej `physical_confirmation: read`, niższa pewność staje się `device_read`; tylko do odczytu |
 | `INNY DP` | sesje wskazują inny DP | bez zmian |
 | `NOWA` | funkcja, której profil nie ma | dodana z sesji |
 | `ENERGIA` | DP energii | dodany jako funkcja ukryta |

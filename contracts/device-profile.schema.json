@@ -89,6 +89,10 @@
           "type": "boolean",
           "description": "true: the DP is recorded for later (an energy counter, a power reading); the function is hidden: no state, no SUPLA channel, no panel tile. Optional, false by default."
         },
+        "local_only": {
+          "type": "boolean",
+          "description": "features.* only. true: the function is shown and set in the panel but gets no SUPLA channel (a display light, a beep). Optional, false by default."
+        },
         "unit": {
           "enum": ["W", "Wh", "kWh"],
           "description": "Unit of the model value of an energy or power function (model value = DP value / 10**scale). Optional."

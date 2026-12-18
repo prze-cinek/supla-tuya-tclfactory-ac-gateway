@@ -18,6 +18,11 @@ proposal built from them (``proposal.py``). For each function of the base:
   a read never makes a function writable;
 - ``mismatch``: a value that changed other DPs, or other DP values, than
   the profile says; nothing changes, the observed DPs are in the report;
+- ``measured``: a read-only measurement (an integer the user cannot set,
+  such as the room temperature) whose DP was in the reads of the sessions;
+  no step can set it, so being read is its check. ``physical_confirmation``
+  becomes at least ``read``, a confidence below levels 1-3 becomes
+  ``device_read``; it stays read only;
 - ``not_checked``: a function with a DP that no session touched.
 
 Functions of the proposal that the base lacks (or has with ``dp: null``)
@@ -43,6 +48,7 @@ KINDS = (
     "write_not_seen",
     "write_confirmed",
     "read_confirmed",
+    "measured",
     "other_dp",
     "new_function",
     "energy",
@@ -123,18 +129,67 @@ def compare(
         touched.add(name)
         if step.get("verdict") is not None:
             checked.setdefault(name, []).append(step)
+    readings = _readings(steps)
     for name, entry in merged.items():
         notes: list[str] = []
         _check(result, name, entry, checked.get(name, []), notes)
         has_dp = entry.get("dp") is not None or bool(entry.get("dps"))
         if has_dp and name not in touched and not entry.get("hidden"):
-            result.findings.append(Finding("not_checked", name))
+            seen = readings.get(str(entry.get("dp"))) if _is_measurement(name, entry) else None
+            if seen:
+                _measured(result, name, entry, seen, notes)
+            else:
+                result.findings.append(Finding("not_checked", name))
         if notes:
             result.comments[name] = notes
     for name, proposed in proposal_datapoints.items():
         _add(result, merged, name, proposed)
     result.datapoints = merged
     return result
+
+
+def _is_measurement(name: str, entry: Mapping[str, Any]) -> bool:
+    """An integer the user cannot set (room temperature, humidity, power)."""
+    return (
+        entry.get("type") == "integer"
+        and name != "target_temperature"
+        and not entry.get("writable")
+        and entry.get("dp") is not None
+    )
+
+
+def _readings(steps: Sequence[Mapping[str, Any]]) -> dict[str, list[Any]]:
+    """Every value each DP had in the reads before and after the steps."""
+    seen: dict[str, list[Any]] = {}
+    for step in steps:
+        for key in ("before", "after"):
+            snapshot = step.get(key)
+            dps = snapshot.get("dps") if isinstance(snapshot, Mapping) else None
+            if not isinstance(dps, Mapping):
+                continue
+            for dp, value in dps.items():
+                if isinstance(value, int | float) and not isinstance(value, bool):
+                    seen.setdefault(str(dp), []).append(value)
+    return seen
+
+
+def _measured(
+    result: Comparison,
+    name: str,
+    entry: dict[str, Any],
+    values: list[Any],
+    notes: list[str],
+) -> None:
+    low, high = min(values), max(values)
+    shown = (_text(low),) if low == high else (_text(low), _text(high))
+    detail = str(len(values))
+    result.findings.append(Finding("measured", name, shown, detail))
+    if entry.get("physical_confirmation", "none") == "none":
+        entry["physical_confirmation"] = "read"
+    if entry.get("confidence") not in LEVELS:
+        entry["confidence"] = "device_read"
+    entry["writable"] = False
+    notes.append(f"sessions: DP {entry.get('dp')} read {detail} times, raw {' - '.join(shown)}")
 
 
 def _check(

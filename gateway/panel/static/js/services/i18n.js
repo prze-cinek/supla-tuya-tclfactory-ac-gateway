@@ -58,6 +58,15 @@ export class I18n {
     const key = `${group}.${String(value)}`;
     return this.has(key) ? this.t(key) : String(value);
   }
+
+  /**
+   * The label of a profile function; `features.x` uses the label of `x`.
+   * @param {string} name
+   * @returns {string}
+   */
+  functionName(name) {
+    return this.value("function", name.replace(/^features\./, ""));
+  }
 }
 
 /**

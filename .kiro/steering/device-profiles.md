@@ -24,6 +24,12 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
   profile (session, source: remote or Smart Life).
 - No brand names in the profile id or keys; no device ids, keys, IP or MAC
   addresses (`make research-check` scans `profiles/`).
+- `local_only: true` (optional, `features.*` only): state, panel tile and
+  panel setting, but no SUPLA channel (`channel_kind` leaves it out; an old
+  slot stays inactive). Teta uses it for light, beep, health, cleaning.
+  It is the default only: S7 "Settings" overrides it per device
+  (`supla` in `data/device-settings.json`, `with_channel_choices`; the
+  core rebuilds the device's channel plan without a gateway restart).
 - `hidden: true` (optional) keeps a known DP in the profile without a state,
   a SUPLA channel or a panel tile (access `hidden`); `unit` (`W`, `Wh`,
   `kWh`, optional) gives the unit of an energy or power function. Used for
@@ -36,15 +42,19 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
    (`gateway/diagnostics/capture_script.py`). The user sets the base state
    (on, Cool, 24 °C, fan Auto, swing and extras off), then 30 s baseline;
    every prompt asks for one concrete value and every function ends with a
-   measured return to the base state; `setup` items are not measured.
+   measured return to the base state; `setup` items are not measured. The
+   extras light, beep, health, cleaning, gentle_wind are steps for every
+   model; `other` lets the user change any unnamed function (the proposal
+   skips it).
    `--source smart_life` (default), `remote` or `both`; Enter done, `s`
    skip, `f` rest of the function, `q` quit; `--steps` subset. A new
    instruction needs texts in `gateway/diagnostics/messages.py`
    (`guide_<id>`) and `gateway/panel/static/i18n/*.json`
    (`capture_guide.<id>`), EN and PL; a test checks both.
    Modes (`--mode`, panel S5 "Diagnostic tools"): `discover` (above),
-   `verify` (script from the profile, `capture_verify.py`; each step gets a
-   verdict against the profile's DPs; `--write` adds gateway writes through
+   `verify` (script from the profile, `capture_verify.py`; `--steps` or the
+   panel's `functions` pick functions of the profile, e.g. the not checked
+   ones; each step gets a verdict against the profile's DPs; `--write` adds gateway writes through
    the command path with a yes / no / unsure answer) and `energy` (off and
    load windows with plug-in meter readings; `energy.py` classifies numeric
    DPs as `energy_counter` or `power` and guesses the scale).
@@ -128,7 +138,7 @@ flags 7, 9, 12 from the cloud schema) was wrong.
 | `swing` | 31 (vertical), 34 (horizontal) | composite `"8"` off / `"1"` on | yes | `device_read` |
 | `features.eco` | 8 | boolean | yes | `device_read` |
 | `features.quiet` | 126 | enum off=`"0"`, on=`"1"` | yes | `device_read` |
-| `features.light`, `beep`, `health`, `cleaning` | 13, 16, 26, 27 | boolean | no | `device_read` |
+| `features.light`, `beep`, `health`, `cleaning` | 13, 16, 26, 27 | boolean, `local_only` (panel only) | no | `device_read` |
 
 - DP 111 copies eco, DP 137/138 copy the swings, DP 24 is the target in °F:
   none is written. DP 7 (`UNVERIFIED`) and DP 39 (not in the local read) are
