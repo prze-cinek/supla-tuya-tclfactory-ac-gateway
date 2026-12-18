@@ -73,17 +73,27 @@ Rodzina A nie ma jeszcze odczytu lokalnego. Każdy DP ma więc poziom
 `AC-like-Teta` nie ma żadnej funkcji zapisywalnej. Tryb jest opisany jako
 szkic mapowania złożonego `composite` (decyzja Q1, BR8.1).
 
+**Aktualizacja 2026-12-18 (sesja capture T1, Smart Life, protokół 3.5).**
+Pierwszy odczyt lokalny obalił A.1 i A.2: tryb to enum DP 4 z cyframi
+(auto `0`, cool `1`, dry `2`, fan `3`, heat `4`), a flagi 7, 9 nie zmieniły
+się z trybem (DP 12 nie ma w odczycie). A.3 potwierdzone: DP 8 to eco
+(DP 111 je kopiuje). A.4–A.7 potwierdzone odczytem. A.9: wentylator to DP 5
+(cyfry `0`–`7`), wachlowanie to DP 31 (pion) i DP 34 (poziom), `"8"` wył.,
+`"1"` wł.; tryb cichy to DP 126. A.10: protokół 3.5. DP 39 nie ma w odczycie.
+Profil `AC-like-Teta` opisuje teraz te DP z poziomem `device_read`; szczegóły
+w `docs/research/dps-evidence-table.md`.
+
 ## 4. Różnice między rodzinami
 
 | Cecha | Rodzina A | Rodzina B |
 |---|---|---|
-| Tryb pracy | flagi bool 7, 8, 9, 12 | enum DP 4 |
+| Tryb pracy | enum DP 4 (cyfry `0`–`4`; schemat mówił: flagi 7, 9, 12) | enum DP 4 |
 | Temperatura zadana | DP 2, `scale` 2, 1600–3100, krok 50 | DP 2, `scale` 1, 160–880, krok 5 |
 | Temperatura w pomieszczeniu | DP 3, `scale` 2 | DP 3, `scale` 0 |
 | Temperatura w °F | DP 24 | DP 136 |
 | Wilgotność | brak w schemacie | DP 18 |
 | Świeże powietrze | DP 39 `fresh_air_valve` (schemat) | funkcja „fresh” (opis autora), DP UNVERIFIED |
-| Odczyt lokalny | brak | 30 DP na protokole 3.3 |
+| Odczyt lokalny | 45 DP na protokole 3.5 (T1) | 30 DP na protokole 3.3 |
 | Profil bramki | `AC-like-Teta` | `AC-like-Fresh` |
 
 ## 5. Profile i poziomy dowodu
@@ -101,7 +111,7 @@ Funkcja może być zapisywalna tylko z poziomem 1–3 (reguła projektu).
 | Profil | Zapisywalne | Tylko do odczytu | Hipotezy (bez zapisu) |
 |---|---|---|---|
 | `AC-like-Fresh` | `power` (DP 1), `target_temperature` (DP 2), `mode` (DP 4) | `current_temperature` (DP 3), `features.humidity_current` (DP 18) | `fan_speed` (DP 5) |
-| `AC-like-Teta` | brak | brak | wszystkie: `power`, `target_temperature`, `current_temperature`, `mode` (`composite`), `features.*` |
+| `AC-like-Teta` (od T1) | `power`, `target_temperature`, `mode`, `fan_speed`, `swing`, `features.eco`, `features.quiet` (`device_read`) | `current_temperature`, `features.light`, `features.beep`, `features.health`, `features.cleaning` | brak |
 
 Funkcje bez kandydata na DP (np. swing i świeże powietrze w rodzinie B) nie
 są w profilu. Dopisze je `propose-profile` po sesji P1 kreatora `capture`.

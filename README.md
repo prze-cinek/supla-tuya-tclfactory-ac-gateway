@@ -77,10 +77,10 @@ models: Roni, Elis, Teta, Luve, Fresh, Konsi and Kasai Pro Heat+.
 
 Each model may need its own device profile, because the same function can
 sit on a different data point. Today only **Fresh** has a working profile
-(`AC-like-Fresh`). `AC-like-Teta` is a read-only draft built only from the
-cloud schema (no local read yet, the model of that family is not confirmed);
-it would show the thermostat and six read-only switch channels (including
-eco) whose meaning is a hypothesis. Any other model starts with
+(`AC-like-Fresh`). **Teta** (`AC-like-Teta`) has a profile from its first
+capture session (Smart Life): power, temperature, mode, fan, swing, eco and
+quiet are writable, but no write of the gateway has been checked on the unit
+yet. Any other model starts with
 the `diagnostic-only` profile; the capture wizard in the panel helps you
 describe it (see `docs/user/device-discovery-and-capture.md`).
 

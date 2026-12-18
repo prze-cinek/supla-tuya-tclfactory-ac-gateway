@@ -8,6 +8,15 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Changed
+
+- Profile `AC-like-Teta` rebuilt from capture session T1 (2026-12-18): the
+  mode is DP 4 (digits 0-4), not the flags 7, 9, 12; fan DP 5 (digits 0-7),
+  swing DP 31/34, target and room temperature x 100, eco DP 8 and quiet
+  DP 126 are writable at `device_read`. Light, beep, health and cleaning
+  stay read only; DP 39 is gone. The panel names these four functions.
+  The target temperature steps by 1 °C: the unit takes whole degrees only.
+
 ## [0.1.9] - 2026-12-18
 
 Panel layout only: no change to the data, the API or the SUPLA channels.

@@ -23,6 +23,7 @@ from gateway.profiles import (
 from gateway.registry import AllocationStatus, ChannelAllocation
 from gateway.registry.channels import assign_extra_channels
 from gateway.registry.config import TransportKind
+from gateway.state.commands import value_fits
 from gateway.transport.fake import SIMULATED_SCHEMA
 
 
@@ -246,14 +247,87 @@ def test_fresh_channel_plan_needs_six_channels() -> None:
     assert warnings == ["extra_channel_range_full:features.humidity_current"]
 
 
-def test_teta_draft_is_read_only_everywhere() -> None:
+def test_teta_profile_follows_capture_t1() -> None:
+    """Family A from capture session T1 (2026-12-18): digit enums, values x 100."""
+    capabilities = ProfileLibrary().get("AC-like-Teta").capabilities()
+    writable = {name for name, cap in capabilities.items() if cap["access"] == "writable"}
+    assert writable == {
+        "power",
+        "target_temperature",
+        "mode",
+        "fan_speed",
+        "swing",
+        "features.eco",
+        "features.quiet",
+    }
+    assert capabilities["target_temperature"] == {
+        "access": "writable",
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 31,
+        "step": 1,
+    }
+    assert capabilities["features.quiet"]["values"] == ["off", "on"]
+    for name in ("light", "beep", "health", "cleaning"):
+        assert capabilities[f"features.{name}"] == {"access": "read_only", "type": "boolean"}
+
+
+def test_teta_maps_the_values_seen_in_capture_t1() -> None:
     profile = ProfileLibrary().get("AC-like-Teta")
-    capabilities = profile.capabilities()
-    assert capabilities
-    assert {item["access"] for item in capabilities.values()} == {"read_only"}
-    slots, _ = _plan("AC-like-Teta", 16)
-    assert {kind for _, _, kind in slots} == {"switch"}
-    assert "features.eco" in {function for function, _, _ in slots}
+    state = profile.state_from_dps(
+        {"1": True, "2": 2300, "3": 2360, "4": "4", "5": "7", "31": "1", "34": "8", "126": "1"}
+    )
+    assert state == {
+        "power": True,
+        "target_temperature": 23,
+        "current_temperature": 23.6,
+        "mode": "heat",
+        "fan_speed": "turbo",
+        "swing": "vertical",
+        "features.quiet": "on",
+    }
+    assert profile.dps_from_changes(
+        {"mode": "dry", "fan_speed": "auto", "target_temperature": 24, "swing": "horizontal"}
+    ) == {"4": "2", "5": "0", "2": 2400, "31": "8", "34": "1"}
+
+
+@pytest.mark.parametrize(
+    ("value", "fits"),
+    [(23, True), (23.0, True), (16, True), (31, True), (23.5, False), (22.75, False), (32, False)],
+)
+def test_teta_takes_whole_degrees_only(value: float, fits: bool) -> None:
+    """The unit sets whole degrees: a half degree is refused before it reaches a DP."""
+    mapping = ProfileLibrary().get("AC-like-Teta").datapoints["target_temperature"]
+    assert value_fits(mapping, value) is fits
+
+
+def test_teta_ignores_values_it_does_not_know() -> None:
+    profile = ProfileLibrary().get("AC-like-Teta")
+    # mode 9 and fan 8 were never seen; swing "1"/"1" (both) is not in the profile
+    assert profile.state_from_dps({"4": "9", "5": "8", "31": "1", "34": "1"}) == {}
+    # DP 7 (old mode_auto flag) and DP 39 (not in the local read) are left out
+    assert "7" not in profile.dps_from_changes({"mode": "auto"})
+    assert profile.state_from_dps({"7": True, "39": True}) == {}
+
+
+def test_teta_channel_plan_fits_the_default_range() -> None:
+    expected = [
+        ("fan_speed", 2, "level"),
+        ("swing", 3, "level"),
+        ("features.beep", 4, "switch"),
+        ("features.cleaning", 5, "switch"),
+        ("features.eco", 6, "switch"),
+        ("features.health", 7, "switch"),
+        ("features.light", 8, "switch"),
+        ("features.quiet", 9, "level"),
+    ]
+    assert _plan("AC-like-Teta", 16) == (expected, [])
+    slots, warnings = _plan("AC-like-Teta", 8)  # too small: the last two are left out
+    assert slots == expected[:6]
+    assert warnings == [
+        "extra_channel_range_full:features.light",
+        "extra_channel_range_full:features.quiet",
+    ]
 
 
 def _verification_table(path: Path) -> dict[str, tuple[str, str]]:

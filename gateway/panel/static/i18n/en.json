@@ -106,6 +106,10 @@
   "feature.humidity_current": "Room humidity",
   "feature.sleep": "Sleep",
   "feature.display": "Display",
+  "feature.light": "Light",
+  "feature.beep": "Beep",
+  "feature.health": "Health",
+  "feature.cleaning": "Self-cleaning",
 
   "config_error.unknown_profile": "Field: profile \"{value}\" - unknown profile.",
   "config_error.text": "Field: {field}, value \"{value}\" - expected: {expected}.",
@@ -368,6 +372,10 @@
   "function.i_feel": "I FEEL",
   "function.fresh": "fresh air",
   "function.fresh_fan": "fresh air fan",
+  "function.light": "light",
+  "function.beep": "beep",
+  "function.health": "health",
+  "function.cleaning": "self-cleaning",
 
   "confidence.device_confirmed_change": "confirmed on the device",
   "confidence.device_schema": "device schema",

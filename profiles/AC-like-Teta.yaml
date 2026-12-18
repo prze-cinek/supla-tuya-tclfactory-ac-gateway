@@ -1,87 +1,139 @@
-# Working profile of family A: air conditioners with the mode as a set of
-# boolean flags (docs/research/tcl-family-research.md, section 3). The model
-# of this family is still to be confirmed by the author.
-# No local read of this family exists yet, so every entry has confidence
-# hypothesis (DP only in the cloud schema, decision Q5) and nothing is
-# writable until a local read and a capture session (P2) give evidence.
-# mode is a draft composite mapping (BR8.1) over the flags 7 mode_auto,
-# 9 mode_dry and 12 heat; cool as "all flags off" is a hypothesis. DP 8
-# mode_eco is described as features.eco, also a hypothesis.
-# Temperatures: DP 2 has the range 1600-3100 at scale 2 with step 50
-# (16-31 C, step 0.5); DP 3 has scale 2.
+# Profile of family A (Teta series): the mode is one enum DP (DP 4) with
+# digit values, local protocol 3.5. The draft of this family (mode as the
+# boolean flags 7, 9 and 12, taken from the cloud schema) was wrong: capture
+# session T1 of 2026-12-18 (discover, source Smart Life) saw the mode change
+# only DP 4. Evidence (docs/research/dps-evidence-table.md) and levels:
+# - power (DP 1): device_read, T1 saw DP 1 follow Smart Life (true/false);
+# - target_temperature (DP 2): device_read, T1 saw DP 2 = the set
+#   temperature x 100 in cool (23 C -> 2300, 25 C -> 2500, 24 C -> 2400) and
+#   in heat (22 C -> 2200, 24 C -> 2400). DP 24 follows it in F and is not
+#   written. DP 113 = 3100 and DP 114 = 1600 (the limits, 31 and 16 C) give
+#   16-31 C. The step is 1 C: T1 saw whole degrees only and the author's
+#   check says the unit sets whole degrees only (the schema step 50 is not
+#   used), so a half degree is never sent;
+# - current_temperature (DP 3): device_read, scale 2 (2360 = 23.6 C);
+# - mode (DP 4): device_read, T1 saw every value: auto=0, cool=1, dry=2,
+#   fan=3, heat=4;
+# - fan_speed (DP 5): device_read, T1 saw eight values: auto=0, silent=1,
+#   low=2, medium_low=3, medium=4, medium_high=5, high=6, turbo=7;
+# - swing (DP 31 vertical, DP 34 horizontal, "8" off, "1" on): device_read,
+#   T1 saw each one turned on and off alone; DP 137 and DP 138 follow them
+#   ("0"/"1") and are not written. "both" was not seen;
+# - features.eco (DP 8): device_read, T1 saw eco on and off; DP 111 follows
+#   it and is not written;
+# - features.quiet (DP 126, "0"/"1"): device_read, T1 saw quiet on and off;
+#   the fan speed did not change;
+# - features.light (13), features.beep (16), features.health (26),
+#   features.cleaning (27): only in the local read of T1 (their meaning comes
+#   from the cloud schema), not changed in T1, so read only.
+# No write of the gateway was checked yet: every write is
+# REQUIRES_PHYSICAL_DEVICE until a verify session with writes.
+# Left out: DP 39 (fresh air valve in the cloud schema, not in the local
+# read), DP 7 (was mode_auto in the schema; T1 saw it turn true with fan auto
+# and stay true, meaning UNVERIFIED), turbo and i_feel (skipped in T1; turbo
+# is the fan speed 7), DP 116 and DP 127-129 (change by themselves).
 schema_version: 1
 profile:
   id: AC-like-Teta
-  display_name: Air conditioner family A (mode as flags, draft)
+  display_name: Air conditioner family A (mode as digit enum)
   model_family: family-a
 datapoints:
   power:
     dp: "1"
     type: boolean
-    writable: false
-    confidence: hypothesis
-    physical_confirmation: none
+    writable: true
+    confidence: device_read
+    physical_confirmation: read
   target_temperature:
     dp: "2"
     type: integer
-    writable: false
+    writable: true
     scale: 2
     minimum: 16
     maximum: 31
-    step: 0.5
-    confidence: hypothesis
-    physical_confirmation: none
+    step: 1
+    confidence: device_read
+    physical_confirmation: read
   current_temperature:
     dp: "3"
     type: integer
     writable: false
     scale: 2
-    confidence: hypothesis
-    physical_confirmation: none
+    confidence: device_read
+    physical_confirmation: read
   mode:
-    type: composite
-    dps: ["7", "9", "12"]
-    writable: false
+    dp: "4"
+    type: enum
+    writable: true
     values:
-      cool: {"7": false, "9": false, "12": false}
-      heat: {"7": false, "9": false, "12": true}
-      dry: {"7": false, "9": true, "12": false}
-      auto: {"7": true, "9": false, "12": false}
-    confidence: hypothesis
-    physical_confirmation: none
+      cool: "1"
+      heat: "4"
+      dry: "2"
+      fan: "3"
+      auto: "0"
+    confidence: device_read
+    physical_confirmation: read
+  fan_speed:
+    dp: "5"
+    type: enum
+    writable: true
+    values:
+      auto: "0"
+      silent: "1"
+      low: "2"
+      medium_low: "3"
+      medium: "4"
+      medium_high: "5"
+      high: "6"
+      turbo: "7"
+    confidence: device_read
+    physical_confirmation: read
+  swing:
+    type: composite
+    dps: ["31", "34"]
+    writable: true
+    values:
+      "off": {"31": "8", "34": "8"}
+      horizontal: {"31": "8", "34": "1"}
+      vertical: {"31": "1", "34": "8"}
+    confidence: device_read
+    physical_confirmation: read
   features.eco:
     dp: "8"
     type: boolean
-    writable: false
-    confidence: hypothesis
-    physical_confirmation: none
+    writable: true
+    confidence: device_read
+    physical_confirmation: read
+  features.quiet:
+    dp: "126"
+    type: enum
+    writable: true
+    values:
+      "off": "0"
+      "on": "1"
+    confidence: device_read
+    physical_confirmation: read
   features.light:
     dp: "13"
     type: boolean
     writable: false
-    confidence: hypothesis
-    physical_confirmation: none
+    confidence: device_read
+    physical_confirmation: read
   features.beep:
     dp: "16"
     type: boolean
     writable: false
-    confidence: hypothesis
-    physical_confirmation: none
+    confidence: device_read
+    physical_confirmation: read
   features.health:
     dp: "26"
     type: boolean
     writable: false
-    confidence: hypothesis
-    physical_confirmation: none
+    confidence: device_read
+    physical_confirmation: read
   features.cleaning:
     dp: "27"
     type: boolean
     writable: false
-    confidence: hypothesis
-    physical_confirmation: none
-  features.fresh:
-    dp: "39"
-    type: boolean
-    writable: false
-    confidence: hypothesis
-    physical_confirmation: none
+    confidence: device_read
+    physical_confirmation: read

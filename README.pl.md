@@ -79,11 +79,10 @@ modelami Rotenso: Roni, Elis, Teta, Luve, Fresh, Konsi i Kasai Pro Heat+.
 
 Każdy model może wymagać osobnego profilu urządzenia, bo ta sama funkcja
 może siedzieć w innym punkcie danych. Dziś działający profil ma tylko
-**Fresh** (`AC-like-Fresh`). `AC-like-Teta` to szkic tylko do odczytu,
-zbudowany wyłącznie ze schematu chmurowego (bez odczytu lokalnego, model tej
-rodziny nie jest potwierdzony); pokazałby termostat i sześć kanałów
-przełączników tylko do odczytu (w tym eco), których znaczenie jest
-hipotezą. Każdy inny
+**Fresh** (`AC-like-Fresh`). **Teta** (`AC-like-Teta`) ma profil z
+pierwszej sesji capture (Smart Life): zasilanie, temperatura, tryb,
+wentylator, wachlowanie, eco i tryb cichy są do zapisu, ale żaden zapis
+bramki nie był jeszcze sprawdzony na urządzeniu. Każdy inny
 model startuje z profilem `diagnostic-only`; kreator capture w panelu pomaga
 go opisać (zob. `docs/user/device-discovery-and-capture.pl.md`).
 

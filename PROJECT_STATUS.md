@@ -764,7 +764,8 @@ Nowe testy (88 w plikach U3):
   16,0–88,0). Swing, wentylator i funkcje świeżego powietrza nie są jeszcze
   zmapowane.
 - `AC-like-Teta`: nic nie jest zapisywalne do czasu odczytu z urządzenia
-  rodziny A.
+  rodziny A. (Nieaktualne od 2026-12-18: profil z sesji T1, zob. sekcję
+  „Profil Teta z sesji T1”.)
 - Komentarz przy `GATEWAY_TRANSPORT` w `.env.example` dalej mówi, że jest
   tylko transport symulowany; do sesji P1 trzeba ustawić `tinytuya`.
 
@@ -1696,6 +1697,15 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   klasa `has-picture`; od 1100 px obok, węziej nad kartą).
 - S7: przycisk „Ustawienia” bez ikony w osobnej kolumnie `devices.col_settings`.
 ---
+
+### Profil Teta z sesji T1 (2026-12-18)
+
+- `profiles/AC-like-Teta.yaml` przepisany z sesji capture T1 (discover,
+  Smart Life, protokół 3.5): tryb DP 4 (cyfry), wentylator DP 5, wachlowanie
+  DP 31/34, temperatury × 100, eco DP 8, tryb cichy DP 126 do zapisu
+  (`device_read`); podświetlenie, dźwięk, health i samoczyszczenie tylko do
+  odczytu. Zapis bramki niesprawdzony (`REQUIRES_PHYSICAL_DEVICE`): następna
+  jest sesja weryfikacji z zapisem.
 
 ## Dokumentacja (poza AI-DLC)
 

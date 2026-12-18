@@ -51,6 +51,10 @@ export const FEATURE_ICONS = Object.freeze({
   fresh: "wind",
   fresh_fan: "propeller",
   humidity_current: "droplet",
+  light: "sun",
+  beep: "info-circle",
+  health: "stethoscope",
+  cleaning: "refresh",
 });
 
 /**

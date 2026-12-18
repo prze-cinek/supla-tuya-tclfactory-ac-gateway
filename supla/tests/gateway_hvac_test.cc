@@ -57,6 +57,10 @@ TEST(U6HvacMapping, TargetIsRoundedToStepAndKeptInRange) {
   EXPECT_DOUBLE_EQ(NormalizeTarget(22.2, Rules(16, 31, 0.5)), 22.0);
   EXPECT_DOUBLE_EQ(NormalizeTarget(12.0, Rules(16, 31, 1)), 16.0);
   EXPECT_DOUBLE_EQ(NormalizeTarget(35.0, Rules(16, 31, 1)), 31.0);
+  // Whole-degree units (step 1): a half degree from SUPLA never reaches the core.
+  EXPECT_DOUBLE_EQ(NormalizeTarget(23.5, Rules(16, 31, 1)), 24.0);
+  EXPECT_DOUBLE_EQ(NormalizeTarget(23.4, Rules(16, 31, 1)), 23.0);
+  EXPECT_DOUBLE_EQ(NormalizeTarget(22.75, Rules(16, 31, 1)), 23.0);
   EXPECT_DOUBLE_EQ(NormalizeTarget(22.37, SetpointRules{}), 22.37);
   std::map<std::string, Capability> capabilities;
   capabilities["target_temperature"].access = "writable";

@@ -113,6 +113,25 @@ Only `power` was written and checked on the unit (2026-12-11); every other
 writable function is `device_read` from capture session P1 (2026-12-13), so
 its write is `REQUIRES_PHYSICAL_DEVICE`.
 
-`AC-like-Teta` (family A) is a draft: every entry `hypothesis`, nothing
-writable until a local read and a capture session exist. Its read-only
-`features.*` booleans would still become read-only switch channels.
+## `AC-like-Teta` (family A, protocol 3.5)
+
+From capture session T1 (2026-12-18, Smart Life). The old draft (mode as the
+flags 7, 9, 12 from the cloud schema) was wrong.
+
+| Function | DP | Type | Writable | Level |
+|---|---|---|---|---|
+| `power` | 1 | boolean | yes | `device_read` |
+| `target_temperature` | 2 | integer, value = °C × 100, 16–31 step 1 (whole degrees only) | yes | `device_read` |
+| `current_temperature` | 3 | integer, scale 2 | no | `device_read` |
+| `mode` | 4 | enum auto=`0`, cool=`1`, dry=`2`, fan=`3`, heat=`4` | yes | `device_read` |
+| `fan_speed` | 5 | enum auto=`0`, silent=`1` … high=`6`, turbo=`7` | yes | `device_read` |
+| `swing` | 31 (vertical), 34 (horizontal) | composite `"8"` off / `"1"` on | yes | `device_read` |
+| `features.eco` | 8 | boolean | yes | `device_read` |
+| `features.quiet` | 126 | enum off=`"0"`, on=`"1"` | yes | `device_read` |
+| `features.light`, `beep`, `health`, `cleaning` | 13, 16, 26, 27 | boolean | no | `device_read` |
+
+- DP 111 copies eco, DP 137/138 copy the swings, DP 24 is the target in °F:
+  none is written. DP 7 (`UNVERIFIED`) and DP 39 (not in the local read) are
+  left out.
+- No gateway write was checked yet: every write is
+  `REQUIRES_PHYSICAL_DEVICE` until a verify session with writes.

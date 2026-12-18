@@ -165,25 +165,40 @@ potem grzanie 30 °C z wentylatorem `strong`.
 
 ## Rodzina A (profil `AC-like-Teta`)
 
-Rodzina A nie ma odczytu lokalnego, więc każdy DP ma poziom `hypothesis`
-(DP tylko ze schematu).
+Sesja capture T1 (2026-12-18, tryb discover, źródło Smart Life, protokół
+lokalny 3.5) dała pierwszy odczyt lokalny. Szkic z flagami trybu (DP 7, 9,
+12) ze schematu chmurowego był błędny: tryb zmienia tylko DP 4. Zapis bramki
+nie był jeszcze sprawdzony (`REQUIRES_PHYSICAL_DEVICE`).
 
 | Rodzina | DP | Kod ze schematu | Typ | Zakres | Wartość z odczytu | Znaczenie | Poziom dowodu |
 |---|---|---|---|---|---|---|---|
-| A | 1 | `switch` | bool | — | brak odczytu | zasilanie | `hypothesis` |
-| A | 2 | `temp_set` | int, °C | 1600–3100, `scale` 2, krok 50 | brak odczytu | temperatura zadana | `hypothesis` |
-| A | 3 | `temp_current` | int, °C | `scale` 2 | brak odczytu | temperatura w pomieszczeniu | `hypothesis` |
-| A | 7 | `mode_auto` | bool | — | brak odczytu | flaga trybu auto | `hypothesis` |
-| A | 8 | `mode_eco` | bool | — | brak odczytu | flaga eco (funkcja dodatkowa albo tryb: HYPOTHESIS) | `hypothesis` |
-| A | 9 | `mode_dry` | bool | — | brak odczytu | flaga trybu osuszania | `hypothesis` |
-| A | 12 | `heat` | bool | — | brak odczytu | flaga trybu grzania | `hypothesis` |
-| A | 13 | `light` | bool | — | brak odczytu | podświetlenie | `hypothesis` |
-| A | 16 | `beep` | bool | — | brak odczytu | sygnał dźwiękowy | `hypothesis` |
-| A | 24 | `temp_set_f` | int, °F | 61–88 | brak odczytu | temperatura zadana w °F | `hypothesis` |
-| A | 26 | `health` | bool | — | brak odczytu | funkcja „health” | `hypothesis` |
-| A | 27 | `cleaning` | bool | — | brak odczytu | samoczyszczenie | `hypothesis` |
-| A | 39 | `fresh_air_valve` | bool | — | brak odczytu | zawór świeżego powietrza | `hypothesis` |
+| A | 1 | `switch` | bool | — | `true`/`false` (T1) | zasilanie | `device_read` |
+| A | 2 | `temp_set` | int, °C | 1600–3100, `scale` 2, krok 50 | 2200, 2300, 2400, 2500 (T1) | temperatura zadana × 100 | `device_read` |
+| A | 3 | `temp_current` | int, °C | `scale` 2 | 2140–2670 (T1) | temperatura w pomieszczeniu | `device_read` |
+| A | 4 | — | enum (cyfry) | `0`–`4` | auto=`0`, cool=`1`, dry=`2`, fan=`3`, heat=`4` (T1) | tryb | `device_read` |
+| A | 5 | — | enum (cyfry) | `0`–`7` | auto=`0`, silent=`1`, low=`2`, medium_low=`3`, medium=`4`, medium_high=`5`, high=`6`, turbo=`7` (T1) | wentylator | `device_read` |
+| A | 7 | `mode_auto` | bool | — | `true` po wentylatorze auto, potem bez zmian (T1) | `UNVERIFIED`, poza profilem | `device_read` |
+| A | 8 | `mode_eco` | bool | — | `true`/`false` z eco (T1) | eco | `device_read` |
+| A | 13 | `light` | bool | — | `true` (T1, bez zmiany) | podświetlenie | `device_read` |
+| A | 16 | `beep` | bool | — | `true` (T1, bez zmiany) | sygnał dźwiękowy | `device_read` |
+| A | 24 | `temp_set_f` | int, °F | 61–88 | 72, 73, 75, 77 (T1) | temperatura zadana w °F, idzie za DP 2; poza profilem | `device_read` |
+| A | 26 | `health` | bool | — | `false` (T1, bez zmiany) | funkcja „health” | `device_read` |
+| A | 27 | `cleaning` | bool | — | `false` (T1, bez zmiany) | samoczyszczenie | `device_read` |
+| A | 31 | — | string | — | `"8"` wył., `"1"` wł. (T1) | wachlowanie pionowe | `device_read` |
+| A | 34 | — | string | — | `"8"` wył., `"1"` wł. (T1) | wachlowanie poziome | `device_read` |
+| A | 39 | `fresh_air_valve` | bool | — | brak w odczycie lokalnym | zawór świeżego powietrza; poza profilem | `hypothesis` |
+| A | 111 | — | bool | — | idzie za DP 8 (T1) | kopia eco; nie zapisywany | `device_read` |
+| A | 113, 114 | — | int | — | 3100, 1600 (T1, bez zmiany) | granice temperatury zadanej (31 i 16 °C) | `device_read` |
+| A | 126 | — | string | — | `"0"`/`"1"` z trybem cichym (T1) | tryb cichy | `device_read` |
+| A | 137, 138 | — | string | — | `"0"`/`"1"` za DP 31 i 34 (T1) | kopie wachlowania; nie zapisywane | `device_read` |
 
-- `HYPOTHESIS`, `REQUIRES_PHYSICAL_DEVICE`: chłodzenie to wszystkie flagi
-  trybu (7, 9, 12) wyłączone.
-- `UNVERIFIED`: DP wentylatora i swingu; schemat ich nie ma.
+- Stałe w T1 i poza profilem: DP 101–105, 107, 109, 110, 112, 117–125,
+  132, 136. Zmieniają się same: DP 116, 127, 128, 129.
+- Pominięte w T1: turbo (to wentylator `7`), I FEEL, świeże powietrze.
+- Krok temperatury zadanej to 1 °C: T1 widziała tylko pełne stopnie, a
+  autor potwierdza, że urządzenie ustawia tylko pełne stopnie (krok 50 ze
+  schematu nie jest używany). Profil ma `step: 1`, więc bramka nie wysyła
+  połówek: SUPLA zaokrągla do kroku, a polecenie spoza kroku jest odrzucane.
+- `UNVERIFIED`: oba wachlowania naraz (DP 31 i 34 = `"1"`).
+- `REQUIRES_PHYSICAL_DEVICE`: każdy zapis bramki; następny krok to sesja
+  weryfikacji z zapisem (`--mode verify --write`).

@@ -106,6 +106,10 @@
   "feature.humidity_current": "Wilgotność w pokoju",
   "feature.sleep": "Sen",
   "feature.display": "Wyświetlacz",
+  "feature.light": "Podświetlenie",
+  "feature.beep": "Sygnał dźwiękowy",
+  "feature.health": "Health",
+  "feature.cleaning": "Samoczyszczenie",
 
   "config_error.unknown_profile": "Pole: profile „{value}” – nieznany profil.",
   "config_error.text": "Pole: {field}, wartość „{value}” – oczekiwano: {expected}.",
@@ -368,6 +372,10 @@
   "function.i_feel": "I FEEL",
   "function.fresh": "świeże powietrze",
   "function.fresh_fan": "wentylator świeżego powietrza",
+  "function.light": "podświetlenie",
+  "function.beep": "sygnał dźwiękowy",
+  "function.health": "health",
+  "function.cleaning": "samoczyszczenie",
 
   "confidence.device_confirmed_change": "potwierdzona na urządzeniu",
   "confidence.device_schema": "schemat urządzenia",
