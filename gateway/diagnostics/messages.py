@@ -182,6 +182,11 @@ MESSAGES: dict[str, dict[str, str]] = {
             "Turn gentle wind on (Gentle wind or Soft wind). Skip if there is none."
         ),
         "guide_gentle_wind_off": "Turn gentle wind off.",
+        "guide_sleep_on": (
+            "Turn the sleep mode on (Sleep; with several kinds choose the standard one)."
+            " Skip if there is none."
+        ),
+        "guide_sleep_off": "Turn the sleep mode off.",
         "guide_other_change": (
             "Change one function the script did not name (in Smart Life or on the remote)."
             " Skip if there is none."
@@ -571,6 +576,11 @@ MESSAGES: dict[str, dict[str, str]] = {
             "Włącz łagodny nawiew (Gentle wind albo Soft wind). Pomiń, jeśli go nie ma."
         ),
         "guide_gentle_wind_off": "Wyłącz łagodny nawiew.",
+        "guide_sleep_on": (
+            "Włącz tryb snu (Sleep; gdy jest kilka rodzajów, wybierz standardowy)."
+            " Pomiń, jeśli go nie ma."
+        ),
+        "guide_sleep_off": "Wyłącz tryb snu.",
         "guide_other_change": (
             "Zmień jedną funkcję, której skrypt nie wymienił (w Smart Life albo pilotem)."
             " Pomiń, jeśli nie ma takiej."

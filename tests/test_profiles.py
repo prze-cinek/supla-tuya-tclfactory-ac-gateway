@@ -232,6 +232,16 @@ def test_fresh_profile_capabilities_are_pinned() -> None:
             "values": ["off", "low", "medium", "high", "auto"],
         },
         "features.humidity_current": {"access": "read_only", "type": "integer"},
+        # hidden hypotheses from tuya-local: no tile, no channel
+        "features.fault_code": {"access": "hidden", "type": "integer"},
+        "features.filter_dirty": {"access": "hidden", "type": "boolean"},
+        "features.fresh_filter_dirty": {"access": "hidden", "type": "boolean"},
+        "features.sleep": {
+            "access": "hidden",
+            "type": "enum",
+            "values": ["off", "standard", "elderly", "child"],
+        },
+        "features.eco": {"access": "hidden", "type": "string"},
     }
 
 
@@ -403,3 +413,45 @@ def test_panel_choices_that_change_nothing_or_name_no_extra_are_ignored() -> Non
     assert with_channel_choices(profile, {"features.light": False}) is profile  # as the profile
     assert with_channel_choices(profile, {"power": False, "features.none": True}) is profile
     assert channel_choice_functions(ProfileLibrary().get("test-sim-ac")) == []
+
+
+@pytest.mark.parametrize("profile_id", ["AC-like-Fresh", "AC-like-Teta"])
+def test_hypotheses_of_the_shipped_profiles_stay_hidden(profile_id: str) -> None:
+    """A meaning from another project is a name in the DPS table, never a tile or a channel."""
+    profile = ProfileLibrary().get(profile_id)
+    hypotheses = {
+        name: mapping
+        for name, mapping in profile.datapoints.items()
+        if mapping.confidence == "hypothesis"
+    }
+    assert hypotheses, "the tuya-local hypotheses are in the profile"
+    for name, mapping in hypotheses.items():
+        assert mapping.access is Access.HIDDEN, name
+        assert not mapping.writable, name
+        assert mapping.physical_confirmation == "none", name
+    assert not set(hypotheses) & set(channel_choice_functions(profile))
+    raw = {mapping.dp: 0 for mapping in hypotheses.values() if mapping.dp is not None}
+    assert not set(profile.state_from_dps(raw)) & set(hypotheses)
+    slots, _ = _plan(profile_id, 32)
+    assert not {function for function, _, _ in slots} & set(hypotheses)
+
+
+def test_teta_hypotheses_use_their_own_dps() -> None:
+    """No hypothesis takes a DP the capture session already gave to a function."""
+    profile = ProfileLibrary().get("AC-like-Teta")
+    confirmed = {
+        dp
+        for mapping in profile.datapoints.values()
+        if mapping.confidence != "hypothesis"
+        for dp in (*mapping.dps, mapping.dp)
+        if dp is not None
+    }
+    hypothesis_dps = [
+        mapping.dp for mapping in profile.datapoints.values() if mapping.confidence == "hypothesis"
+    ]
+    assert len(hypothesis_dps) == len(set(hypothesis_dps))
+    assert not set(hypothesis_dps) & confirmed
+    assert profile.datapoints["features.outdoor_temperature"].scale == 2
+    assert (
+        "features.quiet" in profile.datapoints
+    )  # what T1 saw stays until a session says otherwise

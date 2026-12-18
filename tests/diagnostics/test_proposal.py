@@ -327,6 +327,8 @@ def test_new_steps_have_texts_and_the_right_base_order() -> None:
     assert SCRIPT["health"][0].target == "on"
     assert [item.instruction for item in SCRIPT["other"]] == ["other_change", "other_restore"]
     assert STEPS[-1] == "other"
-    for name in ("light", "beep", "health", "cleaning", "gentle_wind"):
+    assert [item.target for item in SCRIPT["sleep"]] == ["on", "off"]
+    assert SCRIPT["sleep"][-1].restore
+    for name in ("light", "beep", "health", "cleaning", "gentle_wind", "sleep"):
         assert function_key(name) == f"features.{name}"
     assert function_key("other") == "other"

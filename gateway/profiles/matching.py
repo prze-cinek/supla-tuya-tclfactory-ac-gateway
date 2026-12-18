@@ -6,7 +6,8 @@ panel shows the ranking so the author can start from the closest profile
 and confirm it with the capture tools; the write rule (levels 1-3) is not
 changed by a match.
 
-For every function of the profile that has a DP (or a set of DPs):
+For every visible function of the profile that has a DP (or a set of DPs);
+hidden ones (``hidden: true``) are not counted, and their DPs are not extra:
 
 - ``match``: the DP is in the report and its value fits (type; the range
   for numbers with ``minimum``/``maximum`` after the scale; one of the
@@ -125,6 +126,11 @@ def match_profile(profile: DeviceProfile, dps: Mapping[str, Any]) -> ProfileMatc
     functions: list[FunctionMatch] = []
     for name, mapping in profile.datapoints.items():
         if mapping.unsupported:
+            continue
+        if mapping.hidden:
+            # A hidden function (a hypothesis, an energy reading) does not count:
+            # its DP is known, so it is not "extra" either.
+            used.update(dp for dp in (*mapping.dps, mapping.dp) if dp is not None)
             continue
         if mapping.type == COMPOSITE:
             if not mapping.dps:

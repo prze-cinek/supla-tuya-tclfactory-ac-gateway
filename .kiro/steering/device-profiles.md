@@ -34,6 +34,15 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
   a SUPLA channel or a panel tile (access `hidden`); `unit` (`W`, `Wh`,
   `kWh`, optional) gives the unit of an energy or power function. Used for
   `features.energy_total` / `features.power_current` from the energy mode.
+- A meaning from another project (tuya-local device files, issues) is a
+  hypothesis: `hidden: true`, `writable: false`, `confidence: hypothesis`,
+  `physical_confirmation: none`, on a DP no confirmed function uses, with
+  its source in `docs/research/dps-evidence-table.md`. It only names the DP
+  in the raw DPS table of S5; a capture session turns it into a real
+  function (`tests/test_profiles.py` keeps such entries hidden). The panel
+  (S6 discover, "Hypotheses to confirm", `hypothesis_plan` in
+  `gateway/diagnostics/capture_verify.py`) runs their steps and lists the
+  rest to watch; a hypothesis with a capture step gets it from its name.
 
 ## Capture workflow
 
@@ -43,7 +52,7 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
    (on, Cool, 24 °C, fan Auto, swing and extras off), then 30 s baseline;
    every prompt asks for one concrete value and every function ends with a
    measured return to the base state; `setup` items are not measured. The
-   extras light, beep, health, cleaning, gentle_wind are steps for every
+   extras light, beep, health, cleaning, gentle_wind, sleep are steps for every
    model; `other` lets the user change any unnamed function (the proposal
    skips it).
    `--source smart_life` (default), `remote` or `both`; Enter done, `s`
@@ -108,8 +117,10 @@ channels are added in its range). A useful saved profile still goes into
   while the unit is off.
 - Turbo = fan `strong`, quiet = fan `mute`.
 - DP 133 is a combined swing state (0/1/2), not written.
-- Eco: `UNVERIFIED` (DP 123 `"0088"`/`"0089"`, probably a bit field); left
-  out. I Feel: remote only, not visible locally; not supported.
+- Eco: `UNVERIFIED`; tuya-local says DP 123 is a bit mask (eco `0x0001`,
+  display `0x0008`, beep `0x0010`, ...), which fits `"0088"` -> `"0089"`.
+  Left out: a profile cannot describe one bit of a DP yet. Hidden
+  hypotheses: DP 20 fault code, DP 103 and 131 dirty filters, DP 105 sleep. I Feel: remote only, not visible locally; not supported.
 - DP 116 and DP 134 change by themselves (DP 116 every 2 minutes, DP 134
   every ~3 s). tuya-local names DP 116 `totalP`, an energy counter, but the
   first energy session (2026-12-17) showed it goes up and down with the
@@ -141,7 +152,10 @@ flags 7, 9, 12 from the cloud schema) was wrong.
 | `features.light`, `beep`, `health`, `cleaning` | 13, 16, 26, 27 | boolean, `local_only` (panel only) | no | `device_read` |
 
 - DP 111 copies eco, DP 137/138 copy the swings, DP 24 is the target in °F:
-  none is written. DP 7 (`UNVERIFIED`) and DP 39 (not in the local read) are
-  left out.
+  none is written. DP 39 (not in the local read) is left out. Hidden
+  hypotheses from tuya-local: DP 7 fan auto, 9 anti-mould, 110 filter, 116
+  outdoor temperature, 117 outdoor fan, 119 compressor frequency, 123 gentle
+  wind. tuya-local also says DP 126 is the sleep mode and DP 16 is inverted:
+  the capture steps `sleep` and `beep` must decide before a change.
 - No gateway write was checked yet: every write is
   `REQUIRES_PHYSICAL_DEVICE` until a verify session with writes.

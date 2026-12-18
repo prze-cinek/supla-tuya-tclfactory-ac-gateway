@@ -137,6 +137,41 @@ poniżej to `HYPOTHESIS`, dopóki nie potwierdzi ich sesja `capture`.
   `features.energy_total` (`hidden: true`, `unit: kWh`); skala wynika z
   odczytów gniazdka.
 
+### Drugie porównanie z tuya-local (2026-12-18)
+
+Porównanie profilu z 1820 opisami urządzeń tuya-local (numery DP, typy i
+wartości). Najbliżej są `royalclima_fresh_climate.yaml` i
+`rotenso_ronix_heatpump.yaml`: te same wartości DP 4, 5 i 102, temperatura
+× 10, DP 113/114 jako wachlowanie, a zestaw DP z odczytu (1–5, 18, 20,
+101–105, 110, 113, 114, 116, 119, 120, 123, 125–133, 135) prawie się
+pokrywa. Opisy tuya-local dzielą identyfikatory produktu Tuya z kilkoma
+markami, więc to wygląda na tę samą elektronikę. To nie są pomiary na
+urządzeniu autora: wszystko poniżej to `HYPOTHESIS`.
+
+- `HYPOTHESIS`: DP 123 to maska bitów opcji (szesnastkowo): `0x0001` eco,
+  `0x0004` czyszczenie parownika, `0x0008` wyświetlacz, `0x0010` dźwięk,
+  `0x0020` UV, `0x0080` automatyczna jasność, `0x0100` ochrona przed
+  pleśnią, `0x1000` ochrona przed zamarzaniem, `0x8000` łagodny nawiew.
+  Zgadza się z sesją P1: eco zmieniało DP 123 z `"0088"` na `"0089"`
+  (bit `0x0001`), a `0x0088` = wyświetlacz i automatyczna jasność. Profil
+  nie umie jeszcze opisać bitu w DP (brak typu z maską), więc eco zostaje
+  poza profilem; zapis wymagałby odczytu, zmiany bitu i wysłania całej
+  wartości.
+- `HYPOTHESIS`: DP 20 to kod błędu (pole bitowe, 0 = brak błędu); DP 131
+  brudny filtr, DP 103 brudny filtr świeżego powietrza; DP 105 tryb snu
+  (`off`, `normal`, `old`, `child`). Profil ma je jako funkcje ukryte
+  (`hidden: true`, `hypothesis`): bez kafla i kanału SUPLA, ale z nazwą w
+  tabeli surowych DP (S5).
+- `HYPOTHESIS`: DP 126 i 127 to położenie żaluzji pionowej i poziomej
+  (`0` brak, `1`–`5`); DP 113 i 114 przyjmują też `2`–`4` (góra/dół,
+  lewo/środek/prawo), nie tylko `0`/`1`.
+- `HYPOTHESIS` (sprzeczna z sesją energii): tuya-local opisuje DP 116 jako
+  moc w W ze współczynnikiem 30; sesja energii wskazuje raczej 0,1 W.
+  Rozstrzygnie druga sesja energii z odczytami gniazdka.
+- Jak to sprawdzić: kreator `capture` (discover) z krokami eco, light, beep,
+  cleaning, gentle_wind i sleep pokaże, który bit DP 123 i który DP zmienia
+  się z każdą funkcją.
+
 ### Sesja energii (2026-12-17)
 
 Pierwsza sesja `capture --mode energy` z panelu, rodzina B: okna 3 i 5 minut
@@ -202,3 +237,33 @@ nie był jeszcze sprawdzony (`REQUIRES_PHYSICAL_DEVICE`).
 - `UNVERIFIED`: oba wachlowania naraz (DP 31 i 34 = `"1"`).
 - `REQUIRES_PHYSICAL_DEVICE`: każdy zapis bramki; następny krok to sesja
   weryfikacji z zapisem (`--mode verify --write`).
+
+### Porównanie z tuya-local (2026-12-18)
+
+Najbliżej profilu są `qlima_sc7035s_air_conditioner.yaml` i
+`brokton_brst12_airconditioner.yaml` (ten sam identyfikator produktu Tuya;
+też `morris_wfin35168_airconditioner.yaml`): te same wartości DP 4
+(`0`–`4`) i DP 5 (`0`–`7`), temperatury × 100, DP 31/34 (`8` wył., `1`
+wł.), DP 113/114 jako granice, DP 24 w °F, DP 8 eco i DP 111 za nim („AI
+eco”). To nie są pomiary na urządzeniu autora: wszystko poniżej to
+`HYPOTHESIS`.
+
+- `HYPOTHESIS`: DP 126 to tryb snu (`0` wył., `1` standard, `2` senior,
+  `3` dziecko), nie tryb cichy. Pasuje do T1: wentylator się nie zmienił.
+  Profil zostawia `features.quiet` (to widziała T1), a krok kreatora
+  `sleep` rozstrzygnie, czy tryb cichy w Smart Life to tryb snu.
+- `HYPOTHESIS`: DP 7 to flaga „wentylator auto” (T1: `true` po wentylatorze
+  auto); DP 116 temperatura zewnętrzna × 100 (T1: zmienia się sama); DP 119
+  częstotliwość sprężarki; DP 117 prędkość wentylatora zewnętrznego; DP 127
+  inny czujnik × 100; DP 110 zablokowany filtr; DP 9 ochrona przed pleśnią;
+  DP 123 łagodny nawiew (`"0"`/`"1"`, tylko w chłodzeniu); DP 39/40 zawór i
+  wentylator świeżego powietrza. Profil ma DP 7, 9, 110, 116, 117, 119 i 123
+  jako funkcje ukryte (`hidden: true`, `hypothesis`).
+- `HYPOTHESIS`: DP 16 (dźwięk) jest odwrócony: `true` = dźwięk wyłączony.
+  Zanim `features.beep` dostanie zapis, krok `beep` kreatora musi to
+  potwierdzić.
+- `HYPOTHESIS`: DP 31 i 34 mają też położenia (`2`–`17`), DP 26 to jonizator
+  albo UV (`features.health`), DP 27 samoczyszczenie.
+- Częstotliwość sprężarki (DP 119) pozwoli pokazać, czy klimatyzator
+  faktycznie chłodzi, czy czeka; najpierw musi ją potwierdzić odczyt przy
+  pracującej sprężarce.

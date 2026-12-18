@@ -200,11 +200,11 @@ MAX_FUNCTIONS = 64
 
 
 def function_choice(value: Any, mode: str) -> tuple[str, ...] | None:
-    """``functions`` of the start request: verify only, a list of function names."""
+    """``functions`` of the start request: function names (verify) or step names (discover)."""
     if value is None:
         return None
     if (
-        mode != VERIFY
+        mode not in (VERIFY, DISCOVER)
         or not isinstance(value, list)
         or not value
         or len(value) > MAX_FUNCTIONS
@@ -349,6 +349,12 @@ class PanelCaptureDriver:
             return CaptureOptions(
                 device_id, steps, sources=chosen, mode=VERIFY, items=items, profile_id=profile_id
             )
+        if functions is not None:
+            # discover: only these steps of the script (e.g. the hypotheses of the profile)
+            unknown = set(functions).difference(STEPS)
+            if unknown:
+                raise ApiError(422, "validation_error", "functions")
+            steps = tuple(step for step in STEPS if step in functions)
         return CaptureOptions(device_id, steps, sources=sources)
 
     async def _start_reserved(

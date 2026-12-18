@@ -33,6 +33,16 @@
 # read), DP 7 (was mode_auto in the schema; T1 saw it turn true with fan auto
 # and stay true, meaning UNVERIFIED), turbo and i_feel (skipped in T1; turbo
 # is the fan speed 7), DP 116 and DP 127-129 (change by themselves).
+# Hidden hypotheses (docs/research/dps-evidence-table.md, comparison with
+# tuya-local, 2026-12-18): no tile and no SUPLA channel, only a name in the
+# raw DPS table of S5 until a capture session confirms them. DP 7 fan auto
+# flag, DP 9 anti-mould, DP 110 filter blocked, DP 116 outdoor temperature
+# (x 100), DP 117 outdoor fan speed, DP 119 compressor frequency, DP 123
+# gentle wind. tuya-local also says DP 126 is the sleep mode (0-3), not
+# quiet, and DP 16 is inverted (true = beep off): the capture steps sleep
+# and beep decide it before anything changes here. features.sleep has no DP
+# yet (dp: null): DP 126 belongs to features.quiet until a session shows
+# the sleep mode changes it.
 schema_version: 1
 profile:
   id: AC-like-Teta
@@ -142,3 +152,63 @@ datapoints:
     local_only: true
     confidence: device_read
     physical_confirmation: read
+  features.fan_auto:
+    dp: "7"
+    type: boolean
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.anti_mould:
+    dp: "9"
+    type: boolean
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.filter_dirty:
+    dp: "110"
+    type: boolean
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.outdoor_temperature:
+    dp: "116"
+    type: integer
+    writable: false
+    hidden: true
+    scale: 2
+    confidence: hypothesis
+    physical_confirmation: none
+  features.outdoor_fan_speed:
+    dp: "117"
+    type: integer
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.compressor_frequency:
+    dp: "119"
+    type: integer
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.gentle_wind:
+    dp: "123"
+    type: enum
+    writable: false
+    hidden: true
+    values:
+      "off": "0"
+      "on": "1"
+    confidence: hypothesis
+    physical_confirmation: none
+  features.sleep:
+    dp: null
+    type: boolean
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none

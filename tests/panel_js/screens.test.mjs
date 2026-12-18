@@ -18,6 +18,7 @@ import {
   captureValue,
   doneValue,
   guideText,
+  hypothesesOf,
   meterValue,
   MODES,
   resultTone,
@@ -195,6 +196,23 @@ test("only the not checked functions of a comparison with a base profile are off
   assert.deepEqual(uncheckedFunctions({ base_profile_id: null, findings }), []);
   assert.deepEqual(uncheckedFunctions({ base_profile_id: "AC-like-Teta", findings: [] }), []);
   assert.deepEqual(uncheckedFunctions(null), []);
+});
+
+test("the hypotheses of a profile: steps and DPs to watch; anything else is none", () => {
+  const data = {
+    steps: ["eco", "sleep"],
+    watch: [
+      { function: "features.fault_code", dp: "20" },
+      { function: "features.sleep", dp: null },
+    ],
+  };
+  assert.deepEqual(hypothesesOf(data), data);
+  assert.deepEqual(hypothesesOf(null), { steps: [], watch: [] });
+  assert.deepEqual(hypothesesOf({ steps: "eco", watch: {} }), { steps: [], watch: [] });
+  assert.deepEqual(hypothesesOf({ steps: ["eco", 7], watch: [null, { dp: "20" }, { function: "x", dp: 20 }] }), {
+    steps: ["eco"],
+    watch: [{ function: "x", dp: null }],
+  });
 });
 
 test("start requests of the modes and meter readings", () => {

@@ -101,6 +101,22 @@ export function uncheckedFunctions(proposal) {
 }
 
 /**
+ * The hypotheses of the device's profile (meanings from other projects, kept
+ * hidden): discover steps that confirm them and DPs to watch. Anything else
+ * than the expected shape is no hypotheses.
+ * @param {unknown} data
+ * @returns {{ steps: string[], watch: { function: string, dp: string | null }[] }}
+ */
+export function hypothesesOf(data) {
+  const value = /** @type {{ steps?: unknown, watch?: unknown } | null} */ (data);
+  const steps = Array.isArray(value?.steps) ? value.steps.filter((item) => typeof item === "string") : [];
+  const watch = Array.isArray(value?.watch)
+    ? value.watch.filter((item) => item && typeof item.function === "string").map((item) => ({ function: String(item.function), dp: typeof item.dp === "string" ? item.dp : null }))
+    : [];
+  return { steps, watch };
+}
+
+/**
  * The start request of one mode: verify_write is verify with `write`; a
  * write-only verify sends `source: "none"`.
  * @param {string} mode
@@ -227,8 +243,10 @@ export function createCaptureScreen(ctx, params) {
   let tickTimer = null;
   /** @type {CaptureProposal | null} */
   let proposal = null;
-  /** Functions for the next verify session only (from "check only these"). @type {string[] | null} */
+  /** Functions (verify) or steps (discover) for the next session only. @type {string[] | null} */
   let only = null;
+  /** The hypotheses of the profile; empty until loaded. */
+  let hypotheses = hypothesesOf(null);
 
   /** @returns {string} */
   function deviceName() {
@@ -545,7 +563,96 @@ export function createCaptureScreen(ctx, params) {
           onclick: () => void start(),
         }),
       ]),
+      mode === "discover" ? hypothesesView() : null,
     ];
+  }
+
+  /**
+   * "Check only the hypotheses": the discover steps of the profile's
+   * hypotheses (same preparation and source as above) and the DPs to watch
+   * in the raw DPS table. Nothing when the profile has none.
+   * @returns {HTMLElement | null}
+   */
+  function hypothesesView() {
+    const { steps, watch } = hypotheses;
+    if (steps.length === 0 && watch.length === 0) {
+      return null;
+    }
+    const titleId = uid("capture-hypotheses");
+    const stepName = (/** @type {string} */ step) => i18n.functionName(step);
+    return h(
+      "section",
+      { class: "card capture-section hypotheses", "aria-labelledby": titleId, "data-testid": "capture-hypotheses" },
+      h("h2", { id: titleId, class: "section-title" }, icon("eye"), h("span", { text: i18n.t("capture.hypotheses.title") })),
+      h("p", { class: "section-lead", text: i18n.t("capture.hypotheses.lead") }),
+      steps.length
+        ? h(
+            "div",
+            { class: "hypotheses-block" },
+            h("h3", { text: i18n.t("capture.hypotheses.steps_title") }),
+            h("p", { class: "field-hint", text: i18n.t("capture.hypotheses.steps_hint") }),
+            h(
+              "ul",
+              { class: "hypotheses-steps", "data-testid": "capture-hypotheses-steps" },
+              steps.map((step) => h("li", { class: "badge badge-info", text: stepName(step) })),
+            ),
+            h("button", {
+              type: "button",
+              class: "btn",
+              "data-key": "capture-hypotheses-start",
+              "data-testid": "capture-hypotheses-start",
+              disabled: busy,
+              text: i18n.t("capture.hypotheses.start"),
+              onclick: () => void checkHypotheses(),
+            }),
+          )
+        : null,
+      watch.length
+        ? h(
+            "div",
+            { class: "hypotheses-block" },
+            h("h3", { text: i18n.t("capture.hypotheses.watch_title") }),
+            h("p", { class: "field-hint", text: i18n.t("capture.hypotheses.watch_hint") }),
+            h(
+              "ul",
+              { class: "hypotheses-watch", "data-testid": "capture-hypotheses-watch" },
+              watch.map((item) => {
+                const key = item.function.replace(/^features\./, "");
+                const hintKey = `capture.hypotheses.watch.${key}`;
+                const hint = i18n.has(hintKey) ? i18n.t(hintKey) : i18n.t("capture.hypotheses.watch.default");
+                return h(
+                  "li",
+                  { class: "hypotheses-watch-item" },
+                  h("strong", { text: i18n.functionName(item.function) }),
+                  item.dp ? h("span", { class: "badge badge-muted", text: `DP ${item.dp}` }) : null,
+                  h("span", { class: "field-hint", text: hint }),
+                );
+              }),
+            ),
+            h("a", { class: "btn btn-small", href: "#/diagnostics", "data-testid": "capture-hypotheses-dps", text: i18n.t("capture.hypotheses.open_dps") }),
+          )
+        : null,
+    );
+  }
+
+  /** A discover session of only the hypotheses' steps. */
+  async function checkHypotheses() {
+    if (busy || hypotheses.steps.length === 0) {
+      return;
+    }
+    mode = "discover";
+    only = [...hypotheses.steps];
+    await start();
+  }
+
+  async function loadHypotheses() {
+    const result = await ctx.api.get(`/diagnostics/${segment(deviceId)}/hypotheses`);
+    if (result.ok) {
+      hypotheses = hypothesesOf(result.data);
+      if (session === null) {
+        draw();
+      }
+    }
   }
 
   /**
@@ -1125,6 +1232,7 @@ export function createCaptureScreen(ctx, params) {
   }
 
   void restore();
+  void loadHypotheses();
 
   return {
     el,

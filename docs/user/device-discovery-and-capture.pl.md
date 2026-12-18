@@ -118,7 +118,7 @@ Każdy krok kończy się statusem:
 
 Tylko wybrane funkcje: `--steps power,mode,fan_speed` (nazwy: power,
 target_temperature, mode, fan_speed, swing, turbo, eco, quiet, i_feel,
-fresh, fresh_fan, light, beep, health, cleaning, gentle_wind, other;
+fresh, fresh_fan, light, beep, health, cleaning, gentle_wind, sleep, other;
 rozdzielone przecinkami). Krótsze albo dłuższe czekanie:
 `--baseline 30` i `--window 15` (sekundy).
 
@@ -161,6 +161,23 @@ funkcje profilu zamiast kroków odkrywania (`--steps light,beep` albo
 ustawić (temperatura w pokoju), jest pomijana; nazwa spoza profilu kończy
 się kodem 2. W panelu porównanie z profilem proponuje „Sprawdź tylko
 niesprawdzone”, gdy znalazło funkcje niesprawdzone.
+
+**Hipotezy.** Profil może nazywać DP na podstawie opisów podobnych urządzeń
+(projekt tuya-local): to ukryte funkcje z poziomem `hypothesis`, bez kafla i
+kanału SUPLA, tylko z nazwą w tabeli surowych DP w S5 (skąd pochodzi każda,
+mówi `docs/research/dps-evidence-table.md`). Żeby je potwierdzić, tryb
+odkrywania w panelu pokazuje kartę „Hipotezy do potwierdzenia”: „Sprawdź
+tylko hipotezy” uruchamia krótką sesję odkrywania tylko z ich krokami (np.
+eco i tryb snu), a lista „Do obserwacji w Diagnostyce” wymienia DP, których
+nie przełączysz (kod błędu, filtr, temperatura zewnętrzna, sprężarka), i
+mówi, na co patrzeć. Te same kroki z wiersza poleceń:
+
+```bash
+docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --steps eco,sleep --lang pl
+```
+
+Wyślij plik sesji ze zmianą, którą widzisz: potwierdzona hipoteza staje się
+w profilu prawdziwą funkcją (`device_read`).
 
 **Weryfikacja zapisu** (`--mode verify --write`): przed pierwszą komendą
 wpisujesz id urządzenia (albo podajesz `--confirm`). Potem dla każdej

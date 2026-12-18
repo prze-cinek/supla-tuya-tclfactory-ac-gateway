@@ -19,15 +19,20 @@ degrees C for the temperature, value names for enums).
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from gateway.diagnostics.capture_script import (
     BASE_TEMPERATURE,
     CHANGE,
     GATEWAY,
+    OTHER,
+    SCRIPT,
+    STEPS,
     TEMPERATURE_KIND,
     VALUE,
     GuideItem,
+    step_name,
 )
 from gateway.profiles.library import Access, DatapointMapping, DeviceProfile
 
@@ -154,3 +159,40 @@ def verify_items(
                 items.append((source, _item(name, mapping, value, write=write, restore=False)))
             items.append((source, _item(name, mapping, base, write=write, restore=True)))
     return tuple(items)
+
+
+HYPOTHESIS = "hypothesis"
+
+
+@dataclass(frozen=True)
+class HypothesisPlan:
+    """How to confirm the hypotheses of a profile (hidden functions at ``hypothesis``).
+
+    ``steps``: discover steps of the functions the user can set (in script
+    order); ``watch``: the others (sensors, alarms) as ``(function, dp)``, to
+    be watched in the raw DPS table.
+    """
+
+    steps: tuple[str, ...]
+    watch: tuple[tuple[str, str | None], ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "steps": list(self.steps),
+            "watch": [{"function": name, "dp": dp} for name, dp in self.watch],
+        }
+
+
+def hypothesis_plan(profile: DeviceProfile) -> HypothesisPlan:
+    """The discover steps and the DPs to watch for the hypotheses of ``profile``."""
+    steps: set[str] = set()
+    watch: list[tuple[str, str | None]] = []
+    for name, mapping in profile.datapoints.items():
+        if mapping.confidence != HYPOTHESIS or mapping.access is not Access.HIDDEN:
+            continue
+        step = step_name(name)
+        if step in SCRIPT and step != OTHER:
+            steps.add(step)
+        else:
+            watch.append((name, mapping.dp))
+    return HypothesisPlan(tuple(step for step in STEPS if step in steps), tuple(watch))

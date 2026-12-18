@@ -503,8 +503,9 @@ async def test_verify_subset_errors(
     assert driver.registry.sessions == {}
     assert function_choice(None, "verify") is None
     assert function_choice(["eco", "power"], "verify") == ("eco", "power")
+    assert function_choice(["eco", "sleep"], "discover") == ("eco", "sleep")  # step names
     for bad, mode in (
-        (["eco"], "discover"),
+        (["eco"], "energy"),
         ([], "verify"),
         ("eco", "verify"),
         ([1], "verify"),

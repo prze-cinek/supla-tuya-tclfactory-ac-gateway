@@ -119,3 +119,23 @@ def test_composite_sets_unsupported_and_empty_reports() -> None:
     empty = match_profile(profile, {})
     assert (empty.score, empty.total, empty.extra_dps) == (0.0, 1, ())
     assert match_profile(_profile({}), {"1": True}).to_dict()["score"] == 0.0
+
+
+def test_hidden_functions_do_not_count_and_are_not_extra() -> None:
+    profile = _profile(
+        {
+            "power": {"dp": "1", "type": "boolean", "writable": False, "confidence": "device_read"},
+            "features.fault_code": {
+                "dp": "20",
+                "type": "integer",
+                "writable": False,
+                "hidden": True,
+                "confidence": "hypothesis",
+            },
+        }
+    )
+    without = match_profile(profile, {"1": True})
+    assert _results(without) == {"power": MATCH} and without.score == 1.0
+    with_fault = match_profile(profile, {"1": True, "20": "not a number", "99": 1})
+    assert _results(with_fault) == {"power": MATCH} and with_fault.score == 1.0
+    assert with_fault.extra_dps == ("99",)  # DP 20 is known, only DP 99 is extra

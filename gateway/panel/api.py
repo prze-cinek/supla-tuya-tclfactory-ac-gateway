@@ -13,6 +13,7 @@ before the rate limit (429), and the limiter entry is recorded before the
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import csv
 import io
 import json
@@ -29,6 +30,7 @@ from gateway.backup import BACKUP_NAME, PASSWORD_MAX, PASSWORD_MIN, BackupError,
 from gateway.core import NewDevice
 from gateway.diagnostics.anonymize import anonymize
 from gateway.diagnostics.capture_engine import dp_key
+from gateway.diagnostics.capture_verify import HypothesisPlan, hypothesis_plan
 from gateway.history import JOURNAL_DAYS, JOURNAL_KINDS, JOURNAL_LIMIT, MAX_DAYS
 from gateway.media import FORMATS, UPLOAD_MAX_BYTES, MediaError
 from gateway.panel.adapter import (
@@ -434,6 +436,22 @@ def _dp_meanings(context: PanelContext, device_id: str) -> dict[str, tuple[str, 
             if dp is not None:
                 meanings[str(dp)] = (name, mapping.confidence)
     return meanings
+
+
+async def device_hypotheses(request: web.Request) -> web.StreamResponse:
+    """The hypotheses of the device's profile: discover steps and DPs to watch."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    config = next((d for d in context.core.list_devices() if d.device_id == device_id), None)
+    if config is None:
+        raise ApiError(404, "not_found")
+    plan = HypothesisPlan((), ())
+    library = context.core.library
+    if library is not None:
+        with contextlib.suppress(Exception):  # an unknown profile has no hypotheses
+            plan = hypothesis_plan(library.get(config.profile_id))
+    data = {"device_id": device_id, "profile_id": config.profile_id, **plan.to_dict()}
+    return json_response(data, context.redaction)
 
 
 async def read_dps(request: web.Request) -> web.StreamResponse:

@@ -668,7 +668,8 @@ async def test_capture_endpoints(make_panel: PanelFactory, tmp_path: Path) -> No
     assert await _code(bad_mode) == (422, "validation_error")
     write_outside_verify = await harness.post(url, {"mode": "energy", "write": True})
     assert await _code(write_outside_verify) == (422, "validation_error")
-    functions_outside_verify = await harness.post(url, {"functions": ["power"]})
+    functions_in_energy = {"mode": "energy", "functions": ["power"]}
+    functions_outside_verify = await harness.post(url, functions_in_energy)
     assert await _code(functions_outside_verify) == (422, "validation_error")
     unknown_function = await harness.post(url, {"mode": "verify", "functions": ["warp"]})
     assert await _code(unknown_function) == (422, "validation_error")
@@ -687,7 +688,7 @@ async def test_capture_endpoints(make_panel: PanelFactory, tmp_path: Path) -> No
     assert started.status == 201
     session = await started.json()
     capture_id = session["capture_id"]
-    assert session["status"] == "baseline" and session["total_steps"] == 106
+    assert session["status"] == "baseline" and session["total_steps"] == 110
     assert session["sources"] == ["remote", "smart_life"]
     assert (session["mode"], session["profile_id"], session["energy"]) == ("discover", None, None)
     second = await harness.post(f"/api/v1/diagnostics/{DEVICE_ID}/capture")

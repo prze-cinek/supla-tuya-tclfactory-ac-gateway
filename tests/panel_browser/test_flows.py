@@ -14,6 +14,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from panel.conftest import make_test_secret
+from panel.test_hypotheses import PROFILE as HYPOTHESES
+from panel.test_hypotheses import PROFILE_ID as HYPOTHESES_ID
 from panel.test_supla_channels import PROFILE as EXTRAS
 from panel.test_supla_channels import PROFILE_ID as EXTRAS_ID
 from playwright.async_api import Browser, FilePayload, Request, Route, expect
@@ -201,7 +203,7 @@ async def test_capture_wizard_starts_and_stops_with_a_summary(
         await expect(page.get_by_test_id("capture-source-smart_life")).to_be_checked()
         await page.get_by_test_id("capture-start").click()
         counter = page.get_by_test_id("capture-step-counter")
-        await expect(counter).to_have_text("Krok 0 z 53")
+        await expect(counter).to_have_text("Krok 0 z 55")
         # While the wizard watches the background only "Stop and save" is offered.
         await expect(page.get_by_test_id("capture-watching")).to_be_visible()
         await expect(page.get_by_test_id("capture-done")).to_have_count(0)
@@ -664,5 +666,39 @@ async def test_locked_screens_without_password(
         )
         assert await page.evaluate("document.documentElement.lang") == "pl"
         await asyncio.sleep(0)
+    finally:
+        await context.close()
+
+
+async def test_only_the_hypotheses_are_checked_from_the_wizard(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    server = await panel_server(
+        mode="protected", profile=HYPOTHESES_ID, profiles={HYPOTHESES_ID: HYPOTHESES}
+    )
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        await page.goto(server.url + "#/diagnostics/ac-1/capture")
+        card = page.get_by_test_id("capture-hypotheses")
+        await expect(card).to_be_visible(timeout=10_000)
+        await expect(card.get_by_test_id("capture-hypotheses-steps")).to_have_text("tryb snu")
+        watch = card.get_by_test_id("capture-hypotheses-watch")
+        await expect(watch).to_contain_text("kod błędu")
+        await expect(watch).to_contain_text("DP 20")
+        await expect(card.get_by_test_id("capture-hypotheses-dps")).to_have_attribute(
+            "href", "#/diagnostics"
+        )
+        blocking = [v for v in await run_axe(page, axe_source()) if v["impact"] in BLOCKING]
+        assert blocking == []
+        # Another mode: the card is only for discover.
+        await page.get_by_test_id("capture-mode-verify").check()
+        await expect(card).to_have_count(0)
+        await page.get_by_test_id("capture-mode-discover").check()
+        await page.get_by_test_id("capture-hypotheses-start").click()
+        await expect(page.get_by_test_id("capture-step-counter")).to_have_text("Krok 0 z 2")
+        await page.get_by_test_id("capture-abort").click()
+        await page.get_by_test_id("capture-abort-dialog-confirm").click()
+        await expect(page.get_by_test_id("capture-summary")).to_be_attached(timeout=10_000)
     finally:
         await context.close()

@@ -155,6 +155,9 @@ SCRIPT: dict[str, tuple[GuideItem, ...]] = {
     "health": _on_off("health"),
     "cleaning": _on_off("cleaning"),
     "gentle_wind": _on_off("gentle_wind"),
+    # Sleep mode: decides whether a "quiet" DP of a model is really the sleep
+    # mode (tuya-local says so for family A, DP 126).
+    "sleep": _on_off("sleep"),
     # Any function the script does not name: the user changes it and sets it
     # back; the report shows which DPs changed. ``propose-profile`` leaves it
     # out (it has no function name).
@@ -178,6 +181,7 @@ FEATURE_STEPS = frozenset(
         "health",
         "cleaning",
         "gentle_wind",
+        "sleep",
     }
 )
 

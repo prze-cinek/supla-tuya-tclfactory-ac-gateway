@@ -38,6 +38,13 @@
 # field), i_feel (only in the remote, not visible locally) and fresh (no DP of
 # its own; it is DP 102 = off, see features.fresh_fan). DP 116 and DP 134
 # change by themselves (counter and clock).
+# Hidden hypotheses (docs/research/dps-evidence-table.md, second comparison
+# with tuya-local, 2026-12-18): no tile and no SUPLA channel, only a name in
+# the raw DPS table of S5 until a capture session confirms them. DP 20 fault
+# code (a bit field, 0 = no fault), DP 131 dirty filter, DP 103 dirty
+# fresh-air filter, DP 105 sleep mode. Eco is probably bit 0x0001 of DP 123
+# (P1 saw "0088" -> "0089"); a profile cannot describe a bit of a DP yet, so
+# features.eco names the whole DP 123 (a string) and stays hidden.
 schema_version: 1
 profile:
   id: AC-like-Fresh
@@ -123,3 +130,43 @@ datapoints:
     scale: 0
     confidence: device_schema
     physical_confirmation: read
+  features.fault_code:
+    dp: "20"
+    type: integer
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.filter_dirty:
+    dp: "131"
+    type: boolean
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.fresh_filter_dirty:
+    dp: "103"
+    type: boolean
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.sleep:
+    dp: "105"
+    type: enum
+    writable: false
+    hidden: true
+    values:
+      "off": "off"
+      standard: normal
+      elderly: old
+      child: child
+    confidence: hypothesis
+    physical_confirmation: none
+  features.eco:
+    dp: "123"
+    type: string
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none

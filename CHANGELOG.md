@@ -8,6 +8,23 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- Hypotheses from the tuya-local device files in both profiles, as hidden
+  functions (no tile, no SUPLA channel; a name in the raw DPS table of S5):
+  Fresh DP 20 fault code, 103 and 131 dirty filters, 105 sleep; Teta DP 7
+  fan auto, 9 anti-mould, 110 filter, 116 outdoor temperature, 117 outdoor
+  fan, 119 compressor frequency, 123 gentle wind; Fresh eco somewhere in DP
+  123 and Teta sleep without a DP yet. The evidence table has
+  the comparison (DP 123 of Fresh is probably a bit mask with eco on
+  `0x0001`; DP 126 of Teta may be the sleep mode).
+- Capture wizard step "sleep mode" for every model (55 steps).
+- Panel S6, discover mode: the card "Hypotheses to confirm" runs a discover
+  session of only the hypotheses' steps ("Check only the hypotheses") and
+  lists the DPs to watch in S5 with what to look for. API
+  `GET /diagnostics/{id}/hypotheses`; `functions` of
+  `POST /diagnostics/{id}/capture` now also takes discover step names.
+
 ## [0.1.12] - 2026-12-18
 
 Fixes after a day with 0.1.11: no false DP-change warning, no stream error

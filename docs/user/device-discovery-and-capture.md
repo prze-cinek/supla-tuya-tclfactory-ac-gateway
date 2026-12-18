@@ -116,7 +116,7 @@ Each step ends with a status:
 
 Only some functions: `--steps power,mode,fan_speed` (names: power,
 target_temperature, mode, fan_speed, swing, turbo, eco, quiet, i_feel,
-fresh, fresh_fan, light, beep, health, cleaning, gentle_wind, other; comma
+fresh, fresh_fan, light, beep, health, cleaning, gentle_wind, sleep, other; comma
 separated). Shorter or longer waits: `--baseline 30`
 and `--window 15` (seconds).
 
@@ -158,6 +158,24 @@ the profile instead of discover steps (`--steps light,beep` or
 be set (the room temperature) is left out; a name the profile does not have
 ends with code 2. In the panel, the comparison with the profile offers
 "Check only these" when it found functions not checked.
+
+**Hypotheses.** A profile may name DPs after the descriptions of similar
+devices (the tuya-local project): hidden functions at the level
+`hypothesis`, with no tile and no SUPLA channel, only a name in the raw DPS
+table of S5 (`docs/research/dps-evidence-table.md` says where each one comes
+from). To confirm them, the discover mode of the panel shows the card
+"Hypotheses to confirm": "Check only the hypotheses" runs a short discover
+session with only their steps (for example eco and the sleep mode), and the
+list "To watch in Diagnostics" names the DPs you cannot switch (a fault
+code, a filter, the outdoor temperature, the compressor) with what to look
+for. The same steps from the command line:
+
+```bash
+docker exec -it supla-tuya-gateway gateway capture --device test-ac-1 --steps eco,sleep --lang pl
+```
+
+Send the session file with the change you saw: a confirmed hypothesis
+becomes a real function (`device_read`) in the profile.
 
 **Verify the writing** (`--mode verify --write`): before the first command
 you type the device id (or give `--confirm`). Then for every writable
