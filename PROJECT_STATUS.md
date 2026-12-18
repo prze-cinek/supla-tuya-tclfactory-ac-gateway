@@ -40,6 +40,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Stan urządzenia, dziennik, paczka dla zgłoszenia (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 980, 94 %; C++ 166/166; panel JS 66; przeglądarka 18; e2e 23) | wydanie 0.1.7 (v0.1.7) |
 | Nazwa i zdjęcie klimatyzatora, nowa Diagnostyka, uzupełnione testy (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1089, 95 %; C++ 166/166; panel JS 78; przeglądarka 23; e2e 23) | wydanie 0.1.8 (v0.1.8) |
 | Zdjęcie jako kafel w S3, kolumna Ustawienia w S7 (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1089, 95 %; C++ 166/166; panel JS 78; przeglądarka 23; e2e 23) | wydanie 0.1.9 (v0.1.9) |
+| Profil Teta z sesji capture T1, krok temperatury 1 °C (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1099, 95 %; C++ 166/166; panel JS 78; przeglądarka 23; e2e 23) | wydanie 0.1.10 (v0.1.10) |
 
 ---
 
@@ -1698,7 +1699,7 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - S7: przycisk „Ustawienia” bez ikony w osobnej kolumnie `devices.col_settings`.
 ---
 
-### Profil Teta z sesji T1 (2026-12-18)
+### Profil Teta z sesji T1 (2026-12-18, wydanie 0.1.10)
 
 - `profiles/AC-like-Teta.yaml` przepisany z sesji capture T1 (discover,
   Smart Life, protokół 3.5): tryb DP 4 (cyfry), wentylator DP 5, wachlowanie

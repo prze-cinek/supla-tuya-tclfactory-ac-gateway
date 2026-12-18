@@ -8,6 +8,12 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-18
+
+New SUPLA channels for Teta units (fan, swing, eco, quiet and four read-only
+switches); Fresh is unchanged. Rollback: the image of 0.1.9 (Teta is then
+read only again; its new channels stay in SUPLA as offline).
+
 ### Changed
 
 - Profile `AC-like-Teta` rebuilt from capture session T1 (2026-12-18): the
