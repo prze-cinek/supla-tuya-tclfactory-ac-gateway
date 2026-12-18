@@ -19,6 +19,7 @@ from panel.test_supla_channels import PROFILE_ID as EXTRAS_ID
 from playwright.async_api import Browser, FilePayload, Request, Route, expect
 
 from gateway.core import NewDevice
+from gateway.dp_watch import BASELINE_READS, MISSING_READS
 from panel_browser.conftest import (
     PanelServerFactory,
     axe_source,
@@ -371,8 +372,21 @@ async def test_backup_is_made_and_downloaded_from_diagnostics(
     try:
         await login(page, server)
         await page.goto(server.url + "#/diagnostics")
-        panel = page.get_by_test_id("backup-panel")
+        gateway_card = page.get_by_test_id("diagnostics-gateway")
+        panel = gateway_card.get_by_test_id("backup-panel")  # inside "Cała bramka"
         await expect(panel.get_by_test_id("backup-list")).to_contain_text("Nie ma jeszcze kopii.")
+        sections = page.locator("main h2")
+        await expect(sections).to_have_text(["Cała bramka", "Urządzenie"])
+        device_card = page.get_by_test_id("diagnostics-device-card")
+        await expect(device_card.get_by_test_id("dps-table")).to_be_visible()
+        above = await page.evaluate(
+            """() => {
+                const backup = document.querySelector('[data-testid="backup-panel"]');
+                const device = document.querySelector('[data-testid="diagnostics-device-card"]');
+                return backup.getBoundingClientRect().bottom <= device.getBoundingClientRect().top;
+            }"""
+        )
+        assert above, "the backup is above the device section"
         password = panel.get_by_test_id("backup-password")
         again = panel.get_by_test_id("backup-password-again")
         await password.fill("test-backup-pass")
@@ -407,6 +421,9 @@ async def test_a_changed_dp_set_is_shown_on_the_device_and_accepted(
     core = server.core
     baseline = core.dp_watch.baseline("ac-1")
     assert baseline is not None
+    full = dict.fromkeys(baseline.dps, 0)
+    for _ in range(BASELINE_READS):
+        core._observe_status("ac-1", full, baseline.protocol_version)
     updated = {dp: 0 for dp in baseline.dps if dp != "2"} | {"140": 0}
     context, page = await new_page(browser)
     try:
@@ -415,7 +432,7 @@ async def test_a_changed_dp_set_is_shown_on_the_device_and_accepted(
         notice = page.get_by_test_id("dp-change")
         await expect(page.get_by_test_id("detail-hero")).to_be_visible()
         await expect(notice).to_be_hidden()
-        for _ in range(3):
+        for _ in range(MISSING_READS):
             core._observe_status("ac-1", updated, baseline.protocol_version)
         await expect(notice).to_be_visible(timeout=10_000)
         await expect(notice).to_contain_text("Brakujące DP: 2")

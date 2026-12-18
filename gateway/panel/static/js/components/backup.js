@@ -46,6 +46,7 @@ export function sizeText(bytes, lang) {
  * @returns {{ el: HTMLElement, load: () => Promise<void> }}
  */
 export function createBackupPanel(ctx) {
+  // The panel sits inside the "whole gateway" card of S5: its title is a level-3 heading.
   const { i18n } = ctx;
   const headingId = uid("backup-title");
   const passwordId = uid("backup-password");
@@ -98,11 +99,11 @@ export function createBackupPanel(ctx) {
   const el = h(
     "section",
     { class: "backup-panel", "aria-labelledby": headingId, "data-testid": "backup-panel" },
-    h("h2", { id: headingId, text: i18n.t("backup.title") }),
+    h("h3", { id: headingId, text: i18n.t("backup.title") }),
     h("p", { class: "section-lead", text: i18n.t("backup.lead") }),
     form,
     status,
-    h("h3", { text: i18n.t("backup.kept") }),
+    h("h4", { text: i18n.t("backup.kept") }),
     list,
     h("p", { class: "field-hint", text: i18n.t("backup.restore_hint") }),
   );

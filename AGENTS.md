@@ -67,3 +67,10 @@ the author's name and machine paths. Never commit it and never force-add
 anything under it (`git add -f`). The engine in `.kiro/` is versioned.
 References to `aidlc/...` in `docs/` and `PROJECT_STATUS.md` point to that
 local record.
+
+## This repository: the panel must look good
+
+Before changing anything under `gateway/panel/static/`, read
+`.kiro/steering/panel-ui.md` (technical rules) and
+`.kiro/steering/panel-design.md` (layout, and the screenshots at 1280 and
+390 px that you look at before you call a screen done).

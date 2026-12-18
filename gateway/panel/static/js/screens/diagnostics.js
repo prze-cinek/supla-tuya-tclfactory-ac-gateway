@@ -1,11 +1,12 @@
 // S5 DiagnosticsScreen (BR7.1): raw DPS of one device, read only. The rows
 // follow `raw_dps` of a second stream `/events?raw_device={id}`; a changed row
 // says "zmieniono" for 3 s. Row changes are not announced (aria-live).
-// The top offers the new-device wizard and the support bundle (the whole
-// gateway); the device is chosen on small tiles with the connection state
-// (a radio group), and the tools below act on it: device health, the capture
-// wizard modes (discover, verify the reading, verify the writing, energy).
-// At the bottom: an encrypted backup of the whole gateway (/data).
+// The screen is cards, like S1: the new-device wizard at the top, then
+// "Whole gateway" (the support bundle and the encrypted backup of /data),
+// then "Device": the device chosen on small tiles with the connection state
+// (a radio group), the tools that act on it (device health, the capture
+// wizard modes: discover, verify the reading, verify the writing, energy)
+// and its raw DPS.
 
 import { createBackupPanel } from "../components/backup.js";
 import { createDevicePicture } from "../components/picture.js";
@@ -91,7 +92,8 @@ export function createDiagnosticsScreen(ctx) {
   const wizard = toolCard("discover", "diagnostics-capture-link", "diag.wizard");
   const tools = TOOLS.slice(1).map((mode) => toolCard(mode, `diagnostics-tool-${mode}`, `diag.tool.${mode}`));
   const toolsId = uid("diag-tools");
-  const toolsHeading = h("h2", { id: toolsId, text: i18n.t("diag.tools") });
+  const gatewayId = uid("diag-gateway");
+  const toolsHeading = h("h3", { id: toolsId, text: i18n.t("diag.tools") });
   const picture = createDevicePicture({ className: "diag-picture", testid: "diagnostics-picture" });
   const deviceNote = h("div", {});
   const tableArea = h("div", { class: "dps-area", "data-testid": "dps-area" });
@@ -114,30 +116,40 @@ export function createDiagnosticsScreen(ctx) {
       h("a", { class: "btn btn-primary", href: "#/new-device", "data-testid": "diagnostics-new-device" }, h("span", { text: i18n.t("diag.tool.new_device") })),
     ),
     h(
-      "div",
-      { class: "gateway-tools", "data-testid": "diagnostics-gateway" },
-      h("span", { class: "field-label", text: i18n.t("diag.whole_gateway") }),
+      "section",
+      { class: "card diag-card", "aria-labelledby": gatewayId, "data-testid": "diagnostics-gateway" },
+      h("h2", { id: gatewayId, text: i18n.t("diag.whole_gateway") }),
+      h("p", { class: "section-lead", text: i18n.t("diag.gateway_lead") }),
       h(
-        "a",
-        { class: "btn btn-small", href: "/api/v1/diagnostics/bundle", download: true, "data-testid": "diagnostics-bundle" },
-        icon("download"),
-        h("span", { text: i18n.t("diag.tool.bundle") }),
+        "div",
+        { class: "gateway-tools" },
+        h(
+          "a",
+          { class: "btn btn-small", href: "/api/v1/diagnostics/bundle", download: true, "data-testid": "diagnostics-bundle" },
+          icon("download"),
+          h("span", { text: i18n.t("diag.tool.bundle") }),
+        ),
+        h("span", { class: "field-hint", text: i18n.t("diag.bundle_hint") }),
       ),
-      h("span", { class: "field-hint", text: i18n.t("diag.bundle_hint") }),
+      backup.el,
     ),
-    h("h2", { id: pickerId, text: i18n.t("diag.device") }),
-    picker,
-    deviceNote,
     h(
-      "nav",
-      { class: "diag-tools", "aria-labelledby": toolsId, "data-testid": "diagnostics-tools" },
-      h("div", { class: "diag-tools-head" }, picture.el, toolsHeading),
-      h("p", { class: "section-lead", text: i18n.t("diag.tools_hint") }),
-      h("div", { class: "tool-grid" }, health, wizard, ...tools),
+      "section",
+      { class: "card diag-card", "aria-labelledby": pickerId, "data-testid": "diagnostics-device-card" },
+      h("h2", { id: pickerId, text: i18n.t("diag.device") }),
+      h("p", { class: "section-lead", text: i18n.t("diag.device_lead") }),
+      picker,
+      deviceNote,
+      h(
+        "nav",
+        { class: "diag-tools", "aria-labelledby": toolsId, "data-testid": "diagnostics-tools" },
+        h("div", { class: "diag-tools-head" }, picture.el, toolsHeading),
+        h("p", { class: "section-lead", text: i18n.t("diag.tools_hint") }),
+        h("div", { class: "tool-grid" }, health, wizard, ...tools),
+      ),
+      h("span", { class: "badge badge-muted" }, icon("eye"), h("span", { text: i18n.t("diag.read_only") })),
+      tableArea,
     ),
-    h("span", { class: "badge badge-muted" }, icon("eye"), h("span", { text: i18n.t("diag.read_only") })),
-    tableArea,
-    backup.el,
   );
   /** @type {{ id: string, name: string, connection_state: string, diagnostic_only?: boolean, image?: import("../types.js").DeviceImage | null }[]} */
   let devices = [];

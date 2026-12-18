@@ -2977,9 +2977,29 @@ button:disabled,
   font-size: 18px;
 }
 
-.settings-grid {
+/* S7 settings: three sections one under the other (name, picture, SUPLA
+   channels), each with the same title and a thin line between them. */
+.settings-section {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) 0;
+  border: 0;
+  border-top: 1px solid var(--border-soft);
+  min-width: 0;
+}
+
+.settings-section-title {
+  float: left; /* a legend sits in the flow like the other titles */
+  width: 100%;
+  padding: 0;
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--text);
+}
+
+.settings-section-title + * {
+  clear: both;
 }
 
 .settings-row {
@@ -2994,14 +3014,43 @@ button:disabled,
   max-width: 360px;
 }
 
-.settings-picture-box {
+.settings-picture-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.settings-picture-frame {
+  flex: none;
+}
+
+.settings-no-picture {
   display: grid;
+  place-items: center;
+  width: 200px;
+  height: 150px;
+  margin: 0;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-tile);
+  color: var(--text-muted);
+  font-size: var(--font-small);
+}
+
+.settings-no-picture[hidden] {
+  display: none;
+}
+
+.settings-picture-controls {
+  display: grid;
+  flex: 1 1 260px;
   gap: var(--space-2);
   justify-items: start;
 }
 
-.settings-picture-box .field-hint {
-  max-width: 48ch;
+.settings-picture-controls .field-hint {
+  max-width: 56ch;
+  margin: 0;
 }
 
 .file-input {
@@ -3024,8 +3073,26 @@ button:disabled,
 }
 
 .backup-panel {
-  margin-top: var(--space-5);
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-soft);
+}
+
+.backup-panel > p,
+.backup-panel > form {
   max-width: 72ch;
+}
+
+.backup-panel h3 {
+  margin-top: 0;
+}
+
+.diag-card {
+  margin-bottom: var(--space-4);
+}
+
+.diag-card .device-picker {
+  margin-bottom: var(--space-3);
 }
 
 .backup-form {
@@ -3080,20 +3147,42 @@ button:disabled,
   padding-left: var(--space-4);
 }
 
-.settings-channels {
-  margin: var(--space-4) 0 0;
-  padding: 0;
-  border: 0;
-}
-
-.settings-channels .field-hint {
+.settings-channels > .field-hint {
   max-width: 72ch;
+  margin: 0;
 }
 
 .settings-channel-list {
   display: grid;
-  gap: 0 var(--space-4);
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+}
+
+.settings-channel {
+  align-items: flex-start;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.settings-channel input {
+  flex: none;
+  margin-top: 2px;
+}
+
+.settings-channel:has(input:checked) {
+  border-color: var(--accent-cool);
+}
+
+.settings-channel-text {
+  display: grid;
+  gap: 2px;
+}
+
+.settings-channel-default:empty {
+  display: none;
 }
 
 .settings-status:empty {
@@ -3104,19 +3193,14 @@ button:disabled,
   margin: var(--space-3) 0 0;
 }
 
-@media (min-width: 900px) {
-  .settings-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
 @media (max-width: 767px) {
   .diag-picture {
     width: 88px;
     height: 66px;
   }
 
-  .settings-picture {
+  .settings-picture,
+  .settings-no-picture {
     width: 160px;
     height: 120px;
   }

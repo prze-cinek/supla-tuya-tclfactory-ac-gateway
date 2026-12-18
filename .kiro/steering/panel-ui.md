@@ -10,6 +10,10 @@ User guide: `docs/user/panel.md`; technical: `docs/panel.md`; API:
 
 ## UI rules (`gateway/panel/static/`, no build step)
 
+How a screen is laid out and how to check its look (screenshots at 1280 and
+390 px before saying done): `panel-design.md`.
+
+
 - Plain JavaScript modules with JSDoc types; `tsc --checkJs --strict` must
   pass (`make panel-js`).
 - CSP is `default-src 'self'; frame-ancestors 'none'; base-uri 'none';

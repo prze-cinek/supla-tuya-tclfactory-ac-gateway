@@ -374,7 +374,7 @@ function createDeviceSettings(ctx, deviceId) {
   });
   const status = h("p", { class: "settings-status", role: "status", "data-testid": "settings-status" });
   const picture = createDevicePicture({ className: "settings-picture", testid: "settings-picture" });
-  const noPicture = h("p", { class: "empty-text", text: i18n.t("devices.no_picture") });
+  const noPicture = h("p", { class: "settings-no-picture", text: i18n.t("devices.no_picture") });
   const source = h("p", { class: "field-hint", "data-testid": "settings-picture-source" });
   const fileInput = /** @type {HTMLInputElement} */ (
     h("input", {
@@ -400,8 +400,8 @@ function createDeviceSettings(ctx, deviceId) {
   );
   const nameForm = h(
     "form",
-    { class: "settings-name", novalidate: true },
-    h("label", { for: nameId, class: "field-label", text: i18n.t("devices.col_name") }),
+    { class: "settings-section settings-name", novalidate: true },
+    h("label", { for: nameId, class: "settings-section-title", text: i18n.t("devices.col_name") }),
     h("div", { class: "settings-row" }, nameInput, saveButton, restore),
     nameHint,
   );
@@ -420,12 +420,12 @@ function createDeviceSettings(ctx, deviceId) {
   const channels = h(
     "fieldset",
     {
-      class: "settings-channels",
+      class: "settings-section settings-channels",
       "aria-describedby": channelsHintId,
       "data-testid": "settings-supla-channels",
       hidden: true,
     },
-    h("legend", { class: "field-label", text: i18n.t("devices.supla_channels") }),
+    h("legend", { class: "settings-section-title", text: i18n.t("devices.supla_channels") }),
     h("p", { class: "field-hint", id: channelsHintId, text: i18n.t("devices.supla_channels_hint") }),
     channelList,
   );
@@ -433,21 +433,24 @@ function createDeviceSettings(ctx, deviceId) {
     "div",
     { class: "device-settings", role: "group", "aria-labelledby": headingId, "data-testid": "device-settings" },
     heading,
+    nameForm,
     h(
       "div",
-      { class: "settings-grid" },
-      nameForm,
+      { class: "settings-section settings-picture-box" },
+      h("span", { class: "settings-section-title", text: i18n.t("devices.picture") }),
       h(
         "div",
-        { class: "settings-picture-box" },
-        h("span", { class: "field-label", text: i18n.t("devices.picture") }),
-        picture.el,
-        noPicture,
-        source,
-        h("label", { for: fileId, class: "field-label", text: i18n.t("devices.choose_picture") }),
-        fileInput,
-        h("p", { class: "field-hint", id: fileHintId, text: i18n.t("devices.picture_hint") }),
-        removePicture,
+        { class: "settings-picture-row" },
+        h("div", { class: "settings-picture-frame" }, picture.el, noPicture),
+        h(
+          "div",
+          { class: "settings-picture-controls" },
+          source,
+          h("label", { for: fileId, class: "field-label", text: i18n.t("devices.choose_picture") }),
+          fileInput,
+          h("p", { class: "field-hint", id: fileHintId, text: i18n.t("devices.picture_hint") }),
+          removePicture,
+        ),
       ),
     ),
     channels,
@@ -575,10 +578,14 @@ function createDeviceSettings(ctx, deviceId) {
           channelBoxes.set(choice.function, box);
           return h(
             "label",
-            { class: "checkbox" },
+            { class: "checkbox settings-channel" },
             box,
-            h("span", { text: i18n.functionName(choice.function) }),
-            h("span", { class: "field-hint settings-channel-default" }),
+            h(
+              "span",
+              { class: "settings-channel-text" },
+              h("span", { class: "settings-channel-name", text: i18n.functionName(choice.function) }),
+              h("span", { class: "field-hint settings-channel-default" }),
+            ),
           );
         }),
       );

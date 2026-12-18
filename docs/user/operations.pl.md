@@ -56,7 +56,7 @@ wymaga tego samego `GATEWAY_SECRET_STORE_PASSWORD`),
 `diagnostics/`. Nigdy: logów, wcześniejszych kopii i klucza sesji panelu (po
 odtworzeniu wszyscy logują się ponownie).
 
-- Panel: S5 „Diagnostyka”, na dole „Kopia zapasowa bramki”. Trzy ostatnie
+- Panel: S5 „Diagnostyka”, sekcja „Cała bramka”, „Kopia zapasowa bramki”. Trzy ostatnie
   kopie zostają w `data/backups/` z linkiem do pobrania; pobierz kopię i
   trzymaj ją poza tym komputerem.
 - Wiersz poleceń:

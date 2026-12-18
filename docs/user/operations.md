@@ -57,7 +57,7 @@ Optional: the temperature history and `diagnostics/`. Never in it: logs,
 earlier backups, the panel session key (everyone logs in again after a
 restore).
 
-- Panel: S5 "Diagnostics", "Gateway backup" at the bottom. The last three
+- Panel: S5 "Diagnostics", section "Whole gateway", "Gateway backup". The last three
   backups stay in `data/backups/` with a download link; download one and
   keep it off this machine.
 - Command line:

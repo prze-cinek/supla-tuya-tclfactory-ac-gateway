@@ -8,6 +8,24 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Fixed
+
+- The DP-change warning appeared right after the start: the first read after
+  a connection can carry a single DP, and it became the reference. The
+  reference is now the union of the first ten reads; a DP counts as missing
+  after about an hour without it (60 reads), another protocol after three
+  reads, and new DPs join the reference by themselves. A warning stored by
+  0.1.11 is dropped once.
+- S7 device settings: name, picture and SUPLA channels are three sections
+  one under the other with the same titles; the picture sits beside its
+  controls (an empty frame when there is none) and each channel is a tile
+  with its default note under the name.
+- S5 Diagnostics is split into sections like S1: "Whole gateway" (the
+  support bundle and the backup, now above the devices) and "Device" (the
+  device tiles, its tools and its raw DPS).
+- "Task exception was never retrieved (StopAsyncIteration)" in the log when
+  a panel event stream closed (a page change, a logout).
+
 ## [0.1.11] - 2026-12-18
 
 Encrypted backup of `data/` from the panel and the CLI, a warning when an air

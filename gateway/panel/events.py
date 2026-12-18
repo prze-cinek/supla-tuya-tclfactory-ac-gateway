@@ -217,8 +217,14 @@ class SseStream:
         finally:
             pending: list[asyncio.Future[Any] | None] = [next_event, extra, closed]
             for waiting in pending:
-                if waiting is not None and not waiting.done():
+                if waiting is None:
+                    continue
+                if not waiting.done():
                     waiting.cancel()
+                elif not waiting.cancelled():
+                    # A stream closed while its subscription ended: read the end so
+                    # asyncio does not log "Task exception was never retrieved".
+                    waiting.exception()
             self.subscription.close()
 
     async def _send_event(self, task: asyncio.Task[Event]) -> None:

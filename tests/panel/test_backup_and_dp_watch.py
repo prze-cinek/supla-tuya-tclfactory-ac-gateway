@@ -9,6 +9,7 @@ from core.conftest import settle, wait_for
 
 from gateway.backup import verify_backup
 from gateway.core import CoreRuntime
+from gateway.dp_watch import BASELINE_READS, MISSING_READS
 from panel.conftest import DEVICE_ID, PanelFactory
 
 PASSWORD = "test-backup-pass"  # noqa: S105 - a test value
@@ -74,8 +75,11 @@ async def test_a_changed_dp_set_is_shown_and_can_be_accepted(
     await wait_for(lambda: panel_core.dp_watch.baseline(DEVICE_ID) is not None)
     baseline = panel_core.dp_watch.baseline(DEVICE_ID)
     assert baseline is not None and "2" in baseline.dps  # the simulated device's own read
+    full = dict.fromkeys(baseline.dps, 0)
+    for _ in range(BASELINE_READS):
+        panel_core._observe_status(DEVICE_ID, full, baseline.protocol_version)
     updated = {dp: 0 for dp in baseline.dps if dp != "2"} | {"140": 0}
-    for _ in range(3):
+    for _ in range(MISSING_READS):
         panel_core._observe_status(DEVICE_ID, updated, baseline.protocol_version)
     await settle()
     await asyncio.gather(*panel_core._background)

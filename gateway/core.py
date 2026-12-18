@@ -307,10 +307,10 @@ def _dp_change_dict(change: DpChange, functions: Mapping[str, list[str]]) -> dic
     """A ``DpChange`` for the panel; ``functions``: DP id -> profile functions on it."""
     missing = change.missing
     return {
-        "since": change.now.since,
+        "since": change.since,
         "baseline_since": change.baseline.since,
         "protocol_before": change.baseline.protocol_version,
-        "protocol_now": change.now.protocol_version,
+        "protocol_now": change.protocol_version,
         "added": list(change.added),
         "missing": list(missing),
         "missing_functions": sorted({name for dp in missing for name in functions.get(dp, [])}),
@@ -1345,7 +1345,8 @@ class CoreRuntime:
             raise UnknownDeviceError(f"device {device_id} is not configured")
         watch = self.dp_watch
         try:
-            accepted = await self.writer.run(lambda: watch.accept(device_id))
+            at = self.clock.now().astimezone(UTC).isoformat(timespec="seconds")
+            accepted = await self.writer.run(lambda: watch.accept(device_id, at))
         except OSError as error:
             raise StorageError(f"device {device_id} DP baseline not saved: {error}") from None
         if not accepted:

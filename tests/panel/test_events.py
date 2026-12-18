@@ -18,7 +18,7 @@ from core.conftest import wait_for
 
 from gateway.core import CoreRuntime
 from gateway.observability.redaction import RedactionList
-from gateway.panel.events import EventMapper, FrameCache
+from gateway.panel.events import EventMapper, FrameCache, SseStream
 from gateway.panel.tokens import TOKEN_LIFETIME_S
 from gateway.state.model import (
     CommandResult,
@@ -29,6 +29,7 @@ from gateway.state.model import (
     RawDpsEvent,
     SnapshotEvent,
 )
+from gateway.state.statesync import Subscription
 from panel.conftest import DEVICE_ID, Harness, PanelFactory
 
 
@@ -226,3 +227,47 @@ async def test_panel_calls_never_block_the_loop(
         r.getMessage() for r in caplog.records if r.name == "asyncio" and "took" in r.getMessage()
     ]
     assert slow == []
+
+
+class _Sink:
+    def __init__(self) -> None:
+        self.written: list[bytes] = []
+
+    async def write(self, data: bytes) -> None:
+        self.written.append(data)
+
+
+@pytest.mark.parametrize("pending", [False, True])
+async def test_a_closed_stream_leaves_no_unretrieved_task(
+    panel_core: CoreRuntime, pending: bool
+) -> None:
+    """Closing ends the subscription too: the finished read must not be logged as an error."""
+    loop = asyncio.get_running_loop()
+    reported: list[dict[str, Any]] = []
+    previous = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, context: reported.append(context))
+    try:
+        subscription = Subscription(8)
+        sink = _Sink()
+        stream = SseStream(
+            sink,  # type: ignore[arg-type]
+            subscription,
+            FrameCache(EventMapper(panel_core), RedactionList()),
+            panel_core.clock,
+            None,
+            None,
+        )
+        running = asyncio.create_task(stream.run())
+        await asyncio.sleep(0)
+        if pending:
+            stream.push(b": extra\n\n")
+        stream.close("logout")
+        await asyncio.wait_for(running, 3.0)
+        del running
+        gc.collect()
+        await asyncio.sleep(0)
+    finally:
+        loop.set_exception_handler(previous)
+    assert stream.reason == "logout"
+    assert sink.written[0].startswith(b"retry:")
+    assert [item.get("message") for item in reported] == []

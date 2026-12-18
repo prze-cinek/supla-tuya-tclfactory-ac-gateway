@@ -1,6 +1,6 @@
-// DpChangeNotice (S3): the air conditioner reports another set of DPs or
-// another protocol than before, the same in three reads in a row (often a
-// firmware update). It names the DPs and the functions that lost theirs,
+// DpChangeNotice (S3): the air conditioner has stopped sending DPs of its
+// learned set (for about an hour) or uses another protocol (three reads in a
+// row), often after a firmware update. It names the DPs and the functions that lost theirs,
 // links to the capture wizard's "verify" mode and lets the user accept the
 // new set as the device's baseline.
 
