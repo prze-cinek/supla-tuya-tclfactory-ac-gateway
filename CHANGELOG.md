@@ -8,6 +8,13 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-18
+
+Hypotheses from the tuya-local device files in both profiles and a way to
+confirm them from the wizard. Nothing visible changes in SUPLA: the
+hypotheses are hidden functions. Rollback: the image of 0.1.12 (the
+profiles ship in the image; no data file changes).
+
 ### Added
 
 - Hypotheses from the tuya-local device files in both profiles, as hidden

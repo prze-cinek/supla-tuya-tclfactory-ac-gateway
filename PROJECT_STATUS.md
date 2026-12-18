@@ -43,6 +43,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Profil Teta z sesji capture T1, krok temperatury 1 °C (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1099, 95 %; C++ 166/166; panel JS 78; przeglądarka 23; e2e 23) | wydanie 0.1.10 (v0.1.10) |
 | Kopia zapasowa, wykrywanie zmiany DP, kanały SUPLA z panelu, nowe kroki kreatora (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1156, 95 %; C++ 166/166; panel JS 83; przeglądarka 26; e2e 23) | wydanie 0.1.11 (v0.1.11) |
 | Zmiana DP bez fałszywych alarmów, błąd strumienia, porządek w S5 i S7, steering wyglądu panelu (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1160, 95 %; C++ 166/166; panel JS 83; przeglądarka 26; e2e 23) | wydanie 0.1.12 (v0.1.12) |
+| Hipotezy z tuya-local w profilach, krok „tryb snu”, karta „Hipotezy do potwierdzenia” (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1168, 95 %; C++ 166/166; panel JS 84; przeglądarka 27; e2e 23) | wydanie 0.1.13 (v0.1.13) |
 
 ---
 
@@ -1736,6 +1737,19 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   „Task exception was never retrieved” w ostatnich błędach).
 - S5 w kartach („Cała bramka” nad „Urządzenie”), S7 w trzech sekcjach.
 - `.kiro/steering/panel-design.md`: zasady układu i zrzuty 1280/390 px.
+
+### Hipotezy z tuya-local (2026-12-18, wydanie 0.1.13)
+
+- Porównanie profili z 1820 opisami urządzeń tuya-local: Fresh pasuje do
+  opisów rodziny „fresh”, Teta do opisów z tym samym identyfikatorem
+  produktu (szczegóły w `docs/research/dps-evidence-table.md`).
+- Znaczenia z tych opisów są w profilach jako ukryte funkcje
+  (`hypothesis`): bez kafla i kanału SUPLA, z nazwą w tabeli surowych DP.
+- Krok kreatora „tryb snu”; w S6 karta „Hipotezy do potwierdzenia”
+  uruchamia sesję tylko ich kroków i wymienia DP do obserwacji.
+- `UNVERIFIED`: każda hipoteza do czasu sesji capture na urządzeniu autora;
+  DP 126 Teta (tryb cichy czy tryb snu), DP 16 Teta (odwrócony dźwięk),
+  eco Fresha jako bit DP 123.
 
 ## Dokumentacja (poza AI-DLC)
 
