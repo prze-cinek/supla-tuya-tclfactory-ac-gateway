@@ -8,7 +8,10 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
-New files on the data volume: `device-settings.json` and `device-images/`
+## [0.1.8] - 2026-12-18
+
+A name and a picture for each air conditioner, a clearer Diagnostics screen
+and many more tests. New files on the data volume: `device-settings.json` and `device-images/`
 (created on the first change). `gateway.yaml`, `channels.json`, the SUPLA
 identity and the channels do not change. Rollback: the image of 0.1.7
 ignores both (a `gateway.yaml` device shows its name from the file again).

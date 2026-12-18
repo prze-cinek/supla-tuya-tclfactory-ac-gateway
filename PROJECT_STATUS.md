@@ -38,6 +38,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Podgląd harmonogramu SUPLA, szybszy `make check` (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 935; C++ 166/166; panel JS 59; przeglądarka 18; e2e 23) | wydanie 0.1.5 (v0.1.5) |
 | Historia temperatury, kreator „Nowe urządzenie”, szybki start (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 965, 94 %; C++ 166/166; panel JS 65; przeglądarka 18; e2e 23) | wydanie 0.1.6 (v0.1.6) |
 | Stan urządzenia, dziennik, paczka dla zgłoszenia (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 980, 94 %; C++ 166/166; panel JS 66; przeglądarka 18; e2e 23) | wydanie 0.1.7 (v0.1.7) |
+| Nazwa i zdjęcie klimatyzatora, nowa Diagnostyka, uzupełnione testy (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1089, 95 %; C++ 166/166; panel JS 78; przeglądarka 23; e2e 23) | wydanie 0.1.8 (v0.1.8) |
 
 ---
 
@@ -1663,6 +1664,30 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   JS S9, axe dla S9.
 - `REQUIRES_PHYSICAL_DEVICE`: wymiana klucza po ponownym parowaniu na
   prawdziwym klimatyzatorze; stan kanałów wobec działającego procesu SUPLA.
+
+### Nazwa i zdjęcie klimatyzatora, Diagnostyka, testy (2026-12-18, wydanie 0.1.8)
+
+- S7: „Ustawienia” pod wierszem urządzenia (nazwa, zdjęcie). Urządzenie z
+  panelu dostaje nazwę w `devices.panel.yaml`; urządzenie z `gateway.yaml`
+  (plik tylko do odczytu) w `data/device-settings.json`
+  (`gateway/device_settings.py`) z „Przywróć nazwę z pliku”. Nazwa zmienia
+  się na żywo (`StateSync.update_config`, zdarzenie `DeviceUpdated` tylko dla
+  panelu); podpisy kanałów w SUPLA Cloud zostają.
+- Zdjęcie: JPG/PNG po pierwszych bajtach, SVG sprawdzany (bez DOCTYPE,
+  skryptów, `on*`, `foreignObject`, animacji, zewnętrznych odnośników), DXF
+  zamieniany na SVG własnym konwerterem (`gateway/media.py`; bez ezdxf, by
+  nie dokładać numpy, fonttools i Pillow do obrazu); `data/device-images/`;
+  serwowane z `IMAGE_CSP` (sandbox); pokazywane w S3 i S5.
+- API: `POST /devices/{id}/name`, `GET/POST/DELETE /devices/{id}/image`
+  (zmiany w `PASSWORD_ONLY`), wysyłka strumieniowo do 5 MB w 15 s.
+- S5: baner „Nowe urządzenie”, paczka jako narzędzie całej bramki, kafle
+  urządzeń (radiogroup).
+- Testy po audycie pokrycia: luki rdzenia (historia, porównanie, profile,
+  połączenie), obserwator komend, dowody capture, `ApiClient`, przepływy w
+  przeglądarce S9, S5, S7 (nazwa, zdjęcie), S8 (przełączenie profilu),
+  linia harmonogramu na kafelku, sterowanie wykresem historii.
+- Pomiar zasobów (tylko raport): CPU 2,03 % przy budżecie 2 % na 8
+  urządzeniach w 60 s.
 ---
 
 ## Dokumentacja (poza AI-DLC)
