@@ -8,10 +8,15 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+import zipfile
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from playwright.async_api import Browser, Request, Route, expect
+from panel.conftest import make_test_secret
+from playwright.async_api import Browser, FilePayload, Request, Route, expect
 
+from gateway.core import NewDevice
 from panel_browser.conftest import PanelServerFactory, login, new_page, wait_live
 
 pytestmark = pytest.mark.browser
@@ -208,6 +213,12 @@ async def test_diagnostic_tools_open_verify_the_writing_and_compare(
         await login(page, server)
         await page.goto(server.url + "#/diagnostics")
         await expect(page.get_by_test_id("diagnostics-tools")).to_be_visible(timeout=10_000)
+        first = page.get_by_test_id("diagnostics-device-ac-1")
+        await expect(first).to_have_attribute("aria-checked", "true")
+        await expect(page.get_by_test_id("diagnostics-bundle")).to_be_visible()
+        await expect(page.get_by_test_id("diagnostics-health")).to_have_attribute(
+            "href", "#/diagnostics/ac-1/health"
+        )
         await page.get_by_test_id("diagnostics-tool-verify_write").click()
         await expect(page.get_by_test_id("capture-mode-verify_write")).to_be_checked()
         await expect(page.get_by_test_id("capture-read-too")).not_to_be_checked()
@@ -223,6 +234,280 @@ async def test_diagnostic_tools_open_verify_the_writing_and_compare(
         await page.get_by_test_id("capture-compare").click()
         await expect(page.get_by_test_id("capture-proposal-download")).to_be_visible()
         await expect(page.get_by_text("Porównanie z profilem test-sim-ac")).to_be_visible()
+    finally:
+        await context.close()
+
+
+SVG_PICTURE = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30">'
+    b'<rect x="2" y="2" width="36" height="26" fill="none" stroke="#7a8794"/></svg>'
+)
+
+
+def _file(name: str, mime: str, data: bytes) -> FilePayload:
+    return {"name": name, "mimeType": mime, "buffer": data}
+
+
+async def test_device_settings_rename_and_picture(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    server = await panel_server(mode="protected")
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        await page.goto(server.url + "#/devices")
+        open_button = page.get_by_test_id("device-settings-button").first
+        await open_button.click()
+        await expect(open_button).to_have_attribute("aria-expanded", "true")
+        settings = page.get_by_test_id("device-settings")
+        await expect(settings).to_be_visible()
+        await expect(settings.get_by_role("heading", level=3)).to_be_focused()
+
+        # The name: empty is refused in the panel, a new one is saved live.
+        name = settings.get_by_test_id("settings-name")
+        await name.fill("   ")
+        await settings.get_by_test_id("settings-save-name").click()
+        await expect(settings.get_by_test_id("settings-status")).to_have_text("Wpisz nazwę.")
+        await expect(name).to_have_attribute("aria-invalid", "true")
+        await name.fill("Salon")
+        await name.press("Enter")
+        await expect(settings.get_by_test_id("settings-status")).to_have_text(
+            "Zapisano nazwę: Salon."
+        )
+        restore = settings.get_by_test_id("settings-restore-name")
+        await expect(restore).to_be_visible(timeout=10_000)  # a gateway.yaml device
+        await expect(page.get_by_test_id("device-table")).to_contain_text("Salon")
+
+        # A picture with a script is refused; a plain SVG is shown everywhere.
+        upload = settings.get_by_test_id("settings-file")
+        unsafe = b'<svg xmlns="http://www.w3.org/2000/svg" onload="x"/>'
+        await upload.set_input_files(files=_file("bad.svg", "image/svg+xml", unsafe))
+        await expect(settings.get_by_test_id("settings-status")).to_contain_text("skrypty")
+        await upload.set_input_files(files=_file("unit.dwg", "image/vnd.dwg", b"AC1032"))
+        await expect(settings.get_by_test_id("settings-status")).to_contain_text(
+            "nie jest obsługiwany"
+        )
+        await upload.set_input_files(files=_file("unit.svg", "image/svg+xml", SVG_PICTURE))
+        await expect(settings.get_by_test_id("settings-status")).to_have_text("Zapisano zdjęcie.")
+        await expect(settings.get_by_test_id("settings-picture")).to_be_visible(timeout=10_000)
+        await expect(settings.get_by_test_id("settings-remove-picture")).to_be_visible()
+
+        await page.goto(server.url + "#/device/ac-1")
+        await expect(page.get_by_role("heading", level=1)).to_have_text("Salon")
+        detail = page.get_by_test_id("detail-picture")
+        await expect(detail).to_be_visible()
+        assert await detail.evaluate("(img) => img.complete && img.naturalWidth > 0")
+        await page.goto(server.url + "#/diagnostics")
+        await expect(page.get_by_test_id("diagnostics-picture")).to_be_visible(timeout=10_000)
+
+        # The name from the file comes back; the picture is removed.
+        await page.goto(server.url + "#/devices")
+        await page.get_by_test_id("device-settings-button").first.click()
+        settings = page.get_by_test_id("device-settings")
+        await settings.get_by_test_id("settings-restore-name").click()
+        await expect(settings.get_by_test_id("settings-restore-name")).to_be_hidden(timeout=10_000)
+        await settings.get_by_test_id("settings-remove-picture").click()
+        await expect(settings.get_by_test_id("settings-status")).to_have_text("Usunięto zdjęcie.")
+        await expect(settings.get_by_test_id("settings-picture")).to_be_hidden()
+        assert server.core.device_settings.name("ac-1") is None
+    finally:
+        await context.close()
+
+
+async def test_device_health_check_new_key_and_journal(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    server = await panel_server(mode="protected")
+    secrets = (make_test_secret(), make_test_secret())
+    await server.core.add_device(
+        NewDevice("ac-panel", "Panel unit", "test-sim-ac", "192.0.2.50", *secrets)
+    )
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        # A gateway.yaml device: the key is changed in the files, not here.
+        await page.goto(server.url + "#/diagnostics/ac-1/health")
+        await expect(page.get_by_test_id("health-journal-table")).to_be_visible(timeout=10_000)
+        await expect(page.get_by_test_id("health-update")).to_have_count(0)
+        await expect(page.get_by_text("gateway.yaml i .env")).to_be_visible()
+
+        # The connection check answers with the reading time.
+        await page.get_by_test_id("health-check").click()
+        result = page.get_by_test_id("health-check-result")
+        await expect(result).to_contain_text("Klimatyzator odpowiada", timeout=10_000)
+
+        # The journal: range, a kind filter and the export link follow the choice.
+        await page.get_by_test_id("health-journal-range").select_option("1")
+        export = page.get_by_test_id("health-journal-export")
+        await page.get_by_test_id("health-kind-dp").uncheck()
+        await expect(export).to_have_attribute(
+            "href", re.compile(r"kinds=command,state,connection$")
+        )
+        query = parse_qs(urlsplit(await export.get_attribute("href") or "").query)
+        assert int(query["to"][0]) - int(query["from"][0]) == 3600
+        assert "dp" not in query["kinds"][0].split(",")
+        await page.get_by_test_id("health-journal-refresh").click()
+        await page.get_by_test_id("health-comparison-refresh").click()
+        await expect(page.get_by_test_id("health-fields")).to_be_visible()
+
+        # A panel device: the dialog asks for something, then saves a new address.
+        await page.goto(server.url + "#/diagnostics/ac-panel/health")
+        update = page.get_by_test_id("health-update")
+        await expect(update).to_be_visible(timeout=10_000)
+        await update.click()
+        dialog = page.get_by_test_id("health-update-dialog")
+        await expect(dialog).to_be_visible()
+        key = dialog.get_by_test_id("health-local_key")
+        await expect(key).to_have_attribute("type", "password")
+        await dialog.get_by_test_id("health-update-dialog-confirm").click()
+        await expect(
+            dialog.get_by_text("Wpisz nowy klucz, identyfikator albo adres.")
+        ).to_be_visible()
+        await dialog.get_by_test_id("health-address").fill("192.0.2.51")
+        await dialog.get_by_test_id("health-update-dialog-confirm").click()
+        await expect(dialog).to_be_hidden(timeout=10_000)
+        config = next(d for d in server.core.list_devices() if d.device_id == "ac-panel")
+        assert config.address == "192.0.2.51"
+        content = await page.content()
+        assert all(secret not in content for secret in secrets)
+    finally:
+        await context.close()
+
+
+async def test_diagnostics_switch_device_and_download_the_bundle(
+    browser: Browser, panel_server: PanelServerFactory, tmp_path: Path
+) -> None:
+    server = await panel_server(mode="protected", names=["Living room", "Bedroom"])
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        await page.goto(server.url + "#/diagnostics")
+        first = page.get_by_test_id("diagnostics-device-ac-1")
+        second = page.get_by_test_id("diagnostics-device-ac-2")
+        await expect(first).to_have_attribute("aria-checked", "true", timeout=10_000)
+        await first.focus()
+        await page.keyboard.press("ArrowRight")
+        await expect(second).to_have_attribute("aria-checked", "true")
+        await expect(second).to_be_focused()
+        await expect(first).to_have_attribute("aria-checked", "false")
+        await expect(page.get_by_test_id("diagnostics-tools")).to_contain_text("Bedroom")
+        await expect(page.get_by_test_id("diagnostics-health")).to_have_attribute(
+            "href", "#/diagnostics/ac-2/health"
+        )
+        await page.keyboard.press("ArrowLeft")
+        await expect(first).to_have_attribute("aria-checked", "true")
+        await second.click()
+        await expect(second).to_have_attribute("aria-checked", "true")
+        async with page.expect_download() as waiting:
+            await page.get_by_test_id("diagnostics-bundle").click()
+        download = await waiting.value
+        path = tmp_path / "bundle.zip"
+        await download.save_as(path)
+        with zipfile.ZipFile(path) as bundle:
+            assert {"README.txt", "status.json", "devices.json"} <= set(bundle.namelist())
+    finally:
+        await context.close()
+
+
+WEEK_SCHEDULE = {
+    "enabled": True,
+    "programs": [
+        {"id": 1, "mode": "heat", "heat": 21.0, "cool": None},
+        {"id": 2, "mode": "heat", "heat": 23.0, "cool": None},
+    ],
+    "days": ["12" * 48] * 7,  # a change every 15 minutes: there is always a next one
+}
+
+
+async def test_tile_schedule_line_and_history_controls(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    server = await panel_server(mode="protected", names=["Living room", "Bedroom", "Office"])
+    server.core.report_schedule("ac-1", WEEK_SCHEDULE)
+    assert server.core.record_history_sample() > 0
+    await server.core.flush_history()
+    context, page = await new_page(browser)
+
+    async def broken(route: Route) -> None:
+        await route.fulfill(status=500, json={"code": "internal_error", "message": "x"})
+
+    try:
+        # Office's schedule cannot be read: its tile simply has no schedule line.
+        await page.route("**/api/v1/devices/ac-3/schedule", broken)
+        await login(page, server)
+        tiles = page.get_by_test_id("device-tile")
+        living = tiles.filter(has_text="Living room")
+        await expect(living.get_by_test_id("tile-next")).to_be_visible(timeout=10_000)
+        await expect(living.get_by_test_id("tile-next")).to_contain_text(re.compile(r"2[13]"))
+        await expect(tiles.filter(has_text="Bedroom").get_by_test_id("tile-next")).to_be_hidden()
+        await expect(tiles.filter(has_text="Office").get_by_test_id("tile-next")).to_be_hidden()
+
+        await page.goto(server.url + "#/device/ac-1")
+        window = page.get_by_test_id("history-window")
+        await expect(page.get_by_test_id("history-chart")).to_be_visible(timeout=10_000)
+        day = await window.text_content()
+        week = page.get_by_test_id("history-range-7d")
+        await week.click()
+        await expect(week).to_have_attribute("aria-pressed", "true")
+        await expect(page.get_by_test_id("history-range-24h")).to_have_attribute(
+            "aria-pressed", "false"
+        )
+        await expect(window).not_to_have_text(day or "")
+        whole_week = await window.text_content()
+        await page.get_by_test_id("history-zoom-in").click()
+        await expect(window).not_to_have_text(whole_week or "")
+        await page.get_by_test_id("history-reset").click()
+        await expect(window).to_have_text(whole_week or "")
+        plots = page.get_by_test_id("history-plots")
+        await plots.focus()
+        await page.keyboard.press("+")
+        await expect(window).not_to_have_text(whole_week or "")
+        await page.keyboard.press("Home")
+        await expect(window).to_have_text(whole_week or "")
+        await expect(page.get_by_test_id("history-export")).to_have_attribute(
+            "href", re.compile(r"/api/v1/devices/ac-1/history/export\?")
+        )
+    finally:
+        await context.close()
+
+
+async def test_new_device_wizard_switches_a_diagnostic_device_to_a_profile(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    server = await panel_server(mode="protected")
+    secrets = (make_test_secret(), make_test_secret())
+    await server.core.add_device(
+        NewDevice("ac-new", "New unit", "diagnostic-only", "192.0.2.60", *secrets)
+    )
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        await page.goto(server.url + "#/new-device/ac-new")
+        await expect(page.get_by_test_id("newdev-checklist")).to_be_visible(timeout=15_000)
+        await expect(page.get_by_text("Najpierw zakończ sesję odkrywania funkcji.")).to_be_visible()
+        await expect(page.get_by_test_id("newdev-verify-write")).to_have_count(0)
+        use = page.get_by_test_id("newdev-use-test-sim-ac")
+        await expect(use).to_be_visible(timeout=15_000)
+
+        # Cancel first: nothing changes; then switch for real.
+        await use.click()
+        dialog = page.get_by_test_id("newdev-switch-dialog")
+        await expect(dialog).to_contain_text("test-sim-ac")
+        await dialog.get_by_test_id("newdev-switch-dialog-cancel").click()
+        await expect(dialog).to_be_hidden()
+        await expect(use).to_be_focused()
+        assert (
+            next(d for d in server.core.list_devices() if d.device_id == "ac-new").profile_id
+            == "diagnostic-only"
+        )
+        await use.click()
+        await dialog.get_by_test_id("newdev-switch-dialog-confirm").click()
+        await expect(dialog).to_be_hidden(timeout=10_000)
+        await expect(page.get_by_test_id("newdev-verify-write")).to_be_visible(timeout=15_000)
+        assert (
+            next(d for d in server.core.list_devices() if d.device_id == "ac-new").profile_id
+            == "test-sim-ac"
+        )
     finally:
         await context.close()
 

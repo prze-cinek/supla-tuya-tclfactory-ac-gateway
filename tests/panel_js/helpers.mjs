@@ -90,6 +90,10 @@ export class FakeApi {
   del(path, headers) {
     return this.request("DELETE", path, undefined, headers);
   }
+
+  upload(path, file) {
+    return this.request("POST", path, file);
+  }
 }
 
 /** A fake EventSource that tests open, fail and feed. */

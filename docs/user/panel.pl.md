@@ -62,9 +62,9 @@ WSL: zob. punkt 8 w `docs/user/install.pl.md`.
 | S2 Sterowanie | jeden kafel na klimatyzator: nazwa i stan połączenia, okrągły przycisk zasilania (pod nim „włączone”/„wyłączone”), temperatura w pomieszczeniu, tryb jako kolorowa plakietka i −/+ dla temperatury zadanej; włączony kafel ma kolor swojego trybu, wyłączony jest szary; gdy działa harmonogram SUPLA, linijka z jego następną zmianą („o 22:00 → Chłodzenie 26,0 °C”, kropka w kolorze programu) |
 | S3 Urządzenie | pełne sterowanie: karta główna z temperaturą w pomieszczeniu, trybem, temperaturą zadaną (−/+ i suwak) i przyciskiem zasilania; karta „Ustawienia” z trybem, wentylatorem, wachlowaniem i innymi wyborami, na które pozwala profil, z podświetlonym wybranym; karta „Funkcje i odczyty” z przełącznikami i wartościami niepotwierdzonymi (oznaczonymi); karta „Historia temperatury” (opis niżej); karta „Harmonogram SUPLA” z podglądem harmonogramu tygodniowego tylko do odczytu (działa albo tryb ręczny, program teraz, tydzień) |
 | S4 Status | bezpieczeństwo panelu, połączenie z SUPLA Cloud, urządzenia z uwagami, ostatnie błędy |
-| S5 Diagnostyka | surowe punkty danych jednego urządzenia na żywo, tylko odczyt; karty „Narzędzia diagnostyczne” otwierają kreator jako odkrywanie funkcji, weryfikację odczytu, weryfikację zapisu albo pomiar energii |
+| S5 Diagnostyka | u góry „Nowe urządzenie” (S8) i, dla całej bramki, paczka dla zgłoszenia; dalej urządzenia jako małe kafle ze stanem połączenia (urządzenie bez profilu mówi o tym i prowadzi do swojego kreatora); narzędzia dla wybranego urządzenia: stan urządzenia (S9) i kreator capture jako odkrywanie funkcji, weryfikacja odczytu, weryfikacja zapisu albo pomiar energii; jego surowe punkty danych na żywo, tylko odczyt |
 | S6 Kreator diagnostyczny | kreator capture, ten sam co `gateway capture`, z trybami; na końcu „Porównaj z profilem” (zob. `docs/user/device-discovery-and-capture.pl.md`) |
-| S7 Urządzenia | lista urządzeń, dodanie urządzenia (adres, profil, protokół, `device_id`, `local_key`), usunięcie urządzenia dodanego w panelu; „Nowy model” otwiera S8 |
+| S7 Urządzenia | lista urządzeń, dodanie urządzenia (adres, profil, protokół, `device_id`, `local_key`), usunięcie urządzenia dodanego w panelu; „Nowy model” otwiera S8; „Ustawienia” otwiera pod urządzeniem wiersz z jego nazwą i zdjęciem (zob. niżej) |
 | S9 Stan urządzenia | jakość połączenia (czasy odpowiedzi, błędy, ponowne połączenia, pasek dostępności), sprawdzenie połączenia, nowy `local_key` albo adres urządzenia z panelu, porównanie urządzenia, bramki i SUPLI oraz dziennik urządzenia (zob. niżej) |
 | S8 Nowe urządzenie | prowadzona ścieżka dla modelu bez profilu: wyszukanie w sieci, dodanie jako nieznany model, porównanie ze znanymi profilami, lista funkcji, zapis profilu i przełączenie, raport do udostępnienia (zob. niżej) |
 
@@ -98,6 +98,21 @@ Warto wiedzieć:
   urządzenie). Zmienisz to w `.env`: `GATEWAY_HISTORY_DAYS` (0 wyłącza,
   najwyżej 365) i `GATEWAY_HISTORY_MAX_MB` (domyślnie 100). Usunięcie
   urządzenia usuwa jego historię.
+- **Nazwa i zdjęcie** (S7 „Ustawienia”, wymaga hasła panelu). *Nazwa*: do
+  64 znaków, widoczna w panelu od razu. Urządzenie dodane w panelu dostaje
+  nową nazwę w `devices.panel.yaml`; `gateway.yaml` jest w kontenerze tylko
+  do odczytu, więc dla jego urządzeń bramka zapisuje nową nazwę w
+  `data/device-settings.json`, a „Przywróć nazwę z pliku” wraca do nazwy z
+  `gateway.yaml`. Nazwy kanałów w SUPLA Cloud się nie zmieniają: zmień je
+  tam. *Zdjęcie*: JPG albo PNG (do 2 MB; większe zdjęcia przeglądarka
+  pomniejsza), SVG (do 1 MB; odrzucany ze skryptami, osadzonymi dokumentami
+  i odnośnikami do innych plików) albo rysunek DXF (do 5 MB), który bramka
+  zamienia na jednokolorowy obrys SVG: linie, polilinie, okręgi, łuki,
+  elipsy, splajny, bloki i zwykły tekst; kreskowania i rodzaje linii są
+  pomijane. Plik DWG trzeba najpierw zapisać jako DXF (tekstowy, nie
+  binarny), np. w LibreCAD albo w darmowym ODA File Converter. Zdjęcie jest
+  widoczne w S3 obok nazwy i w S5 obok „Narzędzia dla”; leży w
+  `data/device-images/` i znika razem z urządzeniem.
 - **Nowe urządzenie** (S8, wymaga hasła panelu; z S7 „Nowy model” albo z
   karty „Nowe urządzenie” w S5). Sześć ponumerowanych kroków, bieżący jest
   wyróżniony:

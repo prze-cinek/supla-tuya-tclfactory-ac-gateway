@@ -119,6 +119,7 @@ Wolumen `/data` (tryb 0700, właściciel 10001) zawiera:
 | `logs/` | opcjonalny plik logu z rotacją | Observability |
 | `profiles/` | profile zapisane z kreatora nowego urządzenia w panelu (S8), czytane razem z profilami z obrazu; identyfikator może wystąpić tylko raz | Rdzeń (`save_profile`), DeviceProfiles |
 | `history.sqlite3` (z `-wal`, `-shm`) | historia do wykresu w panelu: jedna próbka na urządzenie na minutę (temperatura w pomieszczeniu i zadana, wilgotność, zasilanie, tryb), SQLite `WITHOUT ROWID` z kluczem urządzenie i czas; trzymana `GATEWAY_HISTORY_DAYS` dni (90) i najwyżej `GATEWAY_HISTORY_MAX_MB` (100); uszkodzony plik trafia do `history.sqlite3.broken`; tabela `events` to dziennik urządzenia (zmiany DP, zmiany stanu, komendy, zmiany połączenia; 7 dni) | Rdzeń (`gateway/history.py`, `gateway/journal.py`) |
+| `device-settings.json`, `device-images/<id>.<png\|jpg\|svg>` | nazwy nadane w panelu urządzeniom z `gateway.yaml` (plik jest tylko do odczytu) i zdjęcia urządzeń; uszkodzony plik trafia do `device-settings.json.broken`, a ustawienia zaczynają się od nowa; usunięte urządzenie traci nazwę i zdjęcie | Rdzeń (`gateway/device_settings.py`, `gateway/media.py`) |
 
 Każdy plik jest zapisywany atomowo (plik tymczasowy, `fsync`, `rename`) w
 trybie 0600; `/data/supla` ma tryb 0700. `/config/gateway.yaml` jest

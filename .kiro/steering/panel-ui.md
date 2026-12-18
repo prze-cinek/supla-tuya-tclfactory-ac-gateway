@@ -78,6 +78,11 @@ User guide: `docs/user/panel.md`; technical: `docs/panel.md`; API:
   never returned. The support bundle passes `anonymize` and the redaction
   list. Status badges in tables must keep 4.5:1 on `--surface-raised` in
   both themes (axe runs S9 at 320 px).
+- A device picture is shown only with `createDevicePicture` (an `img`,
+  never inline SVG); uploads go through `ApiClient.upload` as
+  `application/octet-stream`. Never make the gateway trust an uploaded SVG:
+  `gateway/media.py` checks it and the picture route keeps its own sandbox
+  CSP (`security_headers` uses `setdefault`).
 
 ## Tests
 

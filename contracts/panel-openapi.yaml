@@ -33,7 +33,7 @@ components:
                  conflict_active_id, validation_error, device_offline, unconfirmed_function,
                  out_of_range, secret_store_locked, panel_file_unusable, reservation_active,
                  confirm_mismatch, reset_refused, capture_active, invalid_step_action,
-                 internal_error]
+                 invalid_image, internal_error]
         message: {type: string, description: "fixed English text by code; the panel shows its own texts"}
         field: {type: string, description: "C4 field of NewDevice (BR6.7) or of the request body"}
     PendingCommand:
@@ -61,6 +61,8 @@ components:
         pending_commands: {type: array, items: {$ref: "#/components/schemas/PendingCommand"}}
         last_change_source: {enum: [supla, panel, external, unknown]}
         last_change_at: {type: ["string", "null"], format: date-time}
+        image: {type: ["object", "null"], description: "The device picture: type png, jpg or svg; version (changes with the file); source png, jpg, svg or dxf", properties: {type: {enum: [png, jpg, svg]}, version: {type: string}, source: {enum: [png, jpg, svg, dxf]}}}
+        file_name: {type: ["string", "null"], description: "A gateway.yaml device renamed in the panel: its name in the file"}
     Status:
       type: object
       properties:
@@ -405,6 +407,39 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
         "409": {description: "secret_store_locked, panel_file_unusable"}
         "422": {description: "validation_error (a gateway.yaml device, nothing to change, a wrong value)"}
+  /devices/{id}/name:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      summary: "A new name; null gives a gateway.yaml device its name from the file again (kept in data/device-settings.json, the file is read-only). Channels stay; SUPLA Cloud keeps its own captions (password only)"
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {name: {type: ["string", "null"], maxLength: 64}}}}}}
+      responses:
+        "200": {description: "the device", content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {description: "panel_file_unusable"}
+        "422": {description: "validation_error (empty, longer than 64 characters, control characters; null for a panel device)"}
+  /devices/{id}/image:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get:
+      summary: "The device picture as stored (image/png, image/jpeg or image/svg+xml), with a sandboxing Content-Security-Policy"
+      responses:
+        "200": {description: ok, content: {image/png: {schema: {type: string, format: binary}}, image/jpeg: {schema: {type: string, format: binary}}, image/svg+xml: {schema: {type: string}}}}
+        "404": {description: "not_found: no such device or no picture"}
+    post:
+      summary: "Set the device picture: the raw file as application/octet-stream, at most 5 MiB; PNG and JPG up to 2 MiB, SVG up to 1 MiB (no scripts, embedded documents or external links), an ASCII DXF drawing is turned into SVG (password only)"
+      parameters:
+        - {name: format, in: query, required: true, schema: {enum: [png, jpg, svg, dxf]}}
+      requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+      responses:
+        "200": {description: "the device", content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "413": {description: "payload_too_large"}
+        "415": {description: "validation_error: not application/octet-stream"}
+        "422": {description: "invalid_image; field names why: unsupported_format, empty_file, too_large, not_png, not_jpg, not_svg, unsafe_svg, not_dxf, binary_dxf, empty_drawing, too_complex"}
+    delete:
+      summary: "Remove the device picture (password only)"
+      responses:
+        "200": {description: "the device", content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "404": {$ref: "#/components/responses/Error"}
   /diagnostics/bundle:
     get:
       summary: "Support bundle: a ZIP with the status, recent errors and per device the quality, the comparison and the journal of 24 hours; anonymised (password only)"
@@ -593,7 +628,7 @@ x-events:
   state_update: {device_id: string, state: HvacState, connection_state: ConnectionState, state_revision: integer, source: "supla|panel|external|unknown", last_change_at: "string|null"}
   command_result: {command_id: string, device_id: string, status: CommandStatus, state: HvacState, superseded_by: "string (optional)", reason: "string (optional)"}
   connection: {device_id: string, connection_state: ConnectionState, retry_at: "string|null"}
-  device_list: {devices: "array of Device, after an add or a removal"}
+  device_list: {devices: "array of Device, after an add, a removal, a new name or a new picture"}
   raw_dps: {device_id: string, changed: object, at: string}
   capture: "CaptureSession, progress of the wizard"
   ping: "{} after 15 s without a frame, sent together with the comment ': ping' (EventSource does not show comments to the page)"

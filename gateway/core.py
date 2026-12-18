@@ -56,6 +56,7 @@ from gateway.bridge import (
     snapshot_envelope_size,
 )
 from gateway.clock import Clock, RandomSource, SystemClock, system_random
+from gateway.device_settings import NAME_MAX, DeviceNameError, DeviceSettingsStore, clean_name
 from gateway.history import (
     FLUSH_S,
     HISTORY_FILE,
@@ -66,6 +67,7 @@ from gateway.history import (
     sample_from_state,
 )
 from gateway.journal import JournalRecorder
+from gateway.media import prepare_picture
 from gateway.observability.errors import ErrorEvent, ErrorLog
 from gateway.observability.redaction import RedactionList
 from gateway.observability.status import (
@@ -155,6 +157,7 @@ LOG = logging.getLogger("gateway.core")
 HISTORY_SOURCE = "history"
 
 YAML_DEFINED = "device defined in gateway.yaml; edit the file and restart"
+DEVICE_SETTINGS_SOURCE = "device_settings"
 REGISTERED_CHANNELS_FILE = "channels-registered.json"
 FIXED_CHANNEL_OFFSETS = 2
 """Offsets 0 (HVAC) and 1 (thermometer) are planned apart from the extra channels."""
@@ -255,6 +258,10 @@ class DeviceConfigView:
     secrets_masked: bool = True
     device_hash: str | None = None
     protocol_version: str | None = None
+    image: dict[str, str] | None = None
+    """Kind, version and source of the device's picture (panel), ``None`` without one."""
+    file_name: str | None = None
+    """For a ``gateway.yaml`` device renamed in the panel: the name in the file."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -268,6 +275,8 @@ class DeviceConfigView:
             "secrets_masked": self.secrets_masked,
             "device_hash": self.device_hash,
             "protocol_version": self.protocol_version,
+            "image": self.image,
+            "file_name": self.file_name,
         }
 
 
@@ -400,6 +409,9 @@ class CoreRuntime:
         self.history: HistoryStore | None = None
         """Temperature and humidity history (``data/history.sqlite3``); ``None`` when off."""
         self._history_task: asyncio.Task[None] | None = None
+        self.device_settings = DeviceSettingsStore(paths.data_dir)
+        """Names given in the panel to ``gateway.yaml`` devices and device pictures."""
+        self._file_names: dict[str, str] = {}
         self._journal_task: asyncio.Task[None] | None = None
         self._devices: dict[str, DeviceConfig] = {}
         self._rejected: list[RejectedDevice] = []
@@ -450,6 +462,9 @@ class CoreRuntime:
         except OSError as error:
             LOG.warning("data subdirectories cannot be created error=%s", error.strerror)
         await self._open_history()
+        await self._load_device_settings()
+        config = self._named(config)
+        self.config = config
         if config.panel_file_error is not None:
             LOG.error(
                 "panel device file unusable %s",
@@ -890,6 +905,8 @@ class CoreRuntime:
                 states.get(device.device_id, ConnectionState.CONFIG_ERROR.value),
                 device_hash=self._hashes.get(device.device_id),
                 protocol_version=self._protocol_version(device.device_id),
+                image=self._image_dict(device.device_id),
+                file_name=self._renamed_from(device),
             )
             for device in self._devices.values()
         ]
@@ -1230,6 +1247,114 @@ class CoreRuntime:
         )
         return {"saved": True, "probe": probe.to_dict() if probe is not None else None}
 
+    # --- device name and picture (panel) ---------------------------------------------------
+
+    async def _load_device_settings(self) -> None:
+        settings = self.device_settings
+        try:
+            await self.writer.run(settings.load)
+        except OSError as error:
+            LOG.warning("device settings not read error=%s", error)
+        self.report_problem(DEVICE_SETTINGS_SOURCE, settings.problem)
+
+    def _named(self, config: GatewayConfig) -> GatewayConfig:
+        """``gateway.yaml`` devices with the names given in the panel."""
+        self._file_names = {
+            device.device_id: device.name
+            for device in config.devices
+            if device.origin is DeviceOrigin.YAML
+        }
+        devices = tuple(
+            replace(device, name=self.device_settings.name(device.device_id) or device.name)
+            if device.origin is DeviceOrigin.YAML
+            else device
+            for device in config.devices
+        )
+        return replace(config, devices=devices)
+
+    def _image_dict(self, device_id: str) -> dict[str, str] | None:
+        info = self.device_settings.image(device_id)
+        return info.to_dict() if info is not None else None
+
+    def _renamed_from(self, device: DeviceConfig) -> str | None:
+        original = self._file_names.get(device.device_id)
+        return original if original is not None and original != device.name else None
+
+    async def rename_device(self, device_id: str, name: str | None) -> DeviceConfigView:
+        """A new name; ``None`` gives a ``gateway.yaml`` device its file name back.
+
+        A panel device keeps the name in the panel device file; a
+        ``gateway.yaml`` device in ``data/device-settings.json`` (the file
+        is read-only in the container). The channels stay; SUPLA Cloud keeps
+        the captions set there (the gateway's name is only the first one).
+        """
+        device = self._devices.get(device_id)
+        if device is None:
+            raise UnknownDeviceError(f"device {device_id} is not configured")
+        try:
+            cleaned = None if name is None else clean_name(name)
+        except DeviceNameError as error:
+            issue = ValidationIssue("name", f"a name of 1-{NAME_MAX} characters ({error})")
+            raise CoreValidationError(issue.render(), [issue]) from None
+        if device.origin is DeviceOrigin.YAML:
+            settings = self.device_settings
+            try:
+                await self.writer.run(lambda: settings.set_name(device_id, cleaned))
+            except OSError as error:
+                raise StorageError(f"device {device_id} name not saved: {error}") from None
+            renamed = replace(device, name=cleaned or self._file_names.get(device_id, device.name))
+        else:
+            if cleaned is None:
+                issue = ValidationIssue("name", "a new name")
+                raise CoreValidationError(issue.render(), [issue])
+            self._panel_writable()
+            renamed = replace(device, name=cleaned)
+            self._devices[device_id] = renamed  # keeps the device's place in the file
+            data = self._panel_devices()
+            try:
+                await self.writer.run(lambda: self._write_panel(data))
+            except OSError as error:
+                self._devices[device_id] = device
+                raise StorageError(f"device {device_id} name not saved: {error}") from None
+        self._devices[device_id] = renamed
+        self._sync().update_config(device_id, renamed)
+        LOG.info("device renamed device=%s origin=%s", device_id, device.origin.value)
+        return self._view(device_id)
+
+    async def set_device_image(self, device_id: str, fmt: str, data: bytes) -> DeviceConfigView:
+        """Check (DXF: convert) and keep the device's picture; ``MediaError`` when unusable."""
+        if device_id not in self._devices:
+            raise UnknownDeviceError(f"device {device_id} is not configured")
+        picture = await asyncio.to_thread(prepare_picture, fmt, data)
+        settings = self.device_settings
+        try:
+            info = await self.writer.run(lambda: settings.set_image(device_id, picture))
+        except OSError as error:
+            raise StorageError(f"device {device_id} picture not saved: {error}") from None
+        self._sync().publish_updated(device_id)
+        LOG.info(
+            "device picture saved device=%s type=%s source=%s bytes=%d",
+            device_id,
+            info.kind,
+            info.source,
+            len(picture.data),
+        )
+        return self._view(device_id)
+
+    async def remove_device_image(self, device_id: str) -> DeviceConfigView:
+        if device_id not in self._devices:
+            raise UnknownDeviceError(f"device {device_id} is not configured")
+        settings = self.device_settings
+        await self.writer.run(lambda: settings.remove_image(device_id))
+        self._sync().publish_updated(device_id)
+        return self._view(device_id)
+
+    async def device_image(self, device_id: str) -> tuple[bytes, str, str] | None:
+        """``(data, content type, version)`` of the device's picture, or ``None``."""
+        if device_id not in self._devices:
+            raise UnknownDeviceError(f"device {device_id} is not configured")
+        return await asyncio.to_thread(self.device_settings.image_bytes, device_id)
+
     def _protocol_version(self, device_id: str) -> str | None:
         """The detected version, else the configured one (``auto`` gives ``None``)."""
         sync = self._sync()
@@ -1442,8 +1567,16 @@ class CoreRuntime:
             del self._devices[device_id]
             self.schedules.forget(device_id)
             await self._forget_history(device_id)
+            await self._forget_settings(device_id)
             self._sync().publish_removed(device_id, reserved=True)
         LOG.info("device removed device=%s range=reserved", device_id)
+
+    async def _forget_settings(self, device_id: str) -> None:
+        settings = self.device_settings
+        try:
+            await self.writer.run(lambda: settings.forget(device_id))
+        except OSError as error:
+            LOG.warning("removed device picture not deleted device=%s error=%s", device_id, error)
 
     async def _forget_history(self, device_id: str) -> None:
         store = self.history

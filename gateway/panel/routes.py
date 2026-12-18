@@ -44,6 +44,10 @@ API_ROUTES: tuple[tuple[str, str, str], ...] = (
     ("GET", "/devices/{id}/comparison", "get_comparison"),
     ("POST", "/devices/{id}/check-connection", "check_connection"),
     ("POST", "/devices/{id}/connection", "update_connection"),
+    ("POST", "/devices/{id}/name", "rename_device"),
+    ("GET", "/devices/{id}/image", "get_device_image"),
+    ("POST", "/devices/{id}/image", "upload_device_image"),
+    ("DELETE", "/devices/{id}/image", "remove_device_image"),
     ("GET", "/diagnostics/bundle", "support_bundle"),
     ("POST", "/discovery", "discover_devices"),
     ("GET", "/diagnostics/{id}/onboarding", "onboarding"),
@@ -87,6 +91,9 @@ PASSWORD_ONLY: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/devices/{id}/comparison"),
         ("POST", "/devices/{id}/check-connection"),
         ("POST", "/devices/{id}/connection"),
+        ("POST", "/devices/{id}/name"),
+        ("POST", "/devices/{id}/image"),
+        ("DELETE", "/devices/{id}/image"),
         ("GET", "/diagnostics/bundle"),
     }
 )

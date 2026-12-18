@@ -52,7 +52,10 @@ export class ApiClient {
     }
     /** @type {RequestInit} */
     const init = { method, credentials: "same-origin", headers: sent };
-    if (body !== undefined) {
+    if (body instanceof Blob) {
+      sent["Content-Type"] = "application/octet-stream";
+      init.body = body;
+    } else if (body !== undefined) {
       sent["Content-Type"] = "application/json";
       init.body = JSON.stringify(body);
     }
@@ -92,6 +95,15 @@ export class ApiClient {
    */
   post(path, body, headers) {
     return this.request("POST", path, body, headers);
+  }
+
+  /**
+   * A file as the raw body (`application/octet-stream`), e.g. a device picture.
+   * @param {string} path
+   * @param {Blob} file
+   */
+  upload(path, file) {
+    return this.request("POST", path, file);
   }
 
   /**

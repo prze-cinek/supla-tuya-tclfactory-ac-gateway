@@ -7,7 +7,8 @@ import { append, h } from "./dom.js";
 /** @typedef {{ key: string, label: string }} Column */
 
 /**
- * @param {{ caption: string, columns: Column[], rows: Record<string, Child | Child[]>[], emptyText: string, testid: string, rowKey?: (row: number) => string }} options
+ * `detail` may give a row a second row below it, across all columns (S7 settings).
+ * @param {{ caption: string, columns: Column[], rows: Record<string, Child | Child[]>[], emptyText: string, testid: string, rowKey?: (row: number) => string, detail?: (row: number) => HTMLElement | null }} options
  * @returns {HTMLElement}
  */
 export function dataTable(options) {
@@ -30,6 +31,10 @@ export function dataTable(options) {
       tr.append(cell);
     });
     body.append(tr);
+    const extra = options.detail ? options.detail(index) : null;
+    if (extra) {
+      body.append(h("tr", { class: "detail-row" }, h("td", { colspan: String(options.columns.length) }, extra)));
+    }
   });
   return h(
     "div",

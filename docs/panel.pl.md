@@ -196,6 +196,15 @@ zmienia.
   samą walidację co profile z obrazu, nigdy go nie zastępuje (istniejący
   identyfikator jest odrzucany) i podlega zasadzie zapisu (tylko poziomy
   1–3).
+- **Zdjęcia urządzeń.** Z hasłem zalogowany użytkownik może wysłać zdjęcie
+  urządzenia (S7). Bramka sprawdza JPG i PNG po pierwszych bajtach i
+  odrzuca SVG z DOCTYPE, skryptami, atrybutami zdarzeń, osadzonymi
+  dokumentami, animacjami albo odnośnikami poza plik; rysunek DXF zamienia
+  na SVG własny konwerter bramki, z limitami rozmiaru (5 MB), liczby
+  obiektów, punktów i zagnieżdżeń. Każde zdjęcie jest wysyłane z
+  `Content-Security-Policy: sandbox; default-src 'none'` i `nosniff`, a
+  panel pokazuje je tylko w `img`, gdzie SVG niczego nie uruchamia.
+  Wysyłany plik jest czytany w kawałkach, do 5 MB i w ciągu 15 s.
 - **Nowy klucz z panelu, dziennik i paczka dla zgłoszenia.** Z hasłem
   zalogowany użytkownik może wymienić `local_key`, identyfikator Tuya albo
   adres urządzenia z panelu (S9); klucz trafia tylko do zaszyfrowanego

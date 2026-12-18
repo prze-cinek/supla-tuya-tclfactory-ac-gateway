@@ -63,9 +63,9 @@ of the gateway keeps running. On Windows with WSL see section 8 of
 | S2 Control | one tile per air conditioner: name and connection state, the round power button ("on"/"off" under it), room temperature, the mode as a coloured badge and −/+ for the target temperature; a unit that is on is tinted in the colour of its mode, a unit that is off is grey; while the SUPLA schedule runs, a line with its next change ("at 22:00 → Cooling 26.0 °C", the dot in the colour of the program) |
 | S3 Device | full control: a main card with the room temperature, the mode, the target temperature (−/+ and slider) and the power button; a card "Settings" with the mode, fan speed, swing and other choices the profile allows, the chosen one highlighted; a card "Functions and readings" with switches and the values that are not confirmed (marked); a card "Temperature history" (see below); a card "SUPLA schedule" with a read-only preview of the weekly schedule (running or manual mode, the program now, the week) |
 | S4 Status | panel security, SUPLA Cloud connection, devices with notes, recent errors |
-| S5 Diagnostics | raw data points of one device, live, read only; the "Diagnostic tools" cards open the wizard as discover the functions, verify the reading, verify the writing or energy measurement |
+| S5 Diagnostics | at the top "New device" (S8) and, for the whole gateway, the support bundle; then the devices as small tiles with their connection state (a device without a profile says so and links to its wizard); the tools for the chosen device: device health (S9) and the capture wizard as discover the functions, verify the reading, verify the writing or energy measurement; its raw data points live, read only |
 | S6 Diagnostic wizard | the capture wizard, the same as `gateway capture` with its modes; at the end "Compare with the profile" (see `docs/user/device-discovery-and-capture.md`) |
-| S7 Devices | list of devices, add a device (address, profile, protocol, `device_id`, `local_key`), remove a device added in the panel; "New model" opens S8 |
+| S7 Devices | list of devices, add a device (address, profile, protocol, `device_id`, `local_key`), remove a device added in the panel; "New model" opens S8; "Settings" opens a row below the device with its name and picture (see below) |
 | S9 Device health | connection quality (answer times, errors, reconnections, availability bar), a timed check, a new `local_key` or address for a panel device, the device, the gateway and SUPLA side by side, and the device journal (see below) |
 | S8 New device | the guided path for a model without a profile: search the network, add it as an unknown model, compare it with the known profiles, the function checklist, save a profile and switch to it, a report to share (see below) |
 
@@ -98,6 +98,22 @@ Good to know:
   `GATEWAY_HISTORY_DAYS` (0 switches it off, at most 365) and
   `GATEWAY_HISTORY_MAX_MB` (default 100) in `.env` change it. Removing a
   device removes its history.
+- **Name and picture** (S7 "Settings", needs a panel password). *Name*: up
+  to 64 characters, shown in the panel at once. For a device added in the
+  panel the name is written to `devices.panel.yaml`; `gateway.yaml` is
+  read-only in the container, so for its devices the gateway keeps the new
+  name in `data/device-settings.json` and "Restore the name from the file"
+  brings the name from `gateway.yaml` back. The channel names in SUPLA Cloud
+  do not change: rename the channels there. *Picture*: JPG or PNG (up to
+  2 MB; larger photos are made smaller in the browser), SVG (up to 1 MB;
+  refused with scripts, embedded documents or links to other files) or a
+  DXF drawing (up to 5 MB), which the gateway turns into a one-colour SVG
+  outline: lines, polylines, circles, arcs, ellipses, splines, blocks and
+  plain text; hatches and line types are left out. A DWG file must be saved
+  as DXF (text, not binary) first, e.g. in LibreCAD or the free ODA File
+  Converter. The picture is shown in S3 next to the name and in S5 next to
+  "Tools for"; it is kept in `data/device-images/` and removed with the
+  device.
 - **New device** (S8, needs a panel password; from S7 "New model" or the
   S5 card "New device"). Six numbered steps, the current one is marked:
   1. *Find and add*: "Search the network" listens 6 s for Tuya devices and

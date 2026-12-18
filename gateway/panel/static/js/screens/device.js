@@ -6,6 +6,7 @@
 // with the history of temperature and humidity (zoomable chart, CSV export)
 // and the card of the SUPLA weekly schedule (read only).
 
+import { createDevicePicture } from "../components/picture.js";
 import {
   accentFor,
   createCommandMessage,
@@ -245,6 +246,7 @@ export function createDeviceScreen(ctx, params) {
     h("span", { text: i18n.t("detail.back") }),
   );
   const title = h("h1", { tabindex: "-1", text: i18n.t("detail.title") });
+  const picture = createDevicePicture({ className: "detail-picture", testid: "detail-picture" });
   const badge = createStatusBadge(i18n);
   const missing = h(
     "div",
@@ -287,7 +289,7 @@ export function createDeviceScreen(ctx, params) {
     "section",
     { class: "screen detail-screen", "data-testid": "device-detail" },
     back,
-    h("div", { class: "detail-head" }, title, badge.el),
+    h("div", { class: "detail-head" }, picture.el, title, badge.el),
     missing,
     body,
   );
@@ -333,6 +335,7 @@ export function createDeviceScreen(ctx, params) {
         return;
       }
       title.textContent = device.name;
+      picture.update(device);
       document.title = `${device.name} - ${i18n.t("app.name")}`;
       const signature = JSON.stringify(device.capabilities);
       if (signature !== built) {

@@ -8,6 +8,36 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+New files on the data volume: `device-settings.json` and `device-images/`
+(created on the first change). `gateway.yaml`, `channels.json`, the SUPLA
+identity and the channels do not change. Rollback: the image of 0.1.7
+ignores both (a `gateway.yaml` device shows its name from the file again).
+
+### Added
+
+- Panel S7 Devices: "Settings" below each device with its name and picture.
+  A new name is shown at once; a `gateway.yaml` device keeps it in
+  `data/device-settings.json` with "Restore the name from the file", a panel
+  device in `devices.panel.yaml`. SUPLA Cloud keeps its own channel names.
+- Device picture: JPG, PNG, SVG (checked for scripts and external links) or
+  a DXF drawing turned into an SVG outline by the gateway (DWG: save as DXF
+  first); shown in S3 and S5, served sandboxed. API: `POST
+  /devices/{id}/name`, `GET`/`POST`/`DELETE /devices/{id}/image` (changes need
+  a panel password), the `Device` fields `image` and `file_name`, the error
+  code `invalid_image`.
+- Tests: the panel API client, browser flows for the device health screen
+  (check, new address, journal), the diagnostics device tiles and the
+  support bundle download, the tile schedule line, the history chart
+  controls and switching a device without a profile to a profile.
+
+### Changed
+
+- Panel S5 Diagnostics: "New device" is a banner at the top and the support
+  bundle a "whole gateway" button right below it; the device is chosen on
+  small tiles with the connection state (a radio group; a device without a
+  profile says so and links to its wizard) instead of a drop-down; the tools
+  are headed "Tools for: <device>".
+
 ## [0.1.7] - 2026-12-17
 
 Diagnostic tools for a device that already works: connection quality, a

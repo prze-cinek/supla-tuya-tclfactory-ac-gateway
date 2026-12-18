@@ -1,0 +1,182 @@
+"""Per-device settings from the panel: a display name and a picture.
+
+``data/device-settings.json`` (0600, written atomically) holds, per device
+id, the name given in the panel for a ``gateway.yaml`` device (the file is
+mounted read-only, so the panel cannot change it there; a panel device keeps
+its name in the panel device file instead) and the kind and version of its
+picture. The pictures are ``data/device-images/<id>.<png|jpg|svg>`` (0600).
+
+A file that cannot be read is moved aside and the settings start empty: a
+lost name or picture never stops the gateway. Every method is blocking (call
+it through the volume writer).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import logging
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from gateway.media import CONTENT_TYPES, Picture
+from gateway.registry.storage import DIR_MODE, write_atomic
+
+LOG = logging.getLogger("gateway.device_settings")
+
+SETTINGS_FILE = "device-settings.json"
+IMAGES_DIR = "device-images"
+FORMAT = 1
+NAME_MAX = 64
+SAFE_ID = re.compile(r"^[a-z0-9-]{1,64}$")
+
+
+class DeviceNameError(ValueError):
+    """A name the panel cannot use (empty, too long or with control characters)."""
+
+
+def clean_name(name: str) -> str:
+    """The name without outer spaces; raises ``DeviceNameError`` when it cannot be used."""
+    cleaned = " ".join(name.split())
+    if not cleaned:
+        raise DeviceNameError("empty")
+    if len(cleaned) > NAME_MAX:
+        raise DeviceNameError(f"longer than {NAME_MAX} characters")
+    if any(ord(char) < 32 or ord(char) == 127 for char in name):
+        raise DeviceNameError("control characters")
+    return cleaned
+
+
+@dataclass(frozen=True)
+class ImageInfo:
+    """The stored picture of a device: ``kind`` png, jpg or svg; ``source`` what was sent."""
+
+    kind: str
+    version: str
+    source: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"type": self.kind, "version": self.version, "source": self.source}
+
+
+class DeviceSettingsStore:
+    def __init__(self, data_dir: Path) -> None:
+        self.path = data_dir / SETTINGS_FILE
+        self.images = data_dir / IMAGES_DIR
+        self._names: dict[str, str] = {}
+        self._images: dict[str, ImageInfo] = {}
+        self.problem: str | None = None
+
+    # --- reading ---------------------------------------------------------------------
+
+    def load(self) -> None:
+        self._names, self._images = {}, {}
+        if not self.path.exists():
+            return
+        try:
+            document = json.loads(self.path.read_text(encoding="utf-8"))
+            if not isinstance(document, dict) or document.get("format") != FORMAT:
+                raise ValueError("unknown format")
+            devices = document.get("devices", {})
+            if not isinstance(devices, dict):
+                raise ValueError("devices is not an object")
+            for device_id, entry in devices.items():
+                if not SAFE_ID.match(str(device_id)) or not isinstance(entry, dict):
+                    continue
+                name = entry.get("name")
+                if isinstance(name, str):
+                    with contextlib.suppress(DeviceNameError):
+                        self._names[device_id] = clean_name(name)
+                image = entry.get("image")
+                if isinstance(image, dict) and image.get("type") in CONTENT_TYPES:
+                    info = ImageInfo(
+                        image["type"], str(image.get("version", "")), str(image.get("source", ""))
+                    )
+                    if self._image_path(device_id, info.kind).exists():
+                        self._images[device_id] = info
+        except (OSError, ValueError) as error:
+            aside = self.path.with_name(f"{SETTINGS_FILE}.broken")
+            LOG.warning("device settings unusable, moved aside error=%s", error)
+            self.problem = f"device settings unusable and moved to {aside.name}"
+            self._names, self._images = {}, {}
+            with contextlib.suppress(OSError):
+                self.path.replace(aside)
+
+    def name(self, device_id: str) -> str | None:
+        return self._names.get(device_id)
+
+    def image(self, device_id: str) -> ImageInfo | None:
+        return self._images.get(device_id)
+
+    def image_bytes(self, device_id: str) -> tuple[bytes, str, str] | None:
+        """``(data, content type, version)`` of the device's picture, or ``None``."""
+        info = self._images.get(device_id)
+        if info is None:
+            return None
+        try:
+            data = self._image_path(device_id, info.kind).read_bytes()
+        except OSError:
+            return None
+        return data, CONTENT_TYPES[info.kind], info.version
+
+    # --- writing ---------------------------------------------------------------------
+
+    def set_name(self, device_id: str, name: str | None) -> None:
+        """Keep a name for the device; ``None`` drops it (the file's name again)."""
+        self._check_id(device_id)
+        if name is None:
+            self._names.pop(device_id, None)
+        else:
+            self._names[device_id] = clean_name(name)
+        self._save()
+
+    def set_image(self, device_id: str, picture: Picture) -> ImageInfo:
+        self._check_id(device_id)
+        self.images.mkdir(mode=DIR_MODE, exist_ok=True)
+        version = hashlib.sha256(picture.data).hexdigest()[:12]
+        info = ImageInfo(picture.kind, version, picture.source)
+        write_atomic(self._image_path(device_id, picture.kind), picture.data)
+        previous = self._images.get(device_id)
+        self._images[device_id] = info
+        self._save()
+        if previous is not None and previous.kind != info.kind:
+            self._image_path(device_id, previous.kind).unlink(missing_ok=True)
+        return info
+
+    def remove_image(self, device_id: str) -> bool:
+        info = self._images.pop(device_id, None)
+        if info is None:
+            return False
+        self._save()
+        self._image_path(device_id, info.kind).unlink(missing_ok=True)
+        return True
+
+    def forget(self, device_id: str) -> None:
+        """Drop the name and the picture of a removed device."""
+        had = device_id in self._names or device_id in self._images
+        self._names.pop(device_id, None)
+        info = self._images.pop(device_id, None)
+        if had:
+            self._save()
+        if info is not None:
+            self._image_path(device_id, info.kind).unlink(missing_ok=True)
+
+    def _check_id(self, device_id: str) -> None:
+        if not SAFE_ID.match(device_id):
+            raise ValueError(f"unusable device id {device_id!r}")
+
+    def _image_path(self, device_id: str, kind: str) -> Path:
+        return self.images / f"{device_id}.{kind}"
+
+    def _save(self) -> None:
+        devices: dict[str, dict[str, Any]] = {}
+        for device_id, name in self._names.items():
+            devices.setdefault(device_id, {})["name"] = name
+        for device_id, info in self._images.items():
+            devices.setdefault(device_id, {})["image"] = info.to_dict()
+        document = {"format": FORMAT, "devices": dict(sorted(devices.items()))}
+        data = json.dumps(document, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
+        write_atomic(self.path, data)

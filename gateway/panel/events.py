@@ -42,6 +42,7 @@ from gateway.state.model import (
     ConnectionEvent,
     DeviceAddedEvent,
     DeviceRemovedEvent,
+    DeviceUpdatedEvent,
     Event,
     RawDpsEvent,
     StateUpdateEvent,
@@ -87,7 +88,7 @@ class EventMapper:
                 "connection_state": event.connection_state.value,
                 "retry_at": event.next_retry_at,
             }
-        if isinstance(event, DeviceAddedEvent | DeviceRemovedEvent):
+        if isinstance(event, DeviceAddedEvent | DeviceRemovedEvent | DeviceUpdatedEvent):
             return "device_list", {"devices": devices_dto(self.core)}
         if isinstance(event, RawDpsEvent):
             if raw_device is None or event.device_id != raw_device:

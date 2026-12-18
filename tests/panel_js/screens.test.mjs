@@ -44,7 +44,9 @@ import {
   quarterTime,
 } from "../../gateway/panel/static/js/components/schedule.js";
 import { journalText, seconds, shown } from "../../gateway/panel/static/js/screens/device-health.js";
-import { mergeRawDps } from "../../gateway/panel/static/js/screens/diagnostics.js";
+import { deviceTileLook, mergeRawDps } from "../../gateway/panel/static/js/screens/diagnostics.js";
+import { pictureError } from "../../gateway/panel/static/js/screens/devices.js";
+import { pictureFormat, pictureUrl } from "../../gateway/panel/static/js/components/picture.js";
 import {
   functionLabel,
   PROFILE_ID_PATTERN,
@@ -456,4 +458,51 @@ test("device health: values, times and journal lines", () => {
   assert.equal(journalText(i18n, lost), "błąd klucza (auth)");
   // an unknown status keeps its raw value
   assert.match(journalText(i18n, { ...command, data: { ...command.data, status: "new_status" } }), /new_status/);
+});
+
+test("diagnostics: a device tile shows the connection, or that the profile is missing", () => {
+  assert.deepEqual(deviceTileLook({ connection_state: "online" }), { dot: "dot-ok", key: "conn.online" });
+  assert.deepEqual(deviceTileLook({ connection_state: "connecting" }), { dot: "dot-warn", key: "conn.connecting" });
+  assert.deepEqual(deviceTileLook({ connection_state: "auth_error" }), { dot: "dot-bad", key: "conn.auth_error" });
+  assert.deepEqual(deviceTileLook({ connection_state: "offline" }), { dot: "dot-bad", key: "conn.offline" });
+  // a diagnostic device says so whatever its connection
+  assert.deepEqual(deviceTileLook({ connection_state: "online", diagnostic_only: true }), { dot: "dot-warn", key: "diag.no_profile" });
+});
+
+test("picture: the upload format comes from the extension, any case", () => {
+  assert.equal(pictureFormat("klimatyzator.PNG"), "png");
+  assert.equal(pictureFormat("photo.jpeg"), "jpg");
+  assert.equal(pictureFormat("photo.JPG"), "jpg");
+  assert.equal(pictureFormat("outline.svg"), "svg");
+  assert.equal(pictureFormat("unit.v2.dxf"), "dxf");
+  // DWG must be saved as DXF first; other files and no extension are refused
+  assert.equal(pictureFormat("unit.dwg"), null);
+  assert.equal(pictureFormat("photo.gif"), null);
+  assert.equal(pictureFormat("README"), null);
+  assert.equal(pictureFormat("toString"), null);
+  assert.equal(pictureFormat("x.constructor"), null);
+});
+
+test("picture: the address carries the version; no picture, no address", () => {
+  assert.equal(
+    pictureUrl({ id: "ac 1", image: { type: "svg", version: "abc123", source: "dxf" } }),
+    "/api/v1/devices/ac%201/image?v=abc123",
+  );
+  assert.equal(pictureUrl({ id: "ac-1", image: null }), null);
+  assert.equal(pictureUrl({ id: "ac-1" }), null);
+  assert.equal(pictureUrl({ id: "ac-1", image: /** @type {any} */ ({ type: "png" }) }), null);
+});
+
+test("picture: a refused upload says why, from the field", () => {
+  const i18n = new I18n("pl", {
+    "devices.picture_error.unsafe_svg": "Skrypt w SVG",
+    "devices.picture_error.too_large": "Za duży",
+    "error.not_found": "Nie znaleziono",
+    "error.generic": "Błąd",
+  });
+  assert.equal(pictureError(i18n, fail(422, "invalid_image", "unsafe_svg")), "Skrypt w SVG");
+  assert.equal(pictureError(i18n, fail(413, "payload_too_large")), "Za duży");
+  // an unknown reason, or another error, falls back to the error text
+  assert.equal(pictureError(i18n, fail(422, "invalid_image", "new_reason")), "Błąd");
+  assert.equal(pictureError(i18n, fail(404, "not_found")), "Nie znaleziono");
 });

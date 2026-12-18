@@ -1431,6 +1431,7 @@ button:disabled,
   column-gap: var(--space-3);
   row-gap: 2px;
   align-items: start;
+  align-content: start;
   min-height: 44px;
   padding: var(--space-3);
   color: var(--text);
@@ -2747,5 +2748,249 @@ button:disabled,
   .avail-offline,
   .avail-other {
     fill: CanvasText;
+  }
+}
+
+/* --- S5 diagnostics: start banner, whole-gateway tools, device tiles --- */
+
+.start-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--accent-cool);
+  border-radius: 12px;
+  background: var(--surface-selected);
+}
+
+.start-banner > .icon {
+  width: 28px;
+  height: 28px;
+  color: var(--accent-cool);
+}
+
+.start-banner-text {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gateway-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.gateway-tools .field-hint {
+  flex: 1 1 240px;
+  margin: 0;
+}
+
+.device-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.device-chip {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--space-2);
+  align-items: center;
+  min-width: 140px;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.device-chip:hover {
+  border-color: var(--accent-cool);
+}
+
+.device-chip[aria-checked="true"] {
+  border: 2px solid var(--accent-cool);
+  background: var(--surface-selected);
+}
+
+.device-chip-name {
+  font-weight: 600;
+}
+
+.device-chip-state {
+  grid-column: 2;
+  font-size: var(--font-small);
+  color: var(--text-muted);
+}
+
+.conn-dot {
+  grid-row: 1 / span 2;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--text);
+}
+
+.dot-ok {
+  background: var(--success);
+  border-color: var(--success);
+}
+
+.dot-warn {
+  background: transparent;
+  border-color: var(--warning);
+}
+
+.dot-bad {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.diagnostics-screen > .badge {
+  margin-bottom: var(--space-2);
+}
+
+/* Device picture (S3, S5, S7 settings): the user's photo or drawing, never cropped. */
+.device-picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-button);
+  overflow: hidden;
+}
+
+.device-picture[hidden] {
+  display: none;
+}
+
+.device-picture img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.detail-picture {
+  width: 96px;
+  height: 72px;
+  padding: var(--space-1);
+}
+
+.diag-tools-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.diag-picture {
+  width: 120px;
+  height: 90px;
+  flex: none;
+  padding: var(--space-1);
+}
+
+.settings-picture {
+  width: 200px;
+  height: 150px;
+  padding: var(--space-2);
+}
+
+/* S7: the settings row below a device. */
+.data-table tr.detail-row > td {
+  background: var(--surface-raised);
+}
+
+.device-settings h3 {
+  margin: 0 0 var(--space-3);
+  font-size: 18px;
+}
+
+.settings-grid {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.settings-row .input {
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+
+.settings-picture-box {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.settings-picture-box .field-hint {
+  max-width: 48ch;
+}
+
+.file-input {
+  min-height: 44px;
+  max-width: 100%;
+  font: inherit;
+  color: var(--text);
+}
+
+.file-input::file-selector-button {
+  min-height: 44px;
+  margin-right: var(--space-2);
+  padding: 0 var(--space-3);
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  cursor: pointer;
+}
+
+.settings-status:empty {
+  display: none;
+}
+
+.settings-status {
+  margin: var(--space-3) 0 0;
+}
+
+.origin-note {
+  color: var(--text-muted);
+  font-size: var(--font-small);
+}
+
+@media (min-width: 900px) {
+  .settings-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 767px) {
+  .diag-picture {
+    width: 88px;
+    height: 66px;
+  }
+
+  .settings-picture {
+    width: 160px;
+    height: 120px;
   }
 }

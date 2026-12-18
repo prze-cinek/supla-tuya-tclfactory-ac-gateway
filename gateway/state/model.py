@@ -444,6 +444,21 @@ class DeviceAddedEvent(Event):
 
 
 @dataclass(frozen=True)
+class DeviceUpdatedEvent(Event):
+    """The name or picture of a device changed (panel); the bridge ignores it."""
+
+    kind: ClassVar[str] = "DeviceUpdated"
+    device: DeviceView
+
+    @property
+    def target(self) -> str | None:
+        return self.device.device_id
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"kind": self.kind, "device": self.device.to_dict()}
+
+
+@dataclass(frozen=True)
 class DeviceRemovedEvent(Event):
     kind: ClassVar[str] = "DeviceRemoved"
     device_id: str

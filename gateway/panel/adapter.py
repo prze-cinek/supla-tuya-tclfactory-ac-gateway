@@ -78,6 +78,7 @@ MESSAGES: Mapping[str, str] = {
     "reset_refused": "The device cannot be restarted now.",
     "capture_active": "A capture session is already running for this device.",
     "invalid_step_action": "This action does not fit the capture session now.",
+    "invalid_image": "The picture cannot be used; the field says why.",
     "internal_error": "Internal error; see the gateway log.",
 }
 
@@ -169,6 +170,14 @@ class PanelCore(Protocol):
         tuya_device_id: str | None = None,
         address: str | None = None,
     ) -> dict[str, Any]: ...
+
+    async def rename_device(self, device_id: str, name: str | None) -> DeviceConfigView: ...
+
+    async def set_device_image(self, device_id: str, fmt: str, data: bytes) -> DeviceConfigView: ...
+
+    async def remove_device_image(self, device_id: str) -> DeviceConfigView: ...
+
+    async def device_image(self, device_id: str) -> tuple[bytes, str, str] | None: ...
 
 
 # --- errors ------------------------------------------------------------------------
@@ -325,6 +334,8 @@ def device_dto(
         "pending_commands": pending,
         "last_change_source": view.last_change_source.value if view else "unknown",
         "last_change_at": view.last_change_at if view else None,
+        "image": config.image if config else None,
+        "file_name": config.file_name if config else None,
     }
 
 

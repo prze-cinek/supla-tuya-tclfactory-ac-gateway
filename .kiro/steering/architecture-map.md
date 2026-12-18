@@ -44,6 +44,7 @@ Changes stay backward compatible (additive only).
 | secrets | `gateway/secrets/` |
 | profile meaning of DPs | `profiles/*.yaml`, `gateway/profiles/` (profiles saved from the panel: `/data/profiles/`) |
 | device health (S9), journal, support bundle | `gateway/panel/static/js/screens/device-health.js`, API in `gateway/panel/api.py` (`get_journal`, `export_journal`, `get_quality`, `get_comparison`, `check_connection`, `update_connection`, `support_bundle`), journal `gateway/journal.py` + table `events` in `gateway/history.py`, call stats `CallStats` in `gateway/state/supervisor.py`, core `device_journal` / `connection_quality` / `device_comparison` / `check_connection` / `update_connection` |
+| device name and picture (S7 settings, S3, S5) | `gateway/panel/static/js/screens/devices.js` (settings row), `components/picture.js`, API `rename_device`, `get_device_image`, `upload_device_image`, `remove_device_image` in `gateway/panel/api.py` (served with `IMAGE_CSP`), core `rename_device` / `set_device_image` / `remove_device_image` / `device_image`, store `gateway/device_settings.py`, checks and DXF to SVG `gateway/media.py`; a rename publishes `DeviceUpdated` (panel only, the bridge ignores it) |
 | new-device wizard (S8) | `gateway/panel/static/js/screens/new-device.js`, API in `gateway/panel/api.py` (`discover_devices`, `onboarding`, `save_capture_profile`, `change_device_profile`, `device_report`), profile match `gateway/profiles/matching.py`, core `save_profile` / `change_profile` |
 | temperature history | `gateway/history.py` (SQLite), core `record_history_sample`, panel `components/history.js` |
 | capture wizard | `gateway/diagnostics/capture_engine.py` (shared with the panel), steps and base state in `gateway/diagnostics/capture_script.py`, verify script `capture_verify.py`, energy analysis `energy.py`; CLI driver `capture.py`, panel driver `gateway/panel/capture.py` |
@@ -69,5 +70,6 @@ Profile type → kind: `boolean` switch, `enum`/`composite` level,
 blocked-reason, identity backups), `secrets/` (encrypted store),
 `config/devices.panel.yaml`, `panel/jwt.key`, `diagnostics/`, `logs/`,
 `history.sqlite3` (temperature history), `profiles/` (profiles saved from
-the panel).
+the panel), `device-settings.json` and `device-images/` (names of
+`gateway.yaml` devices and pictures from the panel).
 `/config/gateway.yaml` is mounted read-only.

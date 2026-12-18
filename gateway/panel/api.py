@@ -28,6 +28,7 @@ from gateway.core import NewDevice
 from gateway.diagnostics.anonymize import anonymize
 from gateway.diagnostics.capture_engine import dp_key
 from gateway.history import JOURNAL_DAYS, JOURNAL_KINDS, JOURNAL_LIMIT, MAX_DAYS
+from gateway.media import FORMATS, UPLOAD_MAX_BYTES, MediaError
 from gateway.panel.adapter import (
     ApiError,
     connection_result_dto,
@@ -45,6 +46,8 @@ from gateway.schedules import schedule_payload
 from gateway.secrets.store import StoreStatus
 
 BODY_TIMEOUT_S = 15.0
+IMAGE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+"""A picture is served sandboxed: an SVG opened on its own can run nothing."""
 COMMAND_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 CONFIRM_HEADER = "X-Confirm-Id"
 RECENT_ERRORS = 20
@@ -841,6 +844,89 @@ async def update_connection(request: web.Request) -> web.StreamResponse:
         address=values["address"],
     )
     return json_response(result, context.redaction)
+
+
+def _device_dict(context: PanelContext, device_id: str) -> dict[str, Any]:
+    for device in devices_dto(context.core):
+        if device["id"] == device_id:
+            return device
+    raise ApiError(404, "not_found")
+
+
+async def rename_device(request: web.Request) -> web.StreamResponse:
+    """A new name (``null``: the name from ``gateway.yaml`` again); channels stay."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _configured(context, device_id)
+    body = await read_json(request)
+    name = body.get("name")
+    if name is not None and not isinstance(name, str):
+        raise ApiError(422, "validation_error", "name")
+    await context.core.rename_device(device_id, name)
+    return json_response(_device_dict(context, device_id), context.redaction)
+
+
+async def _read_upload(request: web.Request) -> bytes:
+    """The raw body, at most ``UPLOAD_MAX_BYTES``, within ``BODY_TIMEOUT_S``."""
+    declared = request.content_length
+    if declared is not None and declared > UPLOAD_MAX_BYTES:
+        raise ApiError(413, "payload_too_large")
+    chunks: list[bytes] = []
+    size = 0
+    try:
+        async with asyncio.timeout(BODY_TIMEOUT_S):
+            async for chunk in request.content.iter_chunked(64 * 1024):
+                size += len(chunk)
+                if size > UPLOAD_MAX_BYTES:
+                    raise ApiError(413, "payload_too_large")
+                chunks.append(chunk)
+    except TimeoutError:
+        if request.transport is not None:
+            request.transport.abort()
+        raise ApiError(408, "validation_error") from None
+    return b"".join(chunks)
+
+
+async def upload_device_image(request: web.Request) -> web.StreamResponse:
+    """The picture of a device: the raw file, ``?format=png|jpg|svg|dxf`` (DXF becomes SVG)."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _configured(context, device_id)
+    fmt = request.query.get("format", "")
+    if fmt not in FORMATS:
+        raise ApiError(422, "invalid_image", "unsupported_format")
+    if request.content_type != "application/octet-stream":
+        raise ApiError(415, "validation_error")
+    data = await _read_upload(request)
+    try:
+        await context.core.set_device_image(device_id, fmt, data)
+    except MediaError as error:
+        raise ApiError(422, "invalid_image", error.code) from None
+    return json_response(_device_dict(context, device_id), context.redaction)
+
+
+async def remove_device_image(request: web.Request) -> web.StreamResponse:
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _configured(context, device_id)
+    await context.core.remove_device_image(device_id)
+    return json_response(_device_dict(context, device_id), context.redaction)
+
+
+async def get_device_image(request: web.Request) -> web.StreamResponse:
+    """The picture as stored, sandboxed; 404 when the device has none."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _configured(context, device_id)
+    found = await context.core.device_image(device_id)
+    if found is None:
+        raise ApiError(404, "not_found")
+    data, content_type, version = found
+    response = web.Response(body=data, content_type=content_type)
+    response.headers["ETag"] = f'"{version}"'
+    response.headers["Content-Disposition"] = "inline"
+    response.headers["Content-Security-Policy"] = IMAGE_CSP
+    return response
 
 
 async def bundle_document(context: PanelContext) -> dict[str, Any]:

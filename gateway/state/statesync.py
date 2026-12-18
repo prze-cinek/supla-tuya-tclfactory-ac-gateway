@@ -70,6 +70,7 @@ from gateway.state.model import (
     DeviceOfflineError,
     DeviceRemovedEvent,
     DeviceState,
+    DeviceUpdatedEvent,
     DeviceView,
     Event,
     JobKind,
@@ -1034,6 +1035,18 @@ class StateSync:
                 await supervisor.stop()
         if publish:
             self.publish_removed(device_id, reserved=reserved)
+
+    def update_config(self, device_id: str, config: DeviceConfig) -> None:
+        """A new name (or other display data) of a device; channels and connection stay."""
+        record = self._require(device_id)
+        record.spec = replace(record.spec, config=config)
+        self.publish_updated(device_id)
+
+    def publish_updated(self, device_id: str) -> None:
+        """Tell the subscribers (the panel) that the device's name or picture changed."""
+        view = self._view(self._require(device_id))
+        if view is not None:
+            self._publish(DeviceUpdatedEvent(view))
 
     def publish_removed(self, device_id: str, *, reserved: bool) -> None:
         self._publish(DeviceRemovedEvent(device_id, reserved))

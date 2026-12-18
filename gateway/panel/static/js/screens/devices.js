@@ -1,8 +1,17 @@
 // S7 DevicesScreen (WF6, WF7, BR6.1-BR6.5): the device list with removal of
-// panel devices, reserved channel ranges and the add wizard.
+// panel devices, reserved channel ranges and the add wizard. "Ustawienia"
+// opens a row below the device: its name and its picture (JPG, PNG, SVG or a
+// DXF drawing that the gateway turns into SVG).
 
 import { openConfirmDialog } from "../components/dialog.js";
-import { h, icon, render } from "../components/dom.js";
+import { h, icon, render, uid } from "../components/dom.js";
+import {
+  createDevicePicture,
+  PHOTO_MAX_BYTES,
+  PHOTO_MAX_SIDE,
+  PICTURE_ACCEPT,
+  pictureFormat,
+} from "../components/picture.js";
 import { dataTable } from "../components/table.js";
 import { segment } from "../services/api.js";
 import { openAddDeviceWizard } from "./add-device.js";
@@ -27,6 +36,10 @@ export function createDevicesScreen(ctx) {
   /** @type {Device[]} */
   let devices = [];
   let signature = "";
+  /** The device whose settings are open, "" for none. */
+  let openId = "";
+  /** @type {Map<string, DeviceSettings>} */
+  const settingsPanels = new Map();
   const addButton = h(
     "button",
     { type: "button", class: "btn btn-primary", "data-testid": "add-device-button" },
@@ -118,7 +131,41 @@ export function createDevicesScreen(ctx) {
     });
   }
 
+  /** @param {Device} device */
+  function toggleSettings(device) {
+    openId = openId === device.id ? "" : device.id;
+    draw();
+    const panel = settingsPanels.get(device.id);
+    if (openId && panel) {
+      panel.focus();
+    } else {
+      /** @type {HTMLElement | null} */ (listArea.querySelector(`[data-key="settings-${CSS.escape(device.id)}"]`))?.focus();
+    }
+  }
+
+  /**
+   * @param {Device} device
+   * @returns {DeviceSettings}
+   */
+  function settingsFor(device) {
+    let panel = settingsPanels.get(device.id);
+    if (!panel) {
+      panel = createDeviceSettings(ctx, device.id);
+      settingsPanels.set(device.id, panel);
+    }
+    panel.update(device);
+    return panel;
+  }
+
   function draw() {
+    for (const id of settingsPanels.keys()) {
+      if (!devices.some((device) => device.id === id)) {
+        settingsPanels.delete(id);
+      }
+    }
+    if (!devices.some((device) => device.id === openId)) {
+      openId = "";
+    }
     render(listArea, () => [
       dataTable({
         caption: i18n.t("devices.caption"),
@@ -131,12 +178,28 @@ export function createDevicesScreen(ctx) {
           { key: "profile", label: i18n.t("devices.col_profile") },
           { key: "action", label: i18n.t("devices.col_origin") },
         ],
+        detail: (index) => (devices[index]?.id === openId ? settingsFor(devices[index]).el : null),
         rows: devices.map((device) => ({
           name: device.name,
           id: device.id,
           address: device.address ?? "-",
           profile: device.profile_id ?? "-",
-          action:
+          action: [
+            h(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-small",
+                "aria-expanded": device.id === openId ? "true" : "false",
+                "data-key": `settings-${device.id}`,
+                "data-testid": "device-settings-button",
+                onclick: () => toggleSettings(device),
+              },
+              icon("dots"),
+              h("span", { text: i18n.t("devices.settings") }),
+              h("span", { class: "sr-only", text: `: ${device.name}` }),
+            ),
+            " ",
             device.origin === "panel"
               ? h(
                   "button",
@@ -151,7 +214,8 @@ export function createDevicesScreen(ctx) {
                   h("span", { text: i18n.t("devices.remove") }),
                   h("span", { class: "sr-only", text: `: ${device.name}` }),
                 )
-              : i18n.t("devices.from_yaml"),
+              : h("span", { class: "origin-note", text: i18n.t("devices.from_yaml") }),
+          ],
         })),
       }),
     ]);
@@ -199,7 +263,9 @@ export function createDevicesScreen(ctx) {
     title: i18n.t("devices.title"),
     /** @param {AppState} state */
     update(state) {
-      const next = JSON.stringify(state.devices.map((d) => [d.id, d.name, d.address, d.profile_id, d.origin]));
+      const next = JSON.stringify(
+        state.devices.map((d) => [d.id, d.name, d.address, d.profile_id, d.origin, d.image?.version ?? "", d.file_name ?? ""]),
+      );
       if (next === signature) {
         return;
       }
@@ -212,5 +278,255 @@ export function createDevicesScreen(ctx) {
       }
     },
     focusTarget: () => addButton,
+  };
+}
+
+/**
+ * @typedef {{ el: HTMLElement, update: (device: Device) => void, focus: () => void }} DeviceSettings
+ */
+
+/**
+ * A photo in a smaller JPEG when it is large: phones take photos of several megabytes.
+ * @param {File} file
+ * @param {"png" | "jpg"} format
+ * @returns {Promise<{ blob: Blob, format: "png" | "jpg" }>}
+ */
+export async function shrinkPhoto(file, format) {
+  if (file.size <= PHOTO_MAX_BYTES || typeof createImageBitmap !== "function") {
+    return { blob: file, format };
+  }
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  return blob instanceof Blob ? { blob, format: "jpg" } : { blob: file, format };
+}
+
+/**
+ * The text for a refused picture: the reason from `field` when the panel knows it.
+ * @param {import("../services/i18n.js").I18n} i18n
+ * @param {import("../types.js").ApiResult} result
+ * @returns {string}
+ */
+export function pictureError(i18n, result) {
+  if (result.status === 413) {
+    return i18n.t("devices.picture_error.too_large");
+  }
+  const key = `devices.picture_error.${result.field ?? ""}`;
+  return result.code === "invalid_image" && i18n.has(key) ? i18n.t(key) : i18n.error(result.code);
+}
+
+/**
+ * The settings of one device: the name and the picture.
+ * @param {AppContext} ctx
+ * @param {string} deviceId
+ * @returns {DeviceSettings}
+ */
+function createDeviceSettings(ctx, deviceId) {
+  const { i18n } = ctx;
+  const base = `/devices/${segment(deviceId)}`;
+  /** @type {Device | null} */
+  let device = null;
+  let dirty = false;
+  const headingId = uid("settings-title");
+  const nameId = uid("settings-name");
+  const nameHintId = `${nameId}-hint`;
+  const fileId = uid("settings-file");
+  const fileHintId = `${fileId}-hint`;
+  const heading = h("h3", { id: headingId, tabindex: "-1" });
+  const nameInput = /** @type {HTMLInputElement} */ (
+    h("input", {
+      id: nameId,
+      class: "input",
+      type: "text",
+      maxlength: "64",
+      autocomplete: "off",
+      "aria-describedby": nameHintId,
+      "data-testid": "settings-name",
+    })
+  );
+  const nameHint = h("p", { class: "field-hint", id: nameHintId });
+  const restore = h("button", {
+    type: "button",
+    class: "btn btn-small",
+    "data-testid": "settings-restore-name",
+    hidden: true,
+    onclick: () => void saveName(null),
+  });
+  const saveButton = h("button", {
+    type: "submit",
+    class: "btn btn-primary btn-small",
+    "data-testid": "settings-save-name",
+    text: i18n.t("devices.save_name"),
+  });
+  const status = h("p", { class: "settings-status", role: "status", "data-testid": "settings-status" });
+  const picture = createDevicePicture({ className: "settings-picture", testid: "settings-picture" });
+  const noPicture = h("p", { class: "empty-text", text: i18n.t("devices.no_picture") });
+  const source = h("p", { class: "field-hint", "data-testid": "settings-picture-source" });
+  const fileInput = /** @type {HTMLInputElement} */ (
+    h("input", {
+      id: fileId,
+      class: "file-input",
+      type: "file",
+      accept: PICTURE_ACCEPT,
+      "aria-describedby": fileHintId,
+      "data-testid": "settings-file",
+    })
+  );
+  const removePicture = h(
+    "button",
+    {
+      type: "button",
+      class: "btn btn-small btn-danger",
+      "data-testid": "settings-remove-picture",
+      hidden: true,
+      onclick: () => void dropPicture(),
+    },
+    icon("trash"),
+    h("span", { text: i18n.t("devices.remove_picture") }),
+  );
+  const nameForm = h(
+    "form",
+    { class: "settings-name", novalidate: true },
+    h("label", { for: nameId, class: "field-label", text: i18n.t("devices.col_name") }),
+    h("div", { class: "settings-row" }, nameInput, saveButton, restore),
+    nameHint,
+  );
+  nameForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void saveName(nameInput.value);
+  });
+  nameInput.addEventListener("input", () => {
+    dirty = true;
+  });
+  fileInput.addEventListener("change", () => void sendPicture());
+  const el = h(
+    "div",
+    { class: "device-settings", role: "group", "aria-labelledby": headingId, "data-testid": "device-settings" },
+    heading,
+    h(
+      "div",
+      { class: "settings-grid" },
+      nameForm,
+      h(
+        "div",
+        { class: "settings-picture-box" },
+        h("span", { class: "field-label", text: i18n.t("devices.picture") }),
+        picture.el,
+        noPicture,
+        source,
+        h("label", { for: fileId, class: "field-label", text: i18n.t("devices.choose_picture") }),
+        fileInput,
+        h("p", { class: "field-hint", id: fileHintId, text: i18n.t("devices.picture_hint") }),
+        removePicture,
+      ),
+    ),
+    status,
+  );
+
+  /**
+   * @param {string} text
+   * @param {boolean} [error]
+   */
+  function say(text, error = false) {
+    status.textContent = text;
+    status.classList.toggle("form-error", error);
+  }
+
+  /** @param {string | null} name */
+  async function saveName(name) {
+    if (name !== null && name.trim() === "") {
+      say(i18n.t("devices.name_empty"), true);
+      nameInput.setAttribute("aria-invalid", "true");
+      nameInput.focus();
+      return;
+    }
+    nameInput.removeAttribute("aria-invalid");
+    const result = await ctx.api.post(`${base}/name`, { name });
+    if (!result.ok) {
+      say(result.field === "name" ? i18n.t("devices.name_invalid") : i18n.error(result.code), true);
+      return;
+    }
+    dirty = false;
+    const saved = result.data?.name ?? name ?? "";
+    nameInput.value = saved;
+    say(i18n.t("devices.name_saved", { name: saved }));
+    ctx.announce(i18n.t("devices.name_saved", { name: saved }));
+  }
+
+  async function sendPicture() {
+    const file = fileInput.files?.[0];
+    if (!file) {
+      return;
+    }
+    const format = pictureFormat(file.name);
+    if (!format) {
+      say(i18n.t("devices.picture_error.unsupported_format"), true);
+      fileInput.value = "";
+      return;
+    }
+    say(i18n.t(format === "dxf" ? "devices.picture_converting" : "devices.picture_sending"));
+    let body = { blob: /** @type {Blob} */ (file), format };
+    if (format === "png" || format === "jpg") {
+      try {
+        body = await shrinkPhoto(file, format);
+      } catch {
+        // A photo the browser cannot read goes as it is; the gateway says what is wrong.
+      }
+    }
+    const result = await ctx.api.upload(`${base}/image?format=${body.format}`, body.blob);
+    fileInput.value = "";
+    if (!result.ok) {
+      say(pictureError(i18n, result), true);
+      return;
+    }
+    say(i18n.t("devices.picture_saved"));
+    ctx.announce(i18n.t("devices.picture_saved"));
+  }
+
+  async function dropPicture() {
+    const result = await ctx.api.del(`${base}/image`);
+    if (!result.ok) {
+      say(i18n.error(result.code), true);
+      return;
+    }
+    say(i18n.t("devices.picture_removed"));
+    ctx.announce(i18n.t("devices.picture_removed"));
+    fileInput.focus();
+  }
+
+  return {
+    el,
+    update(next) {
+      device = next;
+      heading.textContent = i18n.t("devices.settings_for", { name: next.name });
+      if (!dirty || document.activeElement !== nameInput) {
+        nameInput.value = next.name;
+        dirty = false;
+      }
+      const fileName = next.file_name ?? null;
+      restore.textContent = i18n.t("devices.restore_name");
+      if (fileName) {
+        restore.removeAttribute("hidden");
+        nameHint.textContent = i18n.t("devices.name_from_file", { name: fileName });
+      } else {
+        restore.setAttribute("hidden", "");
+        nameHint.textContent = i18n.t(next.origin === "panel" ? "devices.name_hint" : "devices.name_hint_yaml");
+      }
+      picture.update(next);
+      const image = next.image ?? null;
+      noPicture.hidden = image !== null;
+      removePicture.hidden = image === null;
+      source.textContent = image?.source === "dxf" ? i18n.t("devices.picture_from_dxf") : "";
+    },
+    focus() {
+      if (device) {
+        heading.focus();
+      }
+    },
   };
 }

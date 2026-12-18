@@ -198,6 +198,15 @@ changes.
   profile to `data/profiles/`. A saved profile passes the same validation as
   the image profiles, never replaces one (an existing id is refused) and
   follows the write rule (levels 1-3 only).
+- **Device pictures.** With a password, a logged-in user can upload a
+  picture of a device (S7). The gateway checks a JPG or PNG by its first
+  bytes and refuses an SVG with a DOCTYPE, scripts, event attributes,
+  embedded documents, animations or links outside the file; a DXF drawing
+  is turned into SVG by the gateway's own converter, with limits on the
+  size (5 MB), entities, points and nesting. Every picture is served with
+  `Content-Security-Policy: sandbox; default-src 'none'` and `nosniff`, and
+  the panel shows it only in an `img`, where an SVG runs nothing. The upload
+  is read in pieces up to 5 MB within 15 s.
 - **New key from the panel, journal and support bundle.** With a password, a
   logged-in user can replace the `local_key`, Tuya id or address of a panel
   device (S9); the key goes only to the encrypted store and is never sent

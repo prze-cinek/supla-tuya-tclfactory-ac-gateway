@@ -38,6 +38,10 @@ SCHEDULE = {
     ],
     "days": ["0" * 24 + "1" * 32 + "2" * 32 + "0" * 8] * 7,
 }
+PICTURE = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30">'
+    b'<rect x="2" y="2" width="36" height="26" rx="4" fill="none" stroke="#7a8794"/></svg>'
+)
 SCREENS = (
     ("S2", "#/", "device-grid"),
     ("S3", "#/device/ac-1", "device-detail"),
@@ -86,6 +90,8 @@ async def test_screens_have_no_serious_wcag_violations(
     # S3 is also audited with a point of history (chart, legend, stats).
     assert server.core.record_history_sample() > 0
     await server.core.flush_history()
+    # S3, S5 and the S7 settings are audited with a device picture.
+    await server.core.set_device_image("ac-1", "svg", PICTURE)
     context, page = await new_page(browser, width=width, theme=theme)
     runs: list[dict[str, Any]] = []
     try:
@@ -106,6 +112,12 @@ async def test_screens_have_no_serious_wcag_violations(
                 )
             if screen == "S8-device":
                 await expect(page.get_by_test_id("newdev-matches")).to_be_visible()
+            if screen in ("S3", "S5"):
+                picture = "detail-picture" if screen == "S3" else "diagnostics-picture"
+                await expect(page.get_by_test_id(picture)).to_be_visible()
+            if screen == "S7":  # the settings row of the first device is open
+                await page.get_by_test_id("device-settings-button").first.click()
+                await expect(page.get_by_test_id("settings-picture")).to_be_visible()
             if screen == "S9":  # quality, comparison and journal loaded
                 await expect(page.get_by_test_id("health-availability")).to_be_visible()
                 await expect(page.get_by_test_id("health-fields")).to_be_visible()

@@ -12,6 +12,7 @@
  * @typedef {{ access?: string, type?: string, values?: string[], minimum?: number, maximum?: number, step?: number }} Capability
  * @typedef {{ command_id: string, source?: string, changes?: Record<string, unknown> }} PendingCommand
  * @typedef {{ field: string, value: string, expected: string }} ConfigError
+ * @typedef {{ type: string, version: string, source: string }} DeviceImage
  * @typedef {{
  *   id: string,
  *   name: string,
@@ -28,7 +29,9 @@
  *   pending?: PendingCommand | null,
  *   pending_commands?: PendingCommand[],
  *   last_change_source?: string,
- *   last_change_at?: string | null
+ *   last_change_at?: string | null,
+ *   image?: DeviceImage | null,
+ *   file_name?: string | null
  * }} Device
  *
  * @typedef {{

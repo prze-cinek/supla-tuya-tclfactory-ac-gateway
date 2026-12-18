@@ -230,7 +230,8 @@ async def auth_middleware(request: web.Request, handler: Handler) -> web.StreamR
 async def security_headers(request: web.Request, response: web.StreamResponse) -> None:
     """S8: CSP and the other headers on every prepared response."""
     headers = response.headers
-    headers["Content-Security-Policy"] = CSP
+    # A device picture keeps its own, stricter policy (``api.IMAGE_CSP``).
+    headers.setdefault("Content-Security-Policy", CSP)
     headers["X-Content-Type-Options"] = "nosniff"
     headers["Referrer-Policy"] = "no-referrer"
     if is_api(request.path):

@@ -1,10 +1,12 @@
 // S5 DiagnosticsScreen (BR7.1): raw DPS of one device, read only. The rows
 // follow `raw_dps` of a second stream `/events?raw_device={id}`; a changed row
 // says "zmieniono" for 3 s. Row changes are not announced (aria-live).
-// The tools menu opens the capture wizard in one of its modes (discover,
-// verify the reading, verify the writing, energy), the device health screen
-// (connection, comparison with SUPLA, journal) and the support bundle.
+// The top offers the new-device wizard and the support bundle (the whole
+// gateway); the device is chosen on small tiles with the connection state
+// (a radio group), and the tools below act on it: device health, the capture
+// wizard modes (discover, verify the reading, verify the writing, energy).
 
+import { createDevicePicture } from "../components/picture.js";
 import { h, icon, render, timeText, uid } from "../components/dom.js";
 import { dataTable } from "../components/table.js";
 import { segment } from "../services/api.js";
@@ -36,13 +38,31 @@ export function mergeRawDps(rows, changed, at) {
 }
 
 /**
+ * The look of a device tile: the connection dot and the state text key.
+ * @param {{ connection_state: string, diagnostic_only?: boolean }} device
+ * @returns {{ dot: string, key: string }}
+ */
+export function deviceTileLook(device) {
+  if (device.diagnostic_only) {
+    return { dot: "dot-warn", key: "diag.no_profile" };
+  }
+  if (device.connection_state === "online") {
+    return { dot: "dot-ok", key: "conn.online" };
+  }
+  if (device.connection_state === "connecting") {
+    return { dot: "dot-warn", key: "conn.connecting" };
+  }
+  return { dot: "dot-bad", key: `conn.${device.connection_state}` };
+}
+
+/**
  * @param {AppContext} ctx
  * @returns {Screen}
  */
 export function createDiagnosticsScreen(ctx) {
   const { i18n } = ctx;
-  const selectId = uid("diag-device");
-  const select = h("select", { id: selectId, class: "input", "data-testid": "diagnostics-device-select" });
+  const pickerId = uid("diag-device");
+  const picker = h("div", { class: "device-picker", role: "radiogroup", "aria-labelledby": pickerId, "data-testid": "diagnostics-devices" });
   /** @type {Record<string, string>} */
   const toolIcons = { discover: "stethoscope", verify: "eye", verify_write: "refresh", energy: "activity" };
   /**
@@ -59,8 +79,6 @@ export function createDiagnosticsScreen(ctx) {
       h("span", { class: "tool-title", text: i18n.t(titleKey) }),
       h("span", { class: "tool-desc", text: i18n.t(`diag.tool_desc.${mode}`) }),
     );
-  const wizard = toolCard("discover", "diagnostics-capture-link", "diag.wizard");
-  const tools = TOOLS.slice(1).map((mode) => toolCard(mode, `diagnostics-tool-${mode}`, `diag.tool.${mode}`));
   const health = h(
     "a",
     { class: "tool-card", "data-testid": "diagnostics-health" },
@@ -68,14 +86,12 @@ export function createDiagnosticsScreen(ctx) {
     h("span", { class: "tool-title", text: i18n.t("diag.tool.health") }),
     h("span", { class: "tool-desc", text: i18n.t("diag.tool_desc.health") }),
   );
-  const bundle = h(
-    "a",
-    { class: "tool-card", href: "/api/v1/diagnostics/bundle", download: true, "data-testid": "diagnostics-bundle" },
-    icon("download"),
-    h("span", { class: "tool-title", text: i18n.t("diag.tool.bundle") }),
-    h("span", { class: "tool-desc", text: i18n.t("diag.tool_desc.bundle") }),
-  );
+  const wizard = toolCard("discover", "diagnostics-capture-link", "diag.wizard");
+  const tools = TOOLS.slice(1).map((mode) => toolCard(mode, `diagnostics-tool-${mode}`, `diag.tool.${mode}`));
   const toolsId = uid("diag-tools");
+  const toolsHeading = h("h2", { id: toolsId, text: i18n.t("diag.tools") });
+  const picture = createDevicePicture({ className: "diag-picture", testid: "diagnostics-picture" });
+  const deviceNote = h("div", {});
   const tableArea = h("div", { class: "dps-area", "data-testid": "dps-area" });
   const el = h(
     "section",
@@ -83,34 +99,43 @@ export function createDiagnosticsScreen(ctx) {
     h("h1", { text: i18n.t("diag.title") }),
     h(
       "div",
-      { class: "toolbar" },
-      h("label", { for: selectId, class: "field-label", text: i18n.t("diag.device") }),
-      select,
-      h("span", { class: "badge badge-muted" }, icon("eye"), h("span", { text: i18n.t("diag.read_only") })),
+      { class: "start-banner", "data-testid": "diagnostics-start" },
+      icon("plus"),
+      h(
+        "div",
+        { class: "start-banner-text" },
+        h("strong", { text: i18n.t("diag.new_title") }),
+        h("span", { text: i18n.t("diag.tool_desc.new_device") }),
+      ),
+      h("a", { class: "btn btn-primary", href: "#/new-device", "data-testid": "diagnostics-new-device" }, h("span", { text: i18n.t("diag.tool.new_device") })),
     ),
+    h(
+      "div",
+      { class: "gateway-tools", "data-testid": "diagnostics-gateway" },
+      h("span", { class: "field-label", text: i18n.t("diag.whole_gateway") }),
+      h(
+        "a",
+        { class: "btn btn-small", href: "/api/v1/diagnostics/bundle", download: true, "data-testid": "diagnostics-bundle" },
+        icon("download"),
+        h("span", { text: i18n.t("diag.tool.bundle") }),
+      ),
+      h("span", { class: "field-hint", text: i18n.t("diag.bundle_hint") }),
+    ),
+    h("h2", { id: pickerId, text: i18n.t("diag.device") }),
+    picker,
+    deviceNote,
     h(
       "nav",
       { class: "diag-tools", "aria-labelledby": toolsId, "data-testid": "diagnostics-tools" },
-      h("h2", { id: toolsId, text: i18n.t("diag.tools") }),
+      h("div", { class: "diag-tools-head" }, picture.el, toolsHeading),
       h("p", { class: "section-lead", text: i18n.t("diag.tools_hint") }),
-      h(
-        "div",
-        { class: "tool-grid" },
-        h(
-          "a",
-          { class: "tool-card", href: "#/new-device", "data-testid": "diagnostics-new-device" },
-          icon("plus"),
-          h("span", { class: "tool-title", text: i18n.t("diag.tool.new_device") }),
-          h("span", { class: "tool-desc", text: i18n.t("diag.tool_desc.new_device") }),
-        ),
-        health,
-        wizard,
-        ...tools,
-        bundle,
-      ),
+      h("div", { class: "tool-grid" }, health, wizard, ...tools),
     ),
+    h("span", { class: "badge badge-muted" }, icon("eye"), h("span", { text: i18n.t("diag.read_only") })),
     tableArea,
   );
+  /** @type {{ id: string, name: string, connection_state: string, diagnostic_only?: boolean, image?: import("../types.js").DeviceImage | null }[]} */
+  let devices = [];
   /** @type {DpsRow[]} */
   let rows = [];
   /** @type {Map<string, number>} */
@@ -160,6 +185,7 @@ export function createDiagnosticsScreen(ctx) {
     closeRaw = null;
     selected = deviceId;
     ctx.memory.set("diagDevice", deviceId);
+    drawPicker();
     wizard.setAttribute("href", `#/diagnostics/${encodeURIComponent(deviceId)}/capture`);
     health.setAttribute("href", `#/diagnostics/${encodeURIComponent(deviceId)}/health`);
     for (const tool of tools) {
@@ -193,29 +219,84 @@ export function createDiagnosticsScreen(ctx) {
     });
   }
 
-  select.addEventListener("change", () => void choose(select.value));
+  /** The device tiles (a radio group: arrows move, Enter or Space choose) and the tools heading. */
+  function drawPicker() {
+    const current = devices.find((device) => device.id === selected);
+    toolsHeading.textContent = current ? i18n.t("diag.tools_for", { name: current.name }) : i18n.t("diag.tools");
+    picture.update(current);
+    // The tiles are drawn again: keep the focus on the chosen one when it was inside.
+    const hadFocus = picker.contains(document.activeElement);
+    render(picker, () =>
+      devices.map((device, index) => {
+        const look = deviceTileLook(device);
+        const chosen = device.id === selected;
+        const tile = h(
+          "button",
+          {
+            type: "button",
+            class: "device-chip",
+            role: "radio",
+            "aria-checked": chosen ? "true" : "false",
+            tabindex: chosen || (!current && index === 0) ? "0" : "-1",
+            "data-testid": `diagnostics-device-${device.id}`,
+            onclick: () => void choose(device.id),
+          },
+          h("span", { class: `conn-dot ${look.dot}`, "aria-hidden": "true" }),
+          h("span", { class: "device-chip-name", text: device.name }),
+          h("span", { class: "device-chip-state", text: i18n.t(look.key) }),
+        );
+        tile.addEventListener("keydown", (event) => {
+          const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+          if (step === 0) {
+            return;
+          }
+          event.preventDefault();
+          const next = devices[(index + step + devices.length) % devices.length];
+          void choose(next.id);
+        });
+        return tile;
+      }),
+    );
+    if (hadFocus) {
+      /** @type {HTMLElement | null} */ (picker.querySelector('[aria-checked="true"]'))?.focus();
+    }
+    render(deviceNote, () =>
+      current?.diagnostic_only
+        ? [
+            h(
+              "p",
+              { class: "notice", "data-testid": "diagnostics-no-profile" },
+              icon("info-circle"),
+              h("span", { text: i18n.t("diag.no_profile_hint") }),
+              h("a", { href: `#/new-device/${encodeURIComponent(current.id)}`, text: i18n.t("diag.continue_wizard") }),
+            ),
+          ]
+        : [],
+    );
+  }
 
   return {
     el,
     title: i18n.t("diag.title"),
     update(state) {
-      const signature = state.devices.map((device) => `${device.id}:${device.name}`).join("|");
+      const signature = state.devices
+        .map((device) => `${device.id}:${device.name}:${device.connection_state}:${device.diagnostic_only ? 1 : 0}:${device.image?.version ?? ""}`)
+        .join("|");
       if (signature === devicesSignature) {
         return;
       }
       devicesSignature = signature;
-      select.replaceChildren(
-        ...state.devices.map((device) => h("option", { value: device.id, text: device.name })),
-      );
+      devices = state.devices;
       if (!state.devices.some((device) => device.id === selected)) {
         selected = state.devices[0]?.id ?? "";
       }
-      select.value = selected;
       if (selected && wizard.getAttribute("href") !== `#/diagnostics/${encodeURIComponent(selected)}/capture`) {
         void choose(selected);
+      } else {
+        drawPicker();
       }
     },
-    focusTarget: () => select,
+    focusTarget: () => /** @type {HTMLElement} */ (picker.querySelector('[aria-checked="true"]') ?? el.querySelector("h1")),
     destroy() {
       closeRaw?.();
     },
