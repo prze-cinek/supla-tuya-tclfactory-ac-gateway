@@ -287,6 +287,7 @@
   "devices.col_address": "Address",
   "devices.col_profile": "Profile",
   "devices.col_origin": "Origin",
+  "devices.col_settings": "Settings",
   "devices.from_yaml": "Defined in gateway.yaml",
   "devices.remove": "Remove",
   "devices.remove_title": "Remove the air conditioner \"{name}\"?",

@@ -111,7 +111,8 @@ Warto wiedzieć:
   elipsy, splajny, bloki i zwykły tekst; kreskowania i rodzaje linii są
   pomijane. Plik DWG trzeba najpierw zapisać jako DXF (tekstowy, nie
   binarny), np. w LibreCAD albo w darmowym ODA File Converter. Zdjęcie jest
-  widoczne w S3 obok nazwy i w S5 obok „Narzędzia dla”; leży w
+  widoczne w S3 jako kafel na lewo od głównej karty (na węższych ekranach nad
+  nią) i w S5 obok „Narzędzia dla”; leży w
   `data/device-images/` i znika razem z urządzeniem.
 - **Nowe urządzenie** (S8, wymaga hasła panelu; z S7 „Nowy model” albo z
   karty „Nowe urządzenie” w S5). Sześć ponumerowanych kroków, bieżący jest

@@ -265,6 +265,8 @@ export function createDeviceScreen(ctx, params) {
   const target = h("div", { class: "hero-target" });
   const powerSlot = h("div", { class: "hero-power" });
   const hero = h("div", { class: "detail-hero", "data-testid": "detail-hero" }, now, target, powerSlot);
+  // The picture is a card left of the main card; without one the main card is the whole row.
+  const top = h("div", { class: "detail-top" }, picture.el, hero);
   const settingsTitle = h("h2", { class: "card-title", text: i18n.t("detail.settings") });
   const settings = h("div", { class: "detail-card detail-settings" }, settingsTitle);
   const extrasTitle = h("h2", { class: "card-title", text: i18n.t("detail.features") });
@@ -279,7 +281,7 @@ export function createDeviceScreen(ctx, params) {
     { class: "detail-body", hidden: true },
     message.el,
     configPanel,
-    hero,
+    top,
     h("div", { class: "detail-grid" }, settings, extras),
     history.el,
     schedule.el,
@@ -289,7 +291,7 @@ export function createDeviceScreen(ctx, params) {
     "section",
     { class: "screen detail-screen", "data-testid": "device-detail" },
     back,
-    h("div", { class: "detail-head" }, picture.el, title, badge.el),
+    h("div", { class: "detail-head" }, title, badge.el),
     missing,
     body,
   );
@@ -336,6 +338,7 @@ export function createDeviceScreen(ctx, params) {
       }
       title.textContent = device.name;
       picture.update(device);
+      top.classList.toggle("has-picture", !picture.el.hidden);
       document.title = `${device.name} - ${i18n.t("app.name")}`;
       const signature = JSON.stringify(device.capabilities);
       if (signature !== built) {

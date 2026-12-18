@@ -8,6 +8,12 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Changed
+
+- Panel S3: the device picture is a card left of the main card (temperature,
+  target, power), above it on screens narrower than 1100 px.
+- Panel S7: "Settings" is a plain button in its own last column.
+
 ## [0.1.8] - 2026-12-18
 
 A name and a picture for each air conditioner, a clearer Diagnostics screen

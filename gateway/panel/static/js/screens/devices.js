@@ -177,6 +177,7 @@ export function createDevicesScreen(ctx) {
           { key: "address", label: i18n.t("devices.col_address") },
           { key: "profile", label: i18n.t("devices.col_profile") },
           { key: "action", label: i18n.t("devices.col_origin") },
+          { key: "settings", label: i18n.t("devices.col_settings") },
         ],
         detail: (index) => (devices[index]?.id === openId ? settingsFor(devices[index]).el : null),
         rows: devices.map((device) => ({
@@ -184,22 +185,20 @@ export function createDevicesScreen(ctx) {
           id: device.id,
           address: device.address ?? "-",
           profile: device.profile_id ?? "-",
-          action: [
-            h(
-              "button",
-              {
-                type: "button",
-                class: "btn btn-small",
-                "aria-expanded": device.id === openId ? "true" : "false",
-                "data-key": `settings-${device.id}`,
-                "data-testid": "device-settings-button",
-                onclick: () => toggleSettings(device),
-              },
-              icon("dots"),
-              h("span", { text: i18n.t("devices.settings") }),
-              h("span", { class: "sr-only", text: `: ${device.name}` }),
-            ),
-            " ",
+          settings: h(
+            "button",
+            {
+              type: "button",
+              class: "btn btn-small",
+              "aria-expanded": device.id === openId ? "true" : "false",
+              "data-key": `settings-${device.id}`,
+              "data-testid": "device-settings-button",
+              onclick: () => toggleSettings(device),
+            },
+            h("span", { text: i18n.t("devices.settings") }),
+            h("span", { class: "sr-only", text: `: ${device.name}` }),
+          ),
+          action:
             device.origin === "panel"
               ? h(
                   "button",
@@ -214,8 +213,7 @@ export function createDevicesScreen(ctx) {
                   h("span", { text: i18n.t("devices.remove") }),
                   h("span", { class: "sr-only", text: `: ${device.name}` }),
                 )
-              : h("span", { class: "origin-note", text: i18n.t("devices.from_yaml") }),
-          ],
+              : i18n.t("devices.from_yaml"),
         })),
       }),
     ]);
