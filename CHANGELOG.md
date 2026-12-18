@@ -8,6 +8,11 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-18
+
+Panel layout only: no change to the data, the API or the SUPLA channels.
+Rollback: the image of 0.1.8.
+
 ### Changed
 
 - Panel S3: the device picture is a card left of the main card (temperature,

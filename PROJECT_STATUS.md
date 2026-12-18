@@ -39,6 +39,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Historia temperatury, kreator „Nowe urządzenie”, szybki start (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 965, 94 %; C++ 166/166; panel JS 65; przeglądarka 18; e2e 23) | wydanie 0.1.6 (v0.1.6) |
 | Stan urządzenia, dziennik, paczka dla zgłoszenia (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 980, 94 %; C++ 166/166; panel JS 66; przeglądarka 18; e2e 23) | wydanie 0.1.7 (v0.1.7) |
 | Nazwa i zdjęcie klimatyzatora, nowa Diagnostyka, uzupełnione testy (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1089, 95 %; C++ 166/166; panel JS 78; przeglądarka 23; e2e 23) | wydanie 0.1.8 (v0.1.8) |
+| Zdjęcie jako kafel w S3, kolumna Ustawienia w S7 (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1089, 95 %; C++ 166/166; panel JS 78; przeglądarka 23; e2e 23) | wydanie 0.1.9 (v0.1.9) |
 
 ---
 
@@ -1688,6 +1689,12 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   linia harmonogramu na kafelku, sterowanie wykresem historii.
 - Pomiar zasobów (tylko raport): CPU 2,03 % przy budżecie 2 % na 8
   urządzeniach w 60 s.
+
+### Układ S3 i S7 (2026-12-18, wydanie 0.1.9)
+
+- S3: zdjęcie urządzenia jako kafel na lewo od głównej karty (`.detail-top`,
+  klasa `has-picture`; od 1100 px obok, węziej nad kartą).
+- S7: przycisk „Ustawienia” bez ikony w osobnej kolumnie `devices.col_settings`.
 ---
 
 ## Dokumentacja (poza AI-DLC)
