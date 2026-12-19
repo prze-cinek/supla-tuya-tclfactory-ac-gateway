@@ -46,6 +46,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Hipotezy z tuya-local w profilach, krok „tryb snu”, karta „Hipotezy do potwierdzenia” (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1168, 95 %; C++ 166/166; panel JS 84; przeglądarka 27; e2e 23) | wydanie 0.1.13 (v0.1.13) |
 | Wolne miejsca na kanały SUPLA w S7, pełny zakres w „Ostatnich błędach”, potwierdzone hipotezy jako `local_only` (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1175, 95 %; C++ 166/166; panel JS 84; przeglądarka 28; e2e 23) | wydanie 0.1.14 (v0.1.14) |
 | Wstrzymanie połączenia z urządzeniem w S7, skrypt `tools/dev-takeover.sh` do testów obok NAS-a (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1182, 95 %; C++ 166/166; panel JS 84; przeglądarka 29; e2e 23) | wydanie 0.1.15 (v0.1.15) |
+| Tryb TV panelu (`#/tv`), słowniki panelu ładowane razem z ekranem (poza workflow AI-DLC) | ukończone; `make check` zielone po powtórce niestabilnego testu przeglądarki (Python 1182, 95 %; C++ 166/166; panel JS 93; przeglądarka 30; e2e 23) | wydanie 0.1.16 (v0.1.16) |
 
 ---
 
@@ -1776,6 +1777,17 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   testami z lokalnym panelem.
 - Waga panelu: zapas ok. 0,5 KB do budżetu 250 KiB; następny krok to
   słowniki ładowane per ekran.
+
+### Tryb TV i słowniki per ekran (2026-12-19, wydanie 0.1.16)
+
+- `#/tv`: pełny ekran z jedną dużą kartą na klimatyzator, obsługa samym
+  pilotem (strzałki, OK, +/-, Wstecz); style w `tv.css` ładowanym z ekranem.
+- Słowniki: rdzeń `i18n/<język>.json` w pierwszym ładowaniu, teksty ekranów
+  S3-S9 w `i18n/<język>/<część>.json`; pierwsze ładowanie lżejsze o ok. 40 KB.
+- `UNVERIFIED`: tryb TV na prawdziwym telewizorze; aplikacja Android TV
+  czeka na decyzję autora.
+- Niestabilny przy obciążeniu: `test_a_changed_dp_set_is_shown_on_the_device_and_accepted`
+  (raz w pełnym `make check`; osobno 5/5, pakiet przeglądarki 2 × 30/30).
 
 ## Dokumentacja (poza AI-DLC)
 

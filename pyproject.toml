@@ -1,6 +1,6 @@
 [project]
 name = "supla-tuya-gateway"
-version = "0.1.15"
+version = "0.1.16"
 description = "Local SUPLA gateway for Tuya-based air conditioners (Tuya LAN, no cloud at runtime)."
 license = "MIT"
 license-files = ["LICENSE"]

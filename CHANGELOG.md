@@ -8,6 +8,24 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-19
+
+TV mode of the panel and lighter first load. Nothing changes for SUPLA
+channels or data files. Rollback: the image of 0.1.15 (no file format
+changes).
+
+### Added
+
+- Panel TV mode (`#/tv`, button "TV mode" in S2): full screen, one large
+  card per unit with power, target temperature and modes, driven by a TV
+  remote alone (arrows, OK, +/-, Back). Its styles load with the screen.
+
+### Changed
+
+- Panel texts: the core dictionary `i18n/<lang>.json` loads first, the
+  texts of screens S3-S9 load with the screen from `i18n/<lang>/<part>.json`.
+  The first load is about 40 KB lighter.
+
 ## [0.1.15] - 2026-12-19
 
 Pausing one unit's connection, so a test on another computer can use it
