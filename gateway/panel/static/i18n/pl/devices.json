@@ -67,7 +67,7 @@
   "devices.pause_resume": "Połącz teraz",
   "devices.paused_until": "Wstrzymane do {time}.",
   "devices.not_paused": "Nie wstrzymano.",
-  "devices.paused_now": "Wstrzymano do {time}.",
+  "devices.paused_now": "Zapisano: bramka połączy się ponownie o {time}.",
   "devices.resumed_now": "Bramka łączy się ponownie.",
   "devices.new_model": "Nowy model"
 }

@@ -67,7 +67,7 @@
   "devices.pause_resume": "Connect now",
   "devices.paused_until": "Paused until {time}.",
   "devices.not_paused": "Not paused.",
-  "devices.paused_now": "Paused until {time}.",
+  "devices.paused_now": "Pause saved: the gateway connects again at {time}.",
   "devices.resumed_now": "The gateway connects again.",
   "devices.new_model": "New model"
 }
