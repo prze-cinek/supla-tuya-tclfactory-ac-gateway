@@ -121,6 +121,11 @@
   "tiles.loading": "Loading…",
   "tiles.empty": "No air conditioners",
   "tiles.yaml_help": "How do I add an air conditioner in gateway.yaml?",
+  "tv.title": "TV mode",
+  "tv.open": "TV mode",
+  "tv.exit": "Leave TV mode",
+  "tv.offline": "No connection to the gateway. Control comes back when the connection returns.",
+  "tv.hint": "Arrows: choose. OK: press. Plus and minus: temperature. Back: leave.",
 
   "detail.title": "Air conditioner",
   "detail.features": "Functions and readings",

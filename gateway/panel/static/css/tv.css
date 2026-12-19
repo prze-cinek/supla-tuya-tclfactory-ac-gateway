@@ -1,0 +1,387 @@
+/* TV mode (#/tv), loaded with its screen (`loadTvStyles` in js/screens/tv.js),
+   not on the first load. Read from the sofa and driven by a remote: large
+   type, large targets and a thick focus ring that is always shown (`:focus`,
+   not only `:focus-visible`, because a remote has no pointer). Sizes grow
+   with the screen; an Android TV browser usually lays a 1080p screen out at
+   960 x 540 CSS pixels. Tokens come from app.css. */
+
+.tv-screen {
+  min-height: 100vh;
+  padding: var(--space-4) var(--space-4) var(--space-5);
+  font-size: 18px;
+}
+
+.tv-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.tv-title {
+  margin: 0;
+  font-size: 32px;
+}
+
+.tv-exit {
+  min-height: 56px;
+  font-size: 18px;
+}
+
+.tv-notice {
+  margin-bottom: var(--space-4);
+  font-size: 20px;
+}
+
+.tv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.tv-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-tile);
+}
+
+.tv-card[data-power="on"] {
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--accent) 16%, var(--surface)) 0%,
+    var(--surface) 60%
+  );
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-soft));
+}
+
+.tv-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.tv-card-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.tv-card .status-badge {
+  font-size: 18px;
+}
+
+.tv-card .status-badge .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.tv-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.tv-now .current-number {
+  font-size: 64px;
+}
+
+.tv-card[data-power="off"] .current-number {
+  color: var(--text-muted);
+}
+
+.tv-now .current-caption {
+  font-size: 18px;
+}
+
+.tv-now .mode-pill {
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
+  font-size: 20px;
+}
+
+.tv-now .mode-pill .icon {
+  width: 28px;
+  height: 28px;
+}
+
+.tv-card[data-power="on"] .mode-pill {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+}
+
+.tv-card[data-power="on"] .mode-pill .mode-icon {
+  color: var(--accent);
+}
+
+.tv-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--space-3);
+}
+
+.tv-power,
+.tv-power .toggle {
+  height: 100%;
+}
+
+.tv-power .toggle {
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  min-height: 112px;
+  font-size: 20px;
+}
+
+.tv-power .toggle .icon {
+  width: 36px;
+  height: 36px;
+}
+
+.tv-power .toggle-state {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  font-size: 18px;
+}
+
+.tv-target {
+  padding: var(--space-3);
+  background: var(--surface-raised);
+  border-radius: var(--radius-tile);
+}
+
+.tv-target .temp-row {
+  display: grid;
+  grid-template-columns: 72px 1fr 72px;
+  grid-template-areas:
+    "label label label"
+    "down value up";
+  align-items: center;
+  row-gap: var(--space-1);
+}
+
+.tv-target .target {
+  display: contents;
+}
+
+.tv-target .target-label {
+  grid-area: label;
+  font-size: 18px;
+  text-align: center;
+}
+
+.tv-target .target-value {
+  grid-area: value;
+  font-size: 40px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.tv-target .pending-mark {
+  grid-area: label;
+  justify-self: end;
+}
+
+.tv-target .btn-round {
+  width: 72px;
+  height: 72px;
+}
+
+.tv-target .btn-round .icon {
+  width: 32px;
+  height: 32px;
+}
+
+.tv-target .btn-round:first-child {
+  grid-area: down;
+}
+
+.tv-target .btn-round:last-child {
+  grid-area: up;
+}
+
+.tv-modes-title {
+  margin: 0 0 var(--space-2);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* Up to five modes sit in one row of equal tiles; more wrap in a grid. */
+.tv-mode-buttons {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.tv-mode-buttons[data-many] {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr));
+}
+
+.tv-mode {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: 88px;
+  padding: var(--space-2) var(--space-1);
+  font: inherit;
+  font-size: 18px;
+  overflow-wrap: normal;
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  cursor: pointer;
+}
+
+.tv-mode .icon {
+  width: 32px;
+  height: 32px;
+}
+
+.tv-mode[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.tv-hint {
+  margin: var(--space-5) 0 0;
+  font-size: 18px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.tv-screen a:focus,
+.tv-screen button:focus {
+  outline: 5px solid var(--focus);
+  outline-offset: 4px;
+  box-shadow: 0 0 0 12px color-mix(in srgb, var(--focus) 30%, transparent);
+}
+
+@media (min-width: 1600px) {
+  .tv-screen {
+    padding: var(--space-5) var(--space-6) var(--space-6);
+    font-size: 22px;
+  }
+
+  .tv-title {
+    font-size: 44px;
+  }
+
+  .tv-exit,
+  .tv-notice,
+  .tv-hint,
+  .tv-card .status-badge,
+  .tv-now .current-caption,
+  .tv-target .target-label,
+  .tv-modes-title {
+    font-size: 22px;
+  }
+
+  .tv-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(720px, 100%), 1fr));
+    gap: var(--space-5);
+  }
+
+  .tv-card {
+    gap: var(--space-4);
+    padding: var(--space-5);
+  }
+
+  .tv-card-title {
+    font-size: 36px;
+  }
+
+  .tv-now .current-number {
+    font-size: 96px;
+  }
+
+  .tv-now .mode-pill,
+  .tv-power .toggle {
+    font-size: 26px;
+  }
+
+  .tv-mode,
+  .tv-power .toggle-state {
+    font-size: 22px;
+  }
+
+  .tv-power .toggle {
+    min-height: 144px;
+  }
+
+  .tv-target .temp-row {
+    grid-template-columns: 96px 1fr 96px;
+  }
+
+  .tv-target .btn-round {
+    width: 96px;
+    height: 96px;
+  }
+
+  .tv-target .target-value {
+    font-size: 56px;
+  }
+
+  .tv-mode {
+    min-height: 112px;
+  }
+
+  .tv-mode .icon {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+@media (max-width: 599px) {
+  .tv-screen {
+    padding: var(--space-3) var(--space-2) var(--space-4);
+  }
+
+  .tv-card {
+    padding: var(--space-3);
+  }
+
+  .tv-now .current-number {
+    font-size: var(--font-display);
+  }
+
+  .tv-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tv-target {
+    padding: var(--space-2);
+  }
+
+  .tv-target .temp-row {
+    grid-template-columns: 56px 1fr 56px;
+  }
+
+  .tv-target .btn-round {
+    width: 56px;
+    height: 56px;
+  }
+
+  .tv-target .target-value {
+    font-size: 32px;
+  }
+
+  .tv-mode-buttons {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(auto-fill, minmax(min(100px, 100%), 1fr));
+  }
+}

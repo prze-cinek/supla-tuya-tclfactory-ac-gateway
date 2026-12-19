@@ -225,6 +225,7 @@ export function createTemperatureControl(i18n, options) {
 
   return {
     el,
+    step,
     /**
      * @param {{ value: unknown, pending: boolean, range: Capability, unit: Unit, disabled: boolean }} props
      */

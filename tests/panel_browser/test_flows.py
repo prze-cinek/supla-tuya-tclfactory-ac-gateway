@@ -735,3 +735,108 @@ async def test_only_the_hypotheses_are_checked_from_the_wizard(
         await expect(page.get_by_test_id("capture-summary")).to_be_attached(timeout=10_000)
     finally:
         await context.close()
+
+
+# The simulated device with a writable mode (DP "4" is in SIMULATED_SCHEMA),
+# so TV mode shows its mode buttons.
+TV_PROFILE_ID = "test-sim-tv"
+TV_PROFILE = (
+    (Path(__file__).parents[2] / "profiles" / "test-sim-ac.yaml")
+    .read_text(encoding="utf-8")
+    .replace("id: test-sim-ac", f"id: {TV_PROFILE_ID}")
+    .replace("    type: enum\n    writable: false\n", "    type: enum\n    writable: true\n")
+    .replace("    confidence: hypothesis\n", "    confidence: device_schema\n")
+)
+
+
+async def test_tv_mode_is_driven_by_the_remote_alone(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    """TV mode (#/tv): D-pad = arrows, OK = Enter, +/- = temperature, Back = Escape."""
+    assert "writable: true\n    values:" in TV_PROFILE
+    server = await panel_server(
+        mode="open",
+        names=["Living room", "Bedroom"],
+        profile=TV_PROFILE_ID,
+        profiles={TV_PROFILE_ID: TV_PROFILE},
+    )
+    context, page = await new_page(browser, width=1920)
+    await page.set_viewport_size({"width": 1920, "height": 1080})
+    try:
+        await page.goto(server.url)
+        await wait_live(page)
+        await expect(page.get_by_test_id("tv-link")).to_have_attribute("href", "#/tv")
+        await page.goto(server.url + "#/tv")
+        await expect(page.get_by_test_id("tv-screen")).to_be_visible()
+        await expect(page.get_by_test_id("banner-no-password")).to_have_count(0)
+        await expect(page.locator("nav")).to_have_count(0)
+        cards = page.get_by_test_id("tv-card")
+        await expect(cards).to_have_count(2)
+        first, second = cards.nth(0), cards.nth(1)
+        power = first.get_by_test_id("tv-power")
+        await expect(power).to_be_focused()
+        keyboard = page.keyboard
+        await keyboard.press("ArrowRight")
+        await expect(first.get_by_test_id("tv-temp-down")).to_be_focused()
+        await keyboard.press("ArrowRight")
+        await expect(first.get_by_test_id("tv-temp-up")).to_be_focused()
+        await keyboard.press("ArrowRight")
+        await expect(second.get_by_test_id("tv-power")).to_be_focused()
+        await keyboard.press("ArrowLeft")
+        await expect(first.get_by_test_id("tv-temp-up")).to_be_focused()
+
+        target = first.get_by_test_id("tv-target")
+        await expect(target).to_have_text(re.compile(r"^\d+ °C$"))
+        start = int((await target.inner_text()).split()[0])
+        key, sign = ("-", -1) if start >= 24 else ("+", 1)
+        await keyboard.press(key)
+        await keyboard.press(key)
+        await expect(target).to_have_text(f"{start + 2 * sign} °C")
+        await keyboard.press("Enter")  # OK on + presses it
+        await expect(target).to_have_text(f"{start + 2 * sign + 1} °C")
+        await expect(first.locator(".temp-control .pending-note")).to_be_hidden(timeout=10_000)
+        await expect(target).to_have_text(f"{start + 2 * sign + 1} °C")
+
+        await keyboard.press("ArrowLeft")
+        await keyboard.press("ArrowLeft")
+        await expect(power).to_be_focused()
+        was = await power.get_attribute("aria-pressed")
+        now = "false" if was == "true" else "true"
+        await keyboard.press("Enter")
+        await expect(power).to_have_attribute("aria-pressed", now)
+        await expect(power).not_to_have_class(re.compile("is-pending"), timeout=10_000)
+        await expect(power).to_have_attribute("aria-pressed", now)
+        await expect(first).to_have_attribute("data-power", "on" if now == "true" else "off")
+
+        await keyboard.press("ArrowDown")
+        chosen = first.locator(".tv-mode:focus")
+        await expect(chosen).to_have_count(1)
+        if await chosen.get_attribute("aria-pressed") == "true":
+            await keyboard.press("ArrowRight")
+        chosen = first.locator(".tv-mode:focus")
+        await expect(chosen).to_have_attribute("aria-pressed", "false")
+        value = await chosen.get_attribute("data-value")
+        await keyboard.press("Enter")
+        await expect(first.locator(f'.tv-mode[data-value="{value}"]')).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        names = {"cool": "Chłodzenie", "heat": "Grzanie", "dry": "Osuszanie", "fan": "Wentylator"}
+        await expect(first.get_by_test_id("tv-mode")).to_contain_text(
+            names.get(value or "", "Auto")
+        )
+        await expect(first.locator(".tv-mode.is-pending")).to_have_count(0, timeout=10_000)
+        await expect(first.locator(f'.tv-mode[data-value="{value}"]')).to_have_attribute(
+            "aria-pressed", "true"
+        )
+
+        await keyboard.press("ArrowUp")
+        await expect(first.locator(".tv-controls button:focus")).to_have_count(1)
+        await keyboard.press("ArrowUp")
+        await expect(page.get_by_test_id("tv-exit")).to_be_focused()
+        await keyboard.press("ArrowDown")
+        await expect(page.locator(".tv-card button:focus")).to_have_count(1)
+        await keyboard.press("Escape")
+        await expect(page.get_by_test_id("device-grid")).to_be_visible()
+        assert page.url.endswith("#/")
+    finally:
+        await context.close()

@@ -43,6 +43,7 @@ export const ROUTES = [
   { name: "login", pattern: /^#\/login$/, locked: false, titleKey: "app.name" },
   { name: "tiles", pattern: /^#\/$/, locked: false, titleKey: "tiles.title" },
   { name: "device", pattern: /^#\/device\/([^/]+)$/, locked: false, titleKey: "detail.title" },
+  { name: "tv", pattern: /^#\/tv$/, locked: false, titleKey: "tv.title" },
   { name: "status", pattern: /^#\/status$/, locked: false, titleKey: "status.title" },
   { name: "devices", pattern: /^#\/devices$/, locked: true, titleKey: "devices.title" },
   { name: "diagnostics", pattern: /^#\/diagnostics$/, locked: true, titleKey: "diag.title" },
@@ -108,6 +109,12 @@ const LAZY_SCREENS = {
   capture: () => import("./screens/capture.js").then((module) => module.createCaptureScreen),
   "new-device": () => import("./screens/new-device.js").then((module) => module.createNewDeviceScreen),
   "device-health": () => import("./screens/device-health.js").then((module) => module.createDeviceHealthScreen),
+  // TV mode: the remote control view, without the shell.
+  tv: () =>
+    import("./screens/tv.js").then(async (module) => {
+      await module.loadTvStyles(document);
+      return module.createTvScreen;
+    }),
 };
 
 /**
@@ -301,7 +308,7 @@ export async function boot(doc) {
         doc.getElementById("main")?.focus();
       },
     });
-    if (route.name === "login") {
+    if (route.name === "login" || route.name === "tv") {
       shell = null;
       root.replaceChildren(skip, screen.el);
     } else {
