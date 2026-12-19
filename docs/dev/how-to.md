@@ -86,7 +86,7 @@ repository root. Before a commit, run
    spaces for `_`.
 5. **Panel.** The device screen shows every `features.*` function by itself.
    Add `feature.<name>` (and value labels, if any) to both
-   `gateway/panel/static/i18n/pl.json` and `en.json`.
+   the core dictionaries `gateway/panel/static/i18n/pl.json` and `en.json`.
 6. **Tests.** Python: `tests/core/test_extra_channels.py`,
    `tests/core/test_channels_format3.py`; C++: `supla/tests/channel_adapters_test.cc`
    (run `u6_tests`); then `make cov-python cov-cpp` and `make e2e`.
@@ -104,9 +104,15 @@ repository root. Before a commit, run
    (the `h()` helper in `js/components/dom.js`); never `innerHTML`,
    `outerHTML`, `insertAdjacentHTML` or `document.write`.
    `tools/check_panel_js.py` (in `make lint`) enforces both rules.
-4. **i18n.** Every new text key goes into both `i18n/pl.json` and
-   `i18n/en.json`; `tests/panel_js/i18n.test.mjs` fails on a missing or empty
-   key.
+4. **i18n.** Every new text key goes into both languages. The core
+   dictionary `i18n/pl.json` / `i18n/en.json` is loaded at the start and holds
+   what the eager modules (`app.js`, the shell, the Control, Status,
+   login and help screens) use; the texts of a
+   lazy screen go into its part `i18n/<lang>/<part>.json` (for example
+   `i18n/pl/capture.json`), listed in `SCREEN_TEXTS` in `js/app.js` and loaded
+   with the screen module, so the first load stays within its budget.
+   `tests/panel_js/i18n.test.mjs` fails on a missing or empty key, a key in two
+   files, or a literal key a module uses that its dictionaries do not have.
 5. **Accessibility.** Labels for every control, visible focus, no
    information by colour only; `tests/panel_browser/test_accessibility.py`
    runs axe-core (zero `critical`/`serious`).

@@ -13,7 +13,7 @@ import { Announcer } from "./services/announcer.js";
 import { ApiClient } from "./services/api.js";
 import { CommandDispatcher } from "./services/commands.js";
 import { EventStreamClient } from "./services/events.js";
-import { I18n, loadDictionary } from "./services/i18n.js";
+import { I18n, loadDictionary, loadParts } from "./services/i18n.js";
 import { Preferences } from "./services/prefs.js";
 import { SessionManager } from "./services/session.js";
 import { applyEvent, applySnapshot, findDevice, initialState } from "./services/state.js";
@@ -111,13 +111,30 @@ const LAZY_SCREENS = {
 };
 
 /**
+ * The dictionary parts (`i18n/<lang>/<part>.json`) each lazy screen needs; they
+ * are loaded together with its module. The core dictionary keeps the screen
+ * titles (locked notice, document title) and what the eager modules use.
+ * @type {Record<string, readonly string[]>}
+ */
+export const SCREEN_TEXTS = {
+  device: ["device"],
+  devices: ["devices", "wizard"],
+  diagnostics: ["diag"],
+  capture: ["capture"],
+  "new-device": ["newdev", "wizard", "diag"],
+  "device-health": ["health", "newdev"],
+};
+
+/**
  * @param {string} name
+ * @param {(parts: readonly string[]) => Promise<void>} loadTexts
  * @returns {Promise<ScreenFactory>}
  */
-async function screenFactory(name) {
+async function screenFactory(name, loadTexts) {
   const lazy = LAZY_SCREENS[name];
   if (lazy) {
-    return lazy();
+    const [factory] = await Promise.all([lazy(), loadTexts(SCREEN_TEXTS[name] ?? [])]);
+    return factory;
   }
   return /** @type {ScreenFactory} */ (SCREENS[name]);
 }
@@ -248,8 +265,10 @@ export async function boot(doc) {
     if (name === "lang" && value !== lang) {
       const next = /** @type {"pl" | "en"} */ (value);
       const dictionary = await loadDictionary(next, (url) => globalThis.fetch(url));
+      const fresh = new I18n(next, dictionary);
+      await loadParts(fresh, [...i18n.parts], (url) => globalThis.fetch(url));
       lang = next;
-      i18n = new I18n(next, dictionary);
+      i18n = fresh;
       store.set({ prefs: { ...store.get().prefs, lang: next } });
       applyDocument();
       await show(true);
@@ -281,7 +300,9 @@ export async function boot(doc) {
     }
     shownKey = key;
     const token = ++renderToken;
-    const factory = route.locked ? null : await screenFactory(route.name);
+    const factory = route.locked
+      ? null
+      : await screenFactory(route.name, (parts) => loadParts(i18n, parts, (url) => globalThis.fetch(url)));
     if (token !== renderToken) {
       return;
     }

@@ -30,7 +30,7 @@ same sekcje.
 | `gateway/observability/` | logi z redagowaniem, plik zdrowia, tablica stanu |
 | `gateway/supla_identity.py` | `gateway supla-identity reset` z dziennikiem i odtwarzaniem |
 | `gateway/panel/` | panel lokalny: serwer aiohttp, API C4, SSE, logowanie, CSRF, limity, TLS |
-| `gateway/panel/static/` | interfejs panelu: czysty JavaScript z JSDoc, CSS, `i18n/pl.json` i `i18n/en.json`, ikony; bez kroku budowania |
+| `gateway/panel/static/` | interfejs panelu: czysty JavaScript z JSDoc, CSS, `i18n/pl.json` i `i18n/en.json` (rdzeń) z częściami ekranów ładowanych leniwie w `i18n/<język>/`, ikony; bez kroku budowania |
 | `supla/src/` | proces SUPLA w C++ `supla-gateway` na `supla-device` (klient mostu, kanał HVAC, mapa trybów, adaptery kanałów dodatkowych, rejestr kanałów, magazyn tożsamości, strażnik startu) |
 | `supla/tests/` | testy GoogleTest (`u1_`, `u5_`, `u6_`, wolne `u6slow_`) |
 | `supla/CMakeLists.txt` | budowa C++ i cele testów |
