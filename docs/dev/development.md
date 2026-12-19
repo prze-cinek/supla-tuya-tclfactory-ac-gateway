@@ -154,6 +154,35 @@ and `panel-browser` may be named. Such a run is never a green `make check`
 and CI never sets the variable. Use it only when the containers cannot run
 on your machine, and run the two targets later before you commit.
 
+<!-- section: real-device -->
+## A real air conditioner while the NAS runs
+
+Most work needs no real unit: `make check`, the browser tests and a local
+container with `GATEWAY_TRANSPORT=fake` and its own `data/` give the whole
+panel. Keep the NAS on a release tag (`GATEWAY_IMAGE_TAG`), never on `dev`.
+
+A Tuya unit takes one local connection at a time, so for a capture or a
+test gateway on a real unit the NAS must let go of it first.
+`tools/dev-takeover.sh` does that and gives the unit back at the end, also
+after Ctrl+C or an error:
+
+```bash
+tools/dev-takeover.sh api --nas http://192.0.2.20:8080 --device test-ac-1 -- docker compose up
+```
+
+`api` pauses only that device on the NAS (0.1.15 or later; S7 "Pause the
+connection"), renews the pause while the command runs and ends it after.
+If this computer goes away, the NAS connects again by itself after
+`--minutes` (30 by default). The panel password comes from
+`NAS_PANEL_PASSWORD` or is asked for. Any older gateway:
+`tools/dev-takeover.sh ssh --host user@nas` stops and starts the whole
+container. Without a command the script waits for Enter.
+
+Your local gateway must not use the NAS's `data/supla/identity`: a copy
+makes SUPLA see one device twice. With its own `data/` it is a second
+device in SUPLA Cloud; leave `SUPLA_SERVER` empty locally when SUPLA is not
+what you test.
+
 <!-- section: flaky -->
 ## Flaky tests
 

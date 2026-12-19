@@ -27,7 +27,7 @@ from typing import Any
 from aiohttp import web
 
 from gateway.backup import BACKUP_NAME, PASSWORD_MAX, PASSWORD_MIN, BackupError, BackupOptions
-from gateway.core import NewDevice
+from gateway.core import PAUSE_MAX_MINUTES, PAUSE_MIN_MINUTES, NewDevice
 from gateway.diagnostics.anonymize import anonymize
 from gateway.diagnostics.capture_engine import dp_key
 from gateway.diagnostics.capture_verify import HypothesisPlan, hypothesis_plan
@@ -907,6 +907,25 @@ async def set_supla_channel(request: web.Request) -> web.StreamResponse:
     if enabled is not None and not isinstance(enabled, bool):
         raise ApiError(422, "validation_error", "enabled")
     await context.core.set_supla_channel(device_id, function, enabled)
+    return json_response(_device_dict(context, device_id), context.redaction)
+
+
+async def pause_device(request: web.Request) -> web.StreamResponse:
+    """The gateway leaves the unit to another client for ``minutes`` (``null``: back now)."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _configured(context, device_id)
+    body = await read_json(request)
+    if "minutes" not in body:
+        raise ApiError(422, "validation_error", "minutes")
+    minutes = body["minutes"]
+    if minutes is not None and (
+        isinstance(minutes, bool)
+        or not isinstance(minutes, int)
+        or not PAUSE_MIN_MINUTES <= minutes <= PAUSE_MAX_MINUTES
+    ):
+        raise ApiError(422, "validation_error", "minutes")
+    await context.core.pause_device(device_id, minutes)
     return json_response(_device_dict(context, device_id), context.redaction)
 
 

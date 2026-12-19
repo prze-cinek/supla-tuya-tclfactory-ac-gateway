@@ -3200,7 +3200,10 @@ button:disabled,
   padding-left: var(--space-4);
 }
 
-.settings-channels > .field-hint {
+.settings-channels > .field-hint,
+.settings-channel-room,
+.settings-pause .field-hint,
+.settings-pause-state {
   max-width: 72ch;
   margin: 0;
 }
@@ -3238,16 +3241,23 @@ button:disabled,
   display: none;
 }
 
-.settings-channel-room {
-  max-width: 72ch;
-  margin: 0;
+.settings-channel-room,
+.settings-pause-state {
   color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
 }
 
-.settings-channel-room.is-full {
+.settings-channel-room.is-full,
+.settings-pause-state.is-paused {
   color: var(--warning);
   font-weight: 600;
+}
+
+.settings-pause-row,
+.settings-pause-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .settings-channel.is-blocked {

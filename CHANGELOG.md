@@ -8,6 +8,17 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- Panel S7 "Pause the connection": the gateway leaves a unit's one local
+  connection to another program for 15 min to 2 h (API 1-720 min,
+  `POST /devices/{id}/pause`, 409 `pause_refused`) and connects again by
+  itself; "Connect now" ends it early. Devices get `paused_until`. Kept in
+  memory only: a restart ends it.
+- `tools/dev-takeover.sh`: take a unit from the NAS for a test on this
+  computer and give it back at the end (`api`: pause one device and renew
+  it; `ssh`: stop and start the whole container).
+
 ## [0.1.14] - 2026-12-18
 
 How much room the SUPLA channel range has left, and confirmed hypotheses

@@ -5,7 +5,7 @@
 // SUPLA channel (the rest stay in the panel only).
 
 import { openConfirmDialog } from "../components/dialog.js";
-import { h, icon, render, uid } from "../components/dom.js";
+import { h, icon, render, timeText, uid } from "../components/dom.js";
 import {
   createDevicePicture,
   PHOTO_MAX_BYTES,
@@ -16,6 +16,9 @@ import {
 import { dataTable } from "../components/table.js";
 import { segment } from "../services/api.js";
 import { openAddDeviceWizard } from "./add-device.js";
+
+/** Pause lengths offered in the settings, in minutes. */
+const PAUSE_MINUTES = [15, 30, 60, 120];
 
 /** @typedef {import("../context.js").AppContext} AppContext */
 /** @typedef {import("../context.js").Screen} Screen */
@@ -275,6 +278,7 @@ export function createDevicesScreen(ctx) {
           d.file_name ?? "",
           (d.supla_channels ?? []).map((item) => `${item.function}:${item.enabled}:${item.has_channel}`).join(","),
           d.supla_channel_room?.free ?? "",
+          d.paused_until ?? "",
         ]),
       );
       if (next === signature) {
@@ -435,6 +439,51 @@ function createDeviceSettings(ctx, deviceId) {
     channelRoom,
     channelList,
   );
+  // Pause: the gateway leaves the unit's one local connection to another client.
+  const pauseHintId = uid("settings-pause");
+  const pauseState = h("p", { class: "settings-pause-state", "data-testid": "settings-pause-state" });
+  const resumeButton = h("button", {
+    type: "button",
+    class: "btn btn-primary",
+    "data-testid": "settings-resume",
+    text: i18n.t("devices.pause_resume"),
+  });
+  resumeButton.addEventListener("click", () => void savePause(null));
+  const pauseButtons = h(
+    "div",
+    { class: "settings-pause-buttons", role: "group", "aria-label": i18n.t("devices.pause_for") },
+    ...PAUSE_MINUTES.map((minutes) => {
+      const button = h("button", {
+        type: "button",
+        class: "btn",
+        "data-testid": `settings-pause-${minutes}`,
+        text: i18n.t(minutes < 60 ? "devices.pause_minutes" : "devices.pause_hours", {
+          count: String(minutes < 60 ? minutes : minutes / 60),
+        }),
+      });
+      button.addEventListener("click", () => void savePause(minutes));
+      return button;
+    }),
+  );
+  const pause = h(
+    "div",
+    {
+      class: "settings-section settings-pause",
+      role: "group",
+      "aria-describedby": pauseHintId,
+      "data-testid": "settings-pause",
+    },
+    h("span", { class: "settings-section-title", text: i18n.t("devices.pause_title") }),
+    h("p", { class: "field-hint", id: pauseHintId, text: i18n.t("devices.pause_hint") }),
+    pauseState,
+    h(
+      "div",
+      { class: "settings-pause-row" },
+      h("span", { class: "field-label", text: i18n.t("devices.pause_for") }),
+      pauseButtons,
+      resumeButton,
+    ),
+  );
   const el = h(
     "div",
     { class: "device-settings", role: "group", "aria-labelledby": headingId, "data-testid": "device-settings" },
@@ -460,6 +509,7 @@ function createDeviceSettings(ctx, deviceId) {
       ),
     ),
     channels,
+    pause,
     status,
   );
 
@@ -532,6 +582,42 @@ function createDeviceSettings(ctx, deviceId) {
     say(i18n.t("devices.picture_removed"));
     ctx.announce(i18n.t("devices.picture_removed"));
     fileInput.focus();
+  }
+
+  /**
+   * Pause for `minutes`, or connect again now (`null`).
+   * @param {number | null} minutes
+   */
+  async function savePause(minutes) {
+    const buttons = /** @type {HTMLButtonElement[]} */ ([
+      ...Array.from(pauseButtons.querySelectorAll("button")),
+      resumeButton,
+    ]);
+    for (const button of buttons) {
+      button.disabled = true;
+    }
+    const result = await ctx.api.post(`${base}/pause`, { minutes });
+    for (const button of buttons) {
+      button.disabled = false;
+    }
+    if (!result.ok) {
+      say(i18n.error(result.code), true);
+      return;
+    }
+    const saved = /** @type {Device | undefined} */ (result.data);
+    updatePause(saved?.paused_until ?? null);
+    const until = timeText(saved?.paused_until, i18n.lang);
+    const text = until ? i18n.t("devices.paused_now", { time: until }) : i18n.t("devices.resumed_now");
+    say(text);
+    ctx.announce(text);
+  }
+
+  /** @param {string | null} until */
+  function updatePause(until) {
+    const time = timeText(until, i18n.lang);
+    pauseState.textContent = time ? i18n.t("devices.paused_until", { time }) : i18n.t("devices.not_paused");
+    pauseState.classList.toggle("is-paused", time !== null);
+    resumeButton.hidden = time === null;
   }
 
   /**
@@ -657,6 +743,7 @@ function createDeviceSettings(ctx, deviceId) {
       removePicture.hidden = image === null;
       source.textContent = image?.source === "dxf" ? i18n.t("devices.picture_from_dxf") : "";
       updateChannels(next.supla_channels ?? [], next.supla_channel_room ?? null);
+      updatePause(next.paused_until ?? null);
     },
     focus() {
       if (device) {

@@ -386,7 +386,7 @@ async def test_a_full_channel_range_blocks_only_new_channels(
         light = channels.get_by_test_id("settings-supla-features.light")
         eco = channels.get_by_test_id("settings-supla-features.eco")
         await expect(light).to_be_disabled()
-        await expect(channels).to_contain_text("(brak wolnego miejsca w zakresie kanałów)")
+        await expect(channels).to_contain_text("(brak wolnego miejsca)")
         # eco keeps its place: off and on again.
         await eco.uncheck()
         await expect(page.get_by_test_id("settings-status")).to_contain_text("tylko w panelu")
@@ -733,5 +733,32 @@ async def test_only_the_hypotheses_are_checked_from_the_wizard(
         await page.get_by_test_id("capture-abort").click()
         await page.get_by_test_id("capture-abort-dialog-confirm").click()
         await expect(page.get_by_test_id("capture-summary")).to_be_attached(timeout=10_000)
+    finally:
+        await context.close()
+
+
+async def test_device_settings_pause_and_connect_again(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    server = await panel_server(mode="protected")
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        await page.goto(server.url + "#/devices")
+        await page.get_by_test_id("device-settings-button").first.click()
+        pause = page.get_by_test_id("settings-pause")
+        state = pause.get_by_test_id("settings-pause-state")
+        await expect(state).to_contain_text("Nie wstrzymano.")
+        await expect(pause.get_by_test_id("settings-resume")).to_be_hidden()
+
+        await pause.get_by_role("button", name="30 min").click()
+        await expect(state).to_contain_text("Wstrzymane do")
+        assert server.core.connection_states()["ac-1"] == "disabled"
+        blocking = [v for v in await run_axe(page, axe_source()) if v["impact"] in BLOCKING]
+        assert blocking == []
+
+        await pause.get_by_test_id("settings-resume").click()
+        await expect(state).to_contain_text("Nie wstrzymano.")
+        await expect(page.get_by_test_id("settings-status")).to_contain_text("łączy się ponownie")
     finally:
         await context.close()

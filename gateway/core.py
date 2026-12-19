@@ -43,7 +43,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -184,6 +184,10 @@ CHECK_POLL_S = 0.5
 PROFILE_FILE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{1,63}")
 MIN_DISCOVERY_S = 1
 MAX_DISCOVERY_S = 60
+PAUSE_MIN_MINUTES = 1
+PAUSE_MAX_MINUTES = 720
+"""A pause lasts 1 minute to 12 hours; a restart of the gateway ends it."""
+PAUSE_UNIT_S = 60.0
 
 
 # --- errors --------------------------------------------------------------------------
@@ -215,6 +219,18 @@ class ConfirmIdMismatchError(CoreError):
     """``ConfirmMismatch`` of C7: ``confirm_id`` is not the device id."""
 
     code = "confirm_mismatch"
+
+
+class PauseRefusedError(CoreError):
+    """The device does not connect now (disabled, configuration error), so it cannot pause."""
+
+    code = "pause_refused"
+
+
+@dataclass
+class _Pause:
+    until: datetime
+    task: asyncio.Task[None]
 
 
 class ChannelRangeFullError(CoreError):
@@ -292,6 +308,9 @@ class DeviceConfigView:
     """``features.*`` that may have a SUPLA channel: ``function``, ``enabled``
     (now), ``default`` (as the profile says) and ``has_channel`` (a slot
     exists in the range, so it can always be turned on again)."""
+    paused_until: str | None = None
+    """While the gateway keeps off the unit for another client (``pause_device``): when it
+    comes back (UTC, ISO 8601); ``None`` when it is not paused."""
     supla_channel_room: dict[str, int] | None = None
     """Room for extra channels in the range: ``total``, ``used``, ``free``;
     ``None`` while the device has no range."""
@@ -312,6 +331,7 @@ class DeviceConfigView:
             "file_name": self.file_name,
             "supla_channels": [dict(item) for item in self.supla_channels],
             "supla_channel_room": self.supla_channel_room,
+            "paused_until": self.paused_until,
             "dp_change": self.dp_change,
         }
 
@@ -463,6 +483,8 @@ class CoreRuntime:
         self.device_settings = DeviceSettingsStore(paths.data_dir)
         self.dp_watch = DpWatchStore(paths.data_dir)
         self._background: set[asyncio.Task[None]] = set()
+        self._pauses: dict[str, _Pause] = {}
+        """Devices the gateway keeps off for another client, until when (not saved)."""
         self._backup_lock = asyncio.Lock()
         """Names given in the panel to ``gateway.yaml`` devices and device pictures."""
         self._file_names: dict[str, str] = {}
@@ -732,6 +754,9 @@ class CoreRuntime:
             self._history_task = asyncio.create_task(self._record_history())
 
     async def close(self) -> None:
+        for pause in self._pauses.values():
+            pause.task.cancel()
+        self._pauses.clear()
         if self._background:  # DP watch saves: let them end
             await asyncio.gather(*self._background, return_exceptions=True)
         for task in (self._history_task, self._journal_task):
@@ -967,6 +992,7 @@ class CoreRuntime:
                 file_name=self._renamed_from(device),
                 supla_channels=self._channel_choices(device),
                 supla_channel_room=self._room_dict(device.device_id),
+                paused_until=self._paused_until(device.device_id),
                 dp_change=self.dp_change(device.device_id),
             )
             for device in self._devices.values()
@@ -2049,6 +2075,82 @@ class CoreRuntime:
 
     async def reset_device(self, device_id: str) -> ResetResult:
         return await self._sync().reset_device(device_id)
+
+    async def pause_device(self, device_id: str, minutes: int | None) -> DeviceConfigView:
+        """Leave the unit to another client for ``minutes``; ``None`` comes back now.
+
+        The supervisor stops, so the unit's one local connection is free (a
+        test gateway, a capture on another machine). The device stays
+        configured with its SUPLA channels (offline meanwhile, state
+        ``disabled``) and reconnects by itself when the time ends. A second
+        call sets a new end. The pause is kept in memory only: a restart of
+        the gateway ends it.
+        """
+        if device_id not in self._devices:
+            raise UnknownDeviceError(f"device {device_id} is not configured")
+        if minutes is None:
+            await self._resume(device_id)
+            return self._view(device_id)
+        if (
+            isinstance(minutes, bool)
+            or not isinstance(minutes, int)
+            or not PAUSE_MIN_MINUTES <= minutes <= PAUSE_MAX_MINUTES
+        ):
+            issue = ValidationIssue(
+                "minutes", f"{PAUSE_MIN_MINUTES}-{PAUSE_MAX_MINUTES} minutes or null"
+            )
+            raise CoreValidationError(issue.render(), [issue])
+        sync = self._sync()
+        current = self._pauses.get(device_id)
+        if current is not None and self._paused_until(device_id) is not None:
+            current.task.cancel()
+        else:
+            spec = sync.spec(device_id) if sync.knows(device_id) else None
+            if (
+                spec is None
+                or spec.transport_factory is None
+                or spec.initial_state is not ConnectionState.CONNECTING
+            ):
+                raise PauseRefusedError(f"device {device_id} does not connect now")
+            await sync.remove_device(device_id, publish=False)
+            sync.add_device(replace(spec, initial_state=ConnectionState.DISABLED))
+        until = self.clock.now().astimezone(UTC) + timedelta(minutes=minutes)
+        task = asyncio.get_running_loop().create_task(
+            self._resume_later(device_id, minutes * PAUSE_UNIT_S)
+        )
+        self._pauses[device_id] = _Pause(until, task)
+        LOG.warning("device paused device=%s minutes=%d", device_id, minutes)
+        return self._view(device_id)
+
+    async def _resume_later(self, device_id: str, seconds: float) -> None:
+        await self.clock.sleep(seconds)
+        await self._resume(device_id)
+
+    async def _resume(self, device_id: str) -> None:
+        """End a pause: the device connects again (nothing when it is not paused)."""
+        pause = self._pauses.pop(device_id, None)
+        if pause is None:
+            return
+        if pause.task is not asyncio.current_task():
+            pause.task.cancel()
+        sync = self.sync
+        if sync is None or not sync.knows(device_id):
+            return
+        spec = sync.spec(device_id)
+        if spec.initial_state is not ConnectionState.DISABLED:
+            return  # rebuilt from its configuration meanwhile: it already connects
+        await sync.remove_device(device_id, publish=False)
+        sync.add_device(replace(spec, initial_state=ConnectionState.CONNECTING))
+        LOG.info("device resumed device=%s", device_id)
+
+    def _paused_until(self, device_id: str) -> str | None:
+        pause = self._pauses.get(device_id)
+        sync = self.sync
+        if pause is None or sync is None or not sync.knows(device_id):
+            return None
+        if sync.spec(device_id).initial_state is not ConnectionState.DISABLED:
+            return None
+        return pause.until.isoformat(timespec="seconds")
 
     async def discover(self, timeout_s: float) -> list[DiscoveredDevice]:
         """BR8.2: UDP discovery in a worker thread, one at a time (a second: ``device_busy``)."""

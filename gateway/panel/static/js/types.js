@@ -40,6 +40,7 @@
  *   file_name?: string | null,
  *   supla_channels?: SuplaChannelChoice[],
  *   supla_channel_room?: SuplaChannelRoom | null,
+ *   paused_until?: string | null,
  *   dp_change?: DpChange | null
  * }} Device
  *

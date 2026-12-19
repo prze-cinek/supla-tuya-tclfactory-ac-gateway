@@ -158,6 +158,35 @@ To pomija dwa cele, które potrzebują kontenerów narzędzi panelu, wypisuje
 gdy kontenery nie mogą działać na Twojej maszynie, i uruchom te dwa cele
 przed commitem.
 
+<!-- section: real-device -->
+## Prawdziwy klimatyzator, gdy działa NAS
+
+Większość pracy nie wymaga prawdziwego urządzenia: `make check`, testy
+przeglądarki i lokalny kontener z `GATEWAY_TRANSPORT=fake` i własnym
+`data/` dają cały panel. NAS trzymaj na tagu wydania (`GATEWAY_IMAGE_TAG`),
+nigdy na `dev`.
+
+Klimatyzator Tuya przyjmuje jedno połączenie lokalne naraz, więc do sesji
+capture albo bramki testowej na prawdziwym urządzeniu NAS musi je najpierw
+zwolnić. Robi to `tools/dev-takeover.sh`, który na końcu oddaje urządzenie,
+także po Ctrl+C albo błędzie:
+
+```bash
+tools/dev-takeover.sh api --nas http://192.0.2.20:8080 --device test-ac-1 -- docker compose up
+```
+
+`api` wstrzymuje na NAS-ie tylko to urządzenie (od 0.1.15; S7 „Wstrzymanie
+połączenia”), odnawia wstrzymanie, póki polecenie działa, i kończy je na
+końcu. Gdy ten komputer zniknie, NAS połączy się sam po `--minutes`
+(domyślnie 30). Hasło panelu pochodzi z `NAS_PANEL_PASSWORD` albo skrypt o
+nie pyta. Starsza bramka: `tools/dev-takeover.sh ssh --host user@nas`
+zatrzymuje i uruchamia cały kontener. Bez polecenia skrypt czeka na Enter.
+
+Lokalna bramka nie może używać `data/supla/identity` z NAS-a: kopia
+sprawia, że SUPLA widzi jedno urządzenie dwa razy. Z własnym `data/` jest
+drugim urządzeniem w SUPLA Cloud; zostaw lokalnie puste `SUPLA_SERVER`,
+gdy nie testujesz SUPLI.
+
 <!-- section: flaky -->
 ## Niestabilne testy
 
