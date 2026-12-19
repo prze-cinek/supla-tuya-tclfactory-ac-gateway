@@ -45,6 +45,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Zmiana DP bez fałszywych alarmów, błąd strumienia, porządek w S5 i S7, steering wyglądu panelu (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1160, 95 %; C++ 166/166; panel JS 83; przeglądarka 26; e2e 23) | wydanie 0.1.12 (v0.1.12) |
 | Hipotezy z tuya-local w profilach, krok „tryb snu”, karta „Hipotezy do potwierdzenia” (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1168, 95 %; C++ 166/166; panel JS 84; przeglądarka 27; e2e 23) | wydanie 0.1.13 (v0.1.13) |
 | Wolne miejsca na kanały SUPLA w S7, pełny zakres w „Ostatnich błędach”, potwierdzone hipotezy jako `local_only` (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1175, 95 %; C++ 166/166; panel JS 84; przeglądarka 28; e2e 23) | wydanie 0.1.14 (v0.1.14) |
+| Wstrzymanie połączenia z urządzeniem w S7, skrypt `tools/dev-takeover.sh` do testów obok NAS-a (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1182, 95 %; C++ 166/166; panel JS 84; przeglądarka 29; e2e 23) | wydanie 0.1.15 (v0.1.15) |
 
 ---
 
@@ -1762,6 +1763,19 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   błędem w „Ostatnich błędach” S1.
 - Potwierdzona hipoteza (`propose-profile --base`) dostaje `local_only:
   true`: kanał w SUPLI to świadomy wybór w S7.
+
+### Wstrzymanie połączenia i przejęcie klimatyzatora (2026-12-19, wydanie 0.1.15)
+
+- S7 „Wstrzymanie połączenia”: bramka zwalnia jedyne lokalne połączenie
+  klimatyzatora na 15 min do 2 h (API 1-720 min, `POST
+  /devices/{id}/pause`) i łączy się sama; stan tylko w pamięci.
+- `tools/dev-takeover.sh api` wstrzymuje urządzenie na NAS-ie na czas
+  lokalnego polecenia i oddaje je na końcu; tryb `ssh` zatrzymuje cały
+  kontener (dla NAS-a sprzed 0.1.15).
+- `UNVERIFIED`: tryb `ssh` i praca z prawdziwym NAS-em; sprawdzone tylko
+  testami z lokalnym panelem.
+- Waga panelu: zapas ok. 0,5 KB do budżetu 250 KiB; następny krok to
+  słowniki ładowane per ekran.
 
 ## Dokumentacja (poza AI-DLC)
 

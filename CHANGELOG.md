@@ -8,6 +8,13 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-19
+
+Pausing one unit's connection, so a test on another computer can use it
+while the NAS keeps the rest. Nothing changes for SUPLA channels or data
+files. Rollback: the image of 0.1.14 (no file format changes; a pause is
+kept only in memory).
+
 ### Added
 
 - Panel S7 "Pause the connection": the gateway leaves a unit's one local
