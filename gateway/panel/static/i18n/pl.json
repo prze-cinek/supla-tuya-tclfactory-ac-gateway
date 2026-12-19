@@ -121,6 +121,11 @@
   "tiles.loading": "Ładowanie…",
   "tiles.empty": "Brak klimatyzatorów",
   "tiles.yaml_help": "Jak dodać klimatyzator w gateway.yaml?",
+  "tv.title": "Tryb TV",
+  "tv.open": "Tryb TV",
+  "tv.exit": "Wyjdź z trybu TV",
+  "tv.offline": "Brak połączenia z bramką. Sterowanie wróci, gdy połączenie się odnowi.",
+  "tv.hint": "Strzałki: wybór. OK: naciśnij. Plus i minus: temperatura. Wstecz: wyjście.",
 
   "detail.title": "Klimatyzator",
   "detail.features": "Funkcje i odczyty",

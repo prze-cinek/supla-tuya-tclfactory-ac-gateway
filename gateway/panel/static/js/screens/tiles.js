@@ -32,7 +32,15 @@ export function createTilesScreen(ctx) {
     yamlLink,
   );
   const heading = h("h1", { tabindex: "-1", text: i18n.t("tiles.title") });
-  const el = h("section", { class: "screen tiles-screen" }, heading, loading, empty, grid);
+  const tvLink = h("a", { href: "#/tv", class: "btn btn-small", "data-testid": "tv-link", text: i18n.t("tv.open") });
+  const el = h(
+    "section",
+    { class: "screen tiles-screen" },
+    h("div", { class: "screen-head" }, heading, tvLink),
+    loading,
+    empty,
+    grid,
+  );
   /** @type {Map<string, ReturnType<typeof createDeviceTile>>} */
   const tiles = new Map();
   /** @type {Map<string, import("../components/schedule.js").Schedule | null>} */
@@ -64,6 +72,7 @@ export function createTilesScreen(ctx) {
     toggleAttr(loading, "hidden", state.devicesLoaded);
     const isEmpty = state.devicesLoaded && state.devices.length === 0;
     toggleAttr(empty, "hidden", !isEmpty);
+    toggleAttr(tvLink, "hidden", state.devices.length === 0);
     toggleAttr(addLink, "hidden", !(state.mode === "protected" && state.loggedIn));
     toggleAttr(yamlLink, "hidden", state.mode === "protected");
     const seen = new Set();

@@ -60,6 +60,7 @@ WSL: zob. punkt 8 w `docs/user/install.pl.md`.
 |---|---|
 | S1 Logowanie | wpisujesz hasło panelu |
 | S2 Sterowanie | jeden kafel na klimatyzator: nazwa i stan połączenia, okrągły przycisk zasilania (pod nim „włączone”/„wyłączone”), temperatura w pomieszczeniu, tryb jako kolorowa plakietka i −/+ dla temperatury zadanej; włączony kafel ma kolor swojego trybu, wyłączony jest szary; gdy działa harmonogram SUPLA, linijka z jego następną zmianą („o 22:00 → Chłodzenie 26,0 °C”, kropka w kolorze programu) |
+| Tryb TV | kafle sterowania w dużym rozmiarze, na telewizor i jego pilota: zasilanie, −/+ i tryby, które profil może zapisać, bez diagnostyki; „Tryb TV” w S2 albo adres `#/tv` (zob. sekcja 6) |
 | S3 Urządzenie | ostrzeżenie „Klimatyzator zmienił zestaw danych”, gdy zgłasza inne DP albo inny protokół niż wcześniej (opis niżej); pełne sterowanie: karta główna z temperaturą w pomieszczeniu, trybem, temperaturą zadaną (−/+ i suwak) i przyciskiem zasilania; karta „Ustawienia” z trybem, wentylatorem, wachlowaniem i innymi wyborami, na które pozwala profil, z podświetlonym wybranym; karta „Funkcje i odczyty” z przełącznikami i wartościami niepotwierdzonymi (oznaczonymi); karta „Historia temperatury” (opis niżej); karta „Harmonogram SUPLA” z podglądem harmonogramu tygodniowego tylko do odczytu (działa albo tryb ręczny, program teraz, tydzień) |
 | S4 Status | bezpieczeństwo panelu, połączenie z SUPLA Cloud, urządzenia z uwagami, ostatnie błędy |
 | S5 Diagnostyka | u góry „Nowe urządzenie” (S8); dalej dwie sekcje. „Cała bramka”: paczka dla zgłoszenia i „Kopia zapasowa bramki” (zaszyfrowana kopia `data/`, zob. [eksploatacja](operations.pl.md)). „Urządzenie”: urządzenia jako małe kafle ze stanem połączenia (urządzenie bez profilu mówi o tym i prowadzi do swojego kreatora); narzędzia dla wybranego urządzenia: stan urządzenia (S9) i kreator capture jako odkrywanie funkcji, weryfikacja odczytu, weryfikacja zapisu albo pomiar energii; jego surowe punkty danych na żywo, tylko odczyt |
@@ -254,6 +255,15 @@ buforować `/events`. Przykład dla nginx jest w `docs/panel.pl.md`.
   łączy się ponownie.
 - Wyłącz automatyczne tłumaczenie stron w tablecie; język zmieniaj w
   panelu.
+
+**Tryb TV.** Otwórz adres panelu z `#/tv` na końcu (na przykład
+`http://192.0.2.20:9040/#/tv`) albo naciśnij „Tryb TV” w S2. Ekran pokazuje
+jedną dużą kartę na klimatyzator i obsługuje się go samym pilotem: strzałki
+przesuwają ramkę do następnego przycisku, OK go naciska, + i − (albo kanał
+w górę i w dół) zmieniają temperaturę klimatyzatora, na którym jest ramka,
+Wstecz (Escape albo Backspace na klawiaturze) wraca do S2. Nie ma tam
+diagnostyki; do niej wyjdź z trybu TV. Z hasłem zaloguj się raz na
+telewizorze; sesja trwa 2 godziny, tak jak na tablecie.
 
 <!-- section: risks -->
 ## 7. Pozostałe ryzyka prostymi słowami

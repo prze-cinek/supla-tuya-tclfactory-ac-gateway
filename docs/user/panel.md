@@ -61,6 +61,7 @@ of the gateway keeps running. On Windows with WSL see section 8 of
 |---|---|
 | S1 Login | type the panel password |
 | S2 Control | one tile per air conditioner: name and connection state, the round power button ("on"/"off" under it), room temperature, the mode as a coloured badge and −/+ for the target temperature; a unit that is on is tinted in the colour of its mode, a unit that is off is grey; while the SUPLA schedule runs, a line with its next change ("at 22:00 → Cooling 26.0 °C", the dot in the colour of the program) |
+| TV mode | the control tiles, large, for a TV and its remote: power, −/+ and the modes the profile can write, without diagnostics; "TV mode" on S2 or the address `#/tv` (see section 6) |
 | S3 Device | a warning "The air conditioner changed its data" when it reports other DPs or another protocol than before (see below); full control: a main card with the room temperature, the mode, the target temperature (−/+ and slider) and the power button; a card "Settings" with the mode, fan speed, swing and other choices the profile allows, the chosen one highlighted; a card "Functions and readings" with switches and the values that are not confirmed (marked); a card "Temperature history" (see below); a card "SUPLA schedule" with a read-only preview of the weekly schedule (running or manual mode, the program now, the week) |
 | S4 Status | panel security, SUPLA Cloud connection, devices with notes, recent errors |
 | S5 Diagnostics | at the top "New device" (S8); then two sections. "Whole gateway": the support bundle and "Gateway backup" (an encrypted backup of `data/`, see [operations](operations.md)). "Device": the devices as small tiles with their connection state (a device without a profile says so and links to its wizard); the tools for the chosen device: device health (S9) and the capture wizard as discover the functions, verify the reading, verify the writing or energy measurement; its raw data points live, read only |
@@ -250,6 +251,15 @@ pass the headers `Host`, `Origin` and `X-Requested-With` and must not buffer
   gateway" and reconnects by itself.
 - Turn off the tablet's automatic translation of pages; switch the language
   in the panel instead.
+
+**TV mode.** Open the panel address with `#/tv` at the end (for example
+`http://192.0.2.20:9040/#/tv`), or press "TV mode" on S2. The screen shows
+one large card per air conditioner and is used with the remote alone: the
+arrows move the frame to the next button, OK presses it, + and − (or
+channel up and down) change the temperature of the air conditioner the
+frame is on, Back (Escape or Backspace on a keyboard) returns to S2. There
+is no diagnostics there; for that, leave TV mode. With a password, log in
+once on the TV; the session lasts 2 hours like on a tablet.
 
 <!-- section: risks -->
 ## 7. Remaining risks in plain words

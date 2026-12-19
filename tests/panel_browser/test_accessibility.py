@@ -52,6 +52,7 @@ SCREENS = (
     ("S8", "#/new-device", "newdev-scan"),
     ("S8-device", "#/new-device/ac-1", "newdev-checklist"),
     ("S9", "#/diagnostics/ac-1/health", "health-journal-table"),
+    ("TV", "#/tv", "tv-grid"),
 )
 
 
