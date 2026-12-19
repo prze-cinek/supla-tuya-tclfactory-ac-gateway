@@ -1,5 +1,8 @@
 // I18n: texts from i18n/pl.json and i18n/en.json, error codes to texts (BR8.1).
 // The interface never shows an API `code` or the English `message` of the server.
+// The core dictionary (`i18n/<lang>.json`) is loaded at the start; the texts of
+// the screens loaded later are parts (`i18n/<lang>/<part>.json`) that come with
+// the screen module (`extend`), so the first load stays small.
 
 /** @typedef {import("../types.js").Lang} Lang */
 /** @typedef {Record<string, string>} Dictionary */
@@ -12,6 +15,19 @@ export class I18n {
   constructor(lang, dictionary) {
     this.lang = lang;
     this.dictionary = dictionary;
+    /** @type {Set<string>} */
+    this.parts = new Set();
+  }
+
+  /**
+   * Add the texts of one part (`capture`, `health`, ...) to the dictionary.
+   * @param {string} part
+   * @param {Dictionary} dictionary
+   * @returns {void}
+   */
+  extend(part, dictionary) {
+    this.dictionary = { ...this.dictionary, ...dictionary };
+    this.parts.add(part);
   }
 
   /**
@@ -70,19 +86,35 @@ export class I18n {
 }
 
 /**
- * Load the dictionary of one language from the panel (`/i18n/<lang>.json`).
+ * Load the core dictionary of one language (`/i18n/<lang>.json`) or, with
+ * `part`, the texts of one screen (`/i18n/<lang>/<part>.json`).
  * @param {Lang} lang
  * @param {(url: string) => Promise<{ ok: boolean, json(): Promise<unknown> }>} fetchImpl
+ * @param {string} [part]
  * @returns {Promise<Dictionary>}
  */
-export async function loadDictionary(lang, fetchImpl) {
-  const response = await fetchImpl(`/i18n/${lang}.json`);
+export async function loadDictionary(lang, fetchImpl, part) {
+  const name = part ? `${lang}/${part}` : lang;
+  const response = await fetchImpl(`/i18n/${name}.json`);
   if (!response.ok) {
-    throw new Error(`i18n ${lang} not loaded`);
+    throw new Error(`i18n ${name} not loaded`);
   }
   const data = await response.json();
   if (typeof data !== "object" || data === null || Array.isArray(data)) {
-    throw new TypeError(`i18n ${lang} is not an object`);
+    throw new TypeError(`i18n ${name} is not an object`);
   }
   return /** @type {Dictionary} */ (data);
+}
+
+/**
+ * Load the parts the dictionary of `i18n` does not have yet and add them.
+ * @param {I18n} i18n
+ * @param {readonly string[]} parts
+ * @param {(url: string) => Promise<{ ok: boolean, json(): Promise<unknown> }>} fetchImpl
+ * @returns {Promise<void>}
+ */
+export async function loadParts(i18n, parts, fetchImpl) {
+  const missing = parts.filter((part) => !i18n.parts.has(part));
+  const loaded = await Promise.all(missing.map((part) => loadDictionary(i18n.lang, fetchImpl, part)));
+  missing.forEach((part, index) => i18n.extend(part, loaded[index]));
 }

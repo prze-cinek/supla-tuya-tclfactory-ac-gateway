@@ -88,7 +88,7 @@ angielska to `docs/dev/how-to.md` i ma te same sekcje.
    spacjami zamiast `_`.
 5. **Panel.** Ekran urządzenia sam pokazuje każdą funkcję `features.*`.
    Dodaj `feature.<nazwa>` (i etykiety wartości, jeśli są) do obu plików
-   `gateway/panel/static/i18n/pl.json` i `en.json`.
+   `gateway/panel/static/i18n/pl.json` i `en.json` (rdzeń słownika).
 6. **Testy.** Python: `tests/core/test_extra_channels.py`,
    `tests/core/test_channels_format3.py`; C++:
    `supla/tests/channel_adapters_test.cc` (cel `u6_tests`); potem
@@ -107,9 +107,17 @@ angielska to `docs/dev/how-to.md` i ma te same sekcje.
    `setAttribute` (pomocnik `h()` w `js/components/dom.js`); nigdy
    `innerHTML`, `outerHTML`, `insertAdjacentHTML` ani `document.write`.
    `tools/check_panel_js.py` (w `make lint`) pilnuje obu zasad.
-4. **i18n.** Każdy nowy klucz tekstu trafia do obu plików `i18n/pl.json` i
-   `i18n/en.json`; `tests/panel_js/i18n.test.mjs` zawodzi przy brakującym
-   albo pustym kluczu.
+4. **i18n.** Każdy nowy klucz tekstu trafia do obu języków. Rdzeń słownika
+   `i18n/pl.json` / `i18n/en.json` ładuje się od razu i ma to, czego używają
+   moduły ładowane na starcie (`app.js`, powłoka, ekrany Sterowanie,
+   Status, logowanie i pomoc); teksty
+   ekranu ładowanego leniwie trafiają do jego części
+   `i18n/<język>/<część>.json` (np. `i18n/pl/capture.json`), wpisanej w
+   `SCREEN_TEXTS` w `js/app.js` i ładowanej razem z modułem ekranu, żeby
+   pierwsze ładowanie mieściło się w budżecie.
+   `tests/panel_js/i18n.test.mjs` zawodzi przy brakującym albo pustym kluczu,
+   kluczu w dwóch plikach albo kluczu użytym w module, którego nie ma w jego
+   słownikach.
 5. **Dostępność.** Etykiety dla każdej kontrolki, widoczny fokus, żadnej
    informacji przekazywanej tylko kolorem;
    `tests/panel_browser/test_accessibility.py` uruchamia axe-core (zero

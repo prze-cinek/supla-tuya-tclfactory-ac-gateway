@@ -30,7 +30,7 @@ command path and the user confirms what the unit did; ``energy`` runs
 ``energy_items``.
 
 ``instruction`` is a text id; the CLI (``gateway/diagnostics/messages.py``,
-``guide_*``) and the panel (``capture_guide.*`` in ``i18n/*.json``) hold
+``guide_*``) and the panel (``capture_guide.*`` in ``i18n/*/capture.json``) hold
 the texts, and a test checks that both have every id in both languages.
 """
 

@@ -29,7 +29,7 @@ sections.
 | `gateway/observability/` | logs with redaction, health file, status board |
 | `gateway/supla_identity.py` | `gateway supla-identity reset` with journal and recovery |
 | `gateway/panel/` | local panel: aiohttp server, API C4, SSE, auth, CSRF, rate limits, TLS |
-| `gateway/panel/static/` | panel UI: plain JavaScript with JSDoc, CSS, `i18n/pl.json` and `i18n/en.json`, icons; no build step |
+| `gateway/panel/static/` | panel UI: plain JavaScript with JSDoc, CSS, `i18n/pl.json` and `i18n/en.json` (core) with the lazy screens' parts in `i18n/<lang>/`, icons; no build step |
 | `supla/src/` | C++ SUPLA process `supla-gateway` on `supla-device` (bridge client, HVAC channel, mode map, extra channel adapters, channel registry, identity store, startup guard) |
 | `supla/tests/` | GoogleTest tests (`u1_`, `u5_`, `u6_`, slow `u6slow_`) |
 | `supla/CMakeLists.txt` | C++ build and test targets |

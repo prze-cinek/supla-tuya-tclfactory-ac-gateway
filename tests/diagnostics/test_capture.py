@@ -261,7 +261,7 @@ def test_temperature_text_and_guide_texts_in_both_languages() -> None:
     for language in ("en", "pl"):
         missing = [key for key in ids if f"guide_{key}" not in MESSAGES[language]]
         assert missing == [], language
-        texts = json.loads((panel / f"{language}.json").read_text(encoding="utf-8"))
+        texts = json.loads((panel / language / "capture.json").read_text(encoding="utf-8"))
         missing = [key for key in ids if f"capture_guide.{key}" not in texts]
         assert missing == [], f"panel {language}"
         # the same placeholders in the CLI and the panel text
