@@ -47,6 +47,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Wolne miejsca na kanały SUPLA w S7, pełny zakres w „Ostatnich błędach”, potwierdzone hipotezy jako `local_only` (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1175, 95 %; C++ 166/166; panel JS 84; przeglądarka 28; e2e 23) | wydanie 0.1.14 (v0.1.14) |
 | Wstrzymanie połączenia z urządzeniem w S7, skrypt `tools/dev-takeover.sh` do testów obok NAS-a (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1182, 95 %; C++ 166/166; panel JS 84; przeglądarka 29; e2e 23) | wydanie 0.1.15 (v0.1.15) |
 | Tryb TV panelu (`#/tv`), słowniki panelu ładowane razem z ekranem (poza workflow AI-DLC) | ukończone; `make check` zielone po powtórce niestabilnego testu przeglądarki (Python 1182, 95 %; C++ 166/166; panel JS 93; przeglądarka 30; e2e 23) | wydanie 0.1.16 (v0.1.16) |
+| Zapisy profili Fresh i Teta potwierdzone na urządzeniach (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1182, 95 %; C++ 166/166; panel JS 93; przeglądarka 30; e2e 23) | wydanie 0.1.17 (v0.1.17) |
 
 ---
 
@@ -1788,6 +1789,16 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   czeka na decyzję autora.
 - Niestabilny przy obciążeniu: `test_a_changed_dp_set_is_shown_on_the_device_and_accepted`
   (raz w pełnym `make check`; osobno 5/5, pakiet przeglądarki 2 × 30/30).
+
+### Zapisy Fresh i Teta potwierdzone (2026-12-20, wydanie 0.1.17)
+
+- Sprawdzenie autora z 2026-12-19: bramka zapisała każdą zapisywalną
+  funkcję Fresh (temperatura, tryb, wentylator, wachlowanie, świeże
+  powietrze) i Teta (zasilanie, temperatura, tryb, wentylator, wachlowanie,
+  eco, tryb cichy), a klimatyzator się zmienił.
+- Profile: `device_confirmed_change` z `physical_confirmation: write`;
+  README (pl/en) i `docs/research/dps-evidence-table.md` zgodne.
+- Kanały SUPLA i pliki danych bez zmian.
 
 ## Dokumentacja (poza AI-DLC)
 

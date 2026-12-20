@@ -8,6 +8,8 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-20
+
 Writes checked on real units. Nothing changes for SUPLA channels or data
 files: every function was already writable. Rollback: the image of 0.1.16.
 
