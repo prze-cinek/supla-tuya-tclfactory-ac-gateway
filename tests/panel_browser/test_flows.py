@@ -16,6 +16,8 @@ import pytest
 from panel.conftest import make_test_secret
 from panel.test_hypotheses import PROFILE as HYPOTHESES
 from panel.test_hypotheses import PROFILE_ID as HYPOTHESES_ID
+from panel.test_quiet_commands import PROFILE as BITS
+from panel.test_quiet_commands import PROFILE_ID as BITS_ID
 from panel.test_supla_channels import PROFILE as EXTRAS
 from panel.test_supla_channels import PROFILE_ID as EXTRAS_ID
 from playwright.async_api import Browser, FilePayload, Request, Route, expect
@@ -365,6 +367,64 @@ async def test_device_settings_give_an_extra_a_supla_channel(
         assert server.core.device_settings.supla_channels("ac-1") == {}
         blocking = [v for v in await run_axe(page, axe_source()) if v["impact"] in BLOCKING]
         assert blocking == []
+    finally:
+        await context.close()
+
+
+async def test_quiet_commands_and_a_bit_switch(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    server = await panel_server(mode="protected", profile=BITS_ID, profiles={BITS_ID: BITS})
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        assert server.core.transports is not None
+        server.core.transports.fakes["ac-1"].inject_external_change({"8": "0098"})
+        await page.goto(server.url + "#/device/ac-1")
+        eco = page.get_by_test_id("detail-features-eco")
+        await expect(eco).to_be_visible(timeout=10_000)
+        await expect(eco).to_have_attribute("aria-pressed", "false")
+        await expect(page.get_by_test_id("device-detail")).not_to_contain_text("niepotwierdzona")
+
+        await page.goto(server.url + "#/devices")
+        await page.get_by_test_id("device-settings-button").first.click()
+        settings = page.get_by_test_id("device-settings")
+        quiet = settings.get_by_test_id("settings-quiet")
+        await expect(quiet).to_be_visible()
+        box = quiet.get_by_role("checkbox", name="Wysyłaj komendy bez sygnału dźwiękowego")
+        await expect(box).not_to_be_checked()
+        await box.check()
+        await expect(settings.get_by_test_id("settings-status")).to_have_text(
+            "Ciche komendy włączone."
+        )
+        assert server.core.device_settings.quiet_commands("ac-1") is True
+        await expect(box).to_be_checked()
+        blocking = [v for v in await run_axe(page, axe_source()) if v["impact"] in BLOCKING]
+        assert blocking == []
+        await box.uncheck()
+        await expect(settings.get_by_test_id("settings-status")).to_have_text(
+            "Ciche komendy wyłączone."
+        )
+        assert server.core.device_settings.quiet_commands("ac-1") is False
+    finally:
+        await context.close()
+
+
+async def test_the_quiet_section_is_hidden_without_a_quiet_command(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    server = await panel_server(mode="protected")
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        await page.goto(server.url + "#/devices")
+        await page.get_by_test_id("device-settings-button").first.click()
+        settings = page.get_by_test_id("device-settings")
+        await expect(settings.get_by_test_id("settings-pause")).to_be_visible()
+        await expect(settings.get_by_test_id("settings-quiet")).to_be_hidden()
+        # the simulated mode is only a hypothesis: its read-only value is marked
+        await page.goto(server.url + "#/device/ac-1")
+        await expect(page.get_by_test_id("detail-mode")).to_contain_text("niepotwierdzona")
     finally:
         await context.close()
 

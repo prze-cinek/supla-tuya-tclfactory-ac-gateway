@@ -70,6 +70,9 @@
   "value.none": "brak danych",
   "value.on": "włączone",
   "value.off": "wyłączone",
+  "value.standard": "standardowy",
+  "value.elderly": "dla seniora",
+  "value.child": "dla dziecka",
 
   "mode.cool": "Chłodzenie",
   "mode.heat": "Grzanie",

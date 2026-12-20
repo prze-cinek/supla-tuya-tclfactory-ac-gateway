@@ -97,7 +97,7 @@ function createFieldPart(ctx, device, field, label, group, look = {}) {
   }
   const testid = `detail-${field.replace(/[^a-z0-9]+/gi, "-")}`;
   if (access === "read_only") {
-    const part = createReadOnlyValue(i18n, label, look.iconName);
+    const part = createReadOnlyValue(i18n, label, look.iconName, cap?.unconfirmed === true);
     part.el.dataset.testid = testid;
     return {
       el: part.el,

@@ -44,7 +44,8 @@ SETTABLE_TYPES = frozenset({"boolean", "enum", "composite"})
 
 def settable(name: str, mapping: DatapointMapping) -> bool:
     """A function the user can set from the remote or the app."""
-    if mapping.access is Access.HIDDEN:
+    if mapping.access is Access.HIDDEN or mapping.mask is not None:
+        # a bit function: the expected DP value depends on the other flags
         return False
     return mapping.type in SETTABLE_TYPES or name == "target_temperature"
 

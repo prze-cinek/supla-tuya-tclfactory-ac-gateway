@@ -3201,6 +3201,7 @@ button:disabled,
 }
 
 .settings-channels > .field-hint,
+.settings-quiet > .field-hint,
 .settings-channel-room,
 .settings-pause .field-hint,
 .settings-pause-state {

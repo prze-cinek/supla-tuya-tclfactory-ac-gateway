@@ -8,6 +8,37 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+Eco and sleep mode of the Fresh profile, bit functions in profiles and
+quiet commands. SUPLA channels do not change by themselves (eco and sleep
+are panel only; eco can get a channel in S7). Data files: an optional
+`quiet_commands` per device in `data/device-settings.json`, ignored by
+older versions. Rollback: the image of 0.1.17.
+
+### Added
+
+- Profiles: `mask` (a hex string such as `"0001"`, `boolean` only) makes a
+  function one bit of a DP that holds a hex string of flags. A write
+  changes only those bits of the last read value; a command for it waits
+  until the DP has been read. `profile.quiet_command` names the bit that
+  silences the unit.
+- Panel S7 "Settings": "Quiet commands" (`POST
+  /api/v1/devices/{id}/quiet-commands`, field `quiet_commands` of a device):
+  every write of the gateway also carries the profile's no-beep value.
+  Off by default and not yet checked on a unit.
+- Profile `AC-like-Fresh`: eco as bit `0x0001` of DP 123 (a panel switch,
+  `local_only`, `device_read`; seen in two capture sessions, no gateway
+  write checked yet) and sleep mode (DP 105) as a read-only panel tile,
+  from the capture session of 2026-12-20. The other bits of DP 123 from
+  tuya-local (display, beep, cleaning, UV, auto brightness, anti-mould,
+  frost protection, gentle wind) are hidden hypotheses; the beep bit is
+  the profile's `quiet_command`.
+
+### Fixed
+
+- Panel S3: "not confirmed" marks only a value whose function has no level
+  1-3 evidence (the capability carries `unconfirmed: true`), not every
+  read-only value such as the room humidity.
+
 ## [0.1.17] - 2026-12-20
 
 Writes checked on real units. Nothing changes for SUPLA channels or data

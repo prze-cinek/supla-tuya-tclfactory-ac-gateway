@@ -57,11 +57,16 @@ def panel_setup(panel_setup: PanelSetup) -> PanelSetup:
 def test_the_plans_of_the_shipped_profiles() -> None:
     library = ProfileLibrary()
     fresh = hypothesis_plan(library.get("AC-like-Fresh"))
-    assert fresh.steps == ("eco", "sleep")
+    # sleep and eco are functions since 2026-12-20; the other bits of DP 123 are hypotheses
+    assert fresh.steps == ("light", "beep", "cleaning", "gentle_wind")
     assert fresh.watch == (
         ("features.fault_code", "20"),
         ("features.filter_dirty", "131"),
         ("features.fresh_filter_dirty", "103"),
+        ("features.uv", "123"),
+        ("features.auto_brightness", "123"),
+        ("features.anti_mould", "123"),
+        ("features.anti_frost", "123"),
     )
     teta = hypothesis_plan(library.get("AC-like-Teta"))
     assert teta.steps == ("gentle_wind", "sleep")

@@ -183,6 +183,8 @@ class PanelCore(Protocol):
         self, device_id: str, function: str, enabled: bool | None
     ) -> DeviceConfigView: ...
 
+    async def set_quiet_commands(self, device_id: str, enabled: bool) -> DeviceConfigView: ...
+
     async def accept_dp_change(self, device_id: str) -> DeviceConfigView: ...
 
     async def pause_device(self, device_id: str, minutes: int | None) -> DeviceConfigView: ...
@@ -361,6 +363,7 @@ def device_dto(
         "file_name": config.file_name if config else None,
         "supla_channels": [dict(item) for item in config.supla_channels] if config else [],
         "supla_channel_room": config.supla_channel_room if config else None,
+        "quiet_commands": config.quiet_commands if config else None,
         "paused_until": config.paused_until if config else None,
         "dp_change": config.dp_change if config else None,
     }

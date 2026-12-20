@@ -336,7 +336,7 @@ export function pictureError(i18n, result) {
 }
 
 /**
- * The settings of one device: the name, the picture and the SUPLA channels.
+ * The settings of one device: the name, the picture, the SUPLA channels, quiet commands and the pause.
  * @param {AppContext} ctx
  * @param {string} deviceId
  * @returns {DeviceSettings}
@@ -439,6 +439,31 @@ function createDeviceSettings(ctx, deviceId) {
     channelRoom,
     channelList,
   );
+  // Quiet commands: every write also clears the profile's beep bit (profile.quiet_command).
+  const quietHintId = uid("settings-quiet");
+  const quietBox = /** @type {HTMLInputElement} */ (h("input", { type: "checkbox", "data-testid": "settings-quiet-box" }));
+  quietBox.addEventListener("change", () => void saveQuiet(quietBox.checked));
+  const quiet = h(
+    "fieldset",
+    {
+      class: "settings-section settings-quiet",
+      "aria-describedby": quietHintId,
+      "data-testid": "settings-quiet",
+      hidden: true,
+    },
+    h("legend", { class: "settings-section-title", text: i18n.t("devices.quiet_title") }),
+    h("p", { class: "field-hint", id: quietHintId, text: i18n.t("devices.quiet_hint") }),
+    h(
+      "div",
+      { class: "settings-channel-list" },
+      h(
+        "label",
+        { class: "checkbox settings-channel" },
+        quietBox,
+        h("span", { class: "settings-channel-name", text: i18n.t("devices.quiet_label") }),
+      ),
+    ),
+  );
   // Pause: the gateway leaves the unit's one local connection to another client.
   const pauseHintId = uid("settings-pause");
   const pauseState = h("p", { class: "settings-pause-state", "data-testid": "settings-pause-state" });
@@ -509,6 +534,7 @@ function createDeviceSettings(ctx, deviceId) {
       ),
     ),
     channels,
+    quiet,
     pause,
     status,
   );
@@ -610,6 +636,29 @@ function createDeviceSettings(ctx, deviceId) {
     const text = until ? i18n.t("devices.paused_now", { time: until }) : i18n.t("devices.resumed_now");
     say(text);
     ctx.announce(text);
+  }
+
+  /** @param {boolean} enabled */
+  async function saveQuiet(enabled) {
+    quietBox.disabled = true;
+    const result = await ctx.api.post(`${base}/quiet-commands`, { enabled });
+    quietBox.disabled = false;
+    if (!result.ok) {
+      quietBox.checked = !enabled;
+      say(i18n.error(result.code), true);
+      return;
+    }
+    const text = i18n.t(enabled ? "devices.quiet_on" : "devices.quiet_off");
+    say(text);
+    ctx.announce(text);
+  }
+
+  /** @param {boolean | null} enabled */
+  function updateQuiet(enabled) {
+    quiet.hidden = enabled === null;
+    if (!quietBox.disabled) {
+      quietBox.checked = enabled === true;
+    }
   }
 
   /** @param {string | null} until */
@@ -743,6 +792,7 @@ function createDeviceSettings(ctx, deviceId) {
       removePicture.hidden = image === null;
       source.textContent = image?.source === "dxf" ? i18n.t("devices.picture_from_dxf") : "";
       updateChannels(next.supla_channels ?? [], next.supla_channel_room ?? null);
+      updateQuiet(next.quiet_commands ?? null);
       updatePause(next.paused_until ?? null);
     },
     focus() {

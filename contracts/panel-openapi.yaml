@@ -70,6 +70,9 @@ components:
         paused_until:
           type: ["string", "null"]
           description: "While the gateway leaves the unit to another client (POST /devices/{id}/pause): when it connects again (UTC, ISO 8601); null when not paused"
+        quiet_commands:
+          type: ["boolean", "null"]
+          description: "Every write of the gateway also carries the profile's no-beep value (profile.quiet_command, a bit of a flags DP): true on, false off; null when the profile has none (POST /devices/{id}/quiet-commands)"
         supla_channel_room:
           type: ["object", "null"]
           description: "Room for extra channels (features.*) in the device's range: offsets from 4 below range_size; used counts every slot ever given, a channel turned off keeps its place; null while the device has no range"
@@ -457,6 +460,15 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
         "409": {description: "channel_range_full (a new channel and no free place in the range)"}
         "422": {description: "validation_error (field function: not an extra of the device's profile; field enabled: not true, false or null)"}
+  /devices/{id}/quiet-commands:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      summary: "Quiet commands: every write of the gateway (panel and SUPLA) also carries the no-beep value of the profile's quiet_command. Kept in data/device-settings.json; the device reconnects with the new setting (password only)"
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [enabled], properties: {enabled: {type: boolean}}}}}}
+      responses:
+        "200": {description: "the device", content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {description: "validation_error (field enabled: not true or false; field quiet_command: the device's profile has none)"}
   /devices/{id}/pause:
     parameters: [{$ref: "#/components/parameters/id"}]
     post:

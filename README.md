@@ -63,9 +63,12 @@ the device's own schema, read only.
 | `swing` | `device_confirmed_change` | `write` |
 | `features.fresh_fan` | `device_confirmed_change` | `write` |
 | `features.humidity_current` | `device_schema` | `read` |
+| `features.sleep` | `device_read` | `read` |
+| `features.eco` | `device_read` | `read` |
 
-Every writable function of `AC-like-Fresh` was written by the gateway and
-checked on the unit (2026-12-19). The same check was done for
+Every writable function of `AC-like-Fresh` except eco was written by the
+gateway and checked on the unit (2026-12-19); eco (a bit of DP 123, seen in
+two capture sessions) waits for that check. The same check was done for
 `AC-like-Teta`: power, target temperature, mode, fan speed, swing, eco and
 quiet. On another unit of the same family, still test each function once and
 look at the panel's last change source and the air conditioner itself.
@@ -79,10 +82,12 @@ models: Roni, Elis, Teta, Luve, Fresh, Konsi and Kasai Pro Heat+.
 
 Each model may need its own device profile, because the same function can
 sit on a different data point. Two models have a working profile, with
-every write checked on the unit:
+their main writes checked on the unit:
 
 - **Fresh** (`AC-like-Fresh`, protocol 3.3): the channels in the table
-  above.
+  above. Eco and sleep mode are in the panel only (eco can get a SUPLA
+  channel in S7); "quiet commands" in S7 can send every command without
+  the beep.
 - **Teta** (`AC-like-Teta`, protocol 3.5): the thermostat (on/off, mode,
   target temperature 16–31 °C in 1 °C steps, weekly schedule), the
   thermometer, fan speed and swing sliders, an eco switch and a quiet

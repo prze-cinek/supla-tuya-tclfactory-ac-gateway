@@ -9,7 +9,10 @@
  * @typedef {"dark" | "light"} Theme
  * @typedef {{ lang: Lang, unit: Unit, theme: Theme }} Prefs
  *
- * @typedef {{ access?: string, type?: string, values?: string[], minimum?: number, maximum?: number, step?: number }} Capability
+ * @typedef {{
+ *   access?: string, type?: string, values?: string[], minimum?: number, maximum?: number, step?: number,
+ *   local_only?: boolean, unconfirmed?: boolean
+ * }} Capability
  * @typedef {{ command_id: string, source?: string, changes?: Record<string, unknown> }} PendingCommand
  * @typedef {{ field: string, value: string, expected: string }} ConfigError
  * @typedef {{ type: string, version: string, source: string }} DeviceImage
@@ -40,6 +43,7 @@
  *   file_name?: string | null,
  *   supla_channels?: SuplaChannelChoice[],
  *   supla_channel_room?: SuplaChannelRoom | null,
+ *   quiet_commands?: boolean | null,
  *   paused_until?: string | null,
  *   dp_change?: DpChange | null
  * }} Device

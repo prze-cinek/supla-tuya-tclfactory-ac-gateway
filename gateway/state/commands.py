@@ -30,6 +30,7 @@ from gateway.state.model import (
 COMMAND_MEMORY_SIZE = 1000
 COMMAND_MEMORY_S = 600.0
 NOT_AVAILABLE_IN_MODE = "not available in mode"
+BIT_BASE_UNKNOWN = "the value of its DP is not known yet"
 STEP_TOLERANCE = 1e-6
 
 
@@ -81,6 +82,12 @@ def validate_command(
         if not value_fits(profile.datapoints[name], value):
             raise OutOfRangeError(
                 f"{name}: value outside minimum, maximum, step or allowed values",
+                command_id=command_id,
+            )
+    for name in changes:
+        if profile.datapoints[name].mask is not None and name not in confirmed:
+            raise OutOfRangeError(
+                f"{name}: {BIT_BASE_UNKNOWN}",
                 command_id=command_id,
             )
     mode = changes.get("mode", confirmed.get("mode"))

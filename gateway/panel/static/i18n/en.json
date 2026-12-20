@@ -70,6 +70,9 @@
   "value.none": "no data",
   "value.on": "on",
   "value.off": "off",
+  "value.standard": "standard",
+  "value.elderly": "elderly",
+  "value.child": "child",
 
   "mode.cool": "Cooling",
   "mode.heat": "Heating",

@@ -64,9 +64,12 @@ nie sprawdzono na urządzeniu. `device_schema`: ze schematu samego urządzenia, 
 | `swing` | `device_confirmed_change` | `write` |
 | `features.fresh_fan` | `device_confirmed_change` | `write` |
 | `features.humidity_current` | `device_schema` | `read` |
+| `features.sleep` | `device_read` | `read` |
+| `features.eco` | `device_read` | `read` |
 
-Każdą zapisywalną funkcję `AC-like-Fresh` bramka zapisała i sprawdzono ją
-na urządzeniu (2026-12-19). To samo sprawdzono dla `AC-like-Teta`:
+Każdą zapisywalną funkcję `AC-like-Fresh` poza eco bramka zapisała i
+sprawdzono ją na urządzeniu (2026-12-19); eco (bit w DP 123, widziany w
+dwóch sesjach capture) czeka na takie sprawdzenie. To samo sprawdzono dla `AC-like-Teta`:
 zasilanie, temperaturę zadaną, tryb, wentylator, wachlowanie, eco i tryb
 cichy. Na innym egzemplarzu tej samej rodziny i tak sprawdź raz każdą
 funkcję i porównaj źródło ostatniej zmiany w panelu z samym
@@ -80,10 +83,12 @@ Tuya (Smart Life) i które obsługują lokalny protokół Tuya, np. z tymi
 modelami Rotenso: Roni, Elis, Teta, Luve, Fresh, Konsi i Kasai Pro Heat+.
 
 Każdy model może wymagać osobnego profilu urządzenia, bo ta sama funkcja
-może siedzieć w innym punkcie danych. Działający profil, z każdym zapisem
-sprawdzonym na urządzeniu, mają dwa modele:
+może siedzieć w innym punkcie danych. Działający profil, z głównymi zapisami
+sprawdzonymi na urządzeniu, mają dwa modele:
 
-- **Fresh** (`AC-like-Fresh`, protokół 3.3): kanały z tabeli wyżej.
+- **Fresh** (`AC-like-Fresh`, protokół 3.3): kanały z tabeli wyżej. Eco i
+  tryb snu są tylko w panelu (eco może dostać kanał SUPLA w S7); „ciche
+  komendy” w S7 wysyłają każdą komendę bez sygnału dźwiękowego.
 - **Teta** (`AC-like-Teta`, protokół 3.5): termostat (włącz/wyłącz, tryb,
   temperatura zadana 16–31 °C co 1 °C, harmonogram tygodniowy), termometr,
   suwaki wentylatora i wachlowania, przełącznik eco i suwak trybu cichego.

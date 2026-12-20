@@ -21,7 +21,10 @@ from gateway.profiles import (
     parse_profile,
     validate_profile,
     with_channel_choices,
+    with_quiet_commands,
 )
+from gateway.profiles.library import hex_flags
+from gateway.profiles.matching import match_profile
 from gateway.registry import AllocationStatus, ChannelAllocation
 from gateway.registry.channels import assign_extra_channels, extra_channels_of
 from gateway.registry.config import TransportKind
@@ -56,10 +59,11 @@ def test_shipped_test_profile_is_valid_and_matches_the_simulated_schema() -> Non
             "minimum": -20,
             "maximum": 60,
         },
-        "mode": {
+        "mode": {  # writable in the profile, but only a hypothesis: marked in the panel
             "access": "read_only",
             "type": "enum",
             "values": ["cool", "heat", "dry", "fan", "auto"],
+            "unconfirmed": True,
         },
     }
 
@@ -232,16 +236,32 @@ def test_fresh_profile_capabilities_are_pinned() -> None:
             "values": ["off", "low", "medium", "high", "auto"],
         },
         "features.humidity_current": {"access": "read_only", "type": "integer"},
+        # seen in the capture session of 2026-12-20: a panel tile, no channel
+        "features.sleep": {
+            "access": "read_only",
+            "type": "enum",
+            "values": ["off", "standard", "elderly", "child"],
+            "local_only": True,
+        },
+        # bit 0x0001 of DP 123, seen in two capture sessions: a panel switch
+        "features.eco": {"access": "writable", "type": "boolean", "local_only": True},
         # hidden hypotheses from tuya-local: no tile, no channel
         "features.fault_code": {"access": "hidden", "type": "integer"},
         "features.filter_dirty": {"access": "hidden", "type": "boolean"},
         "features.fresh_filter_dirty": {"access": "hidden", "type": "boolean"},
-        "features.sleep": {
-            "access": "hidden",
-            "type": "enum",
-            "values": ["off", "standard", "elderly", "child"],
+        **{
+            f"features.{name}": {"access": "hidden", "type": "boolean"}
+            for name in (
+                "cleaning",
+                "light",
+                "beep",
+                "uv",
+                "auto_brightness",
+                "anti_mould",
+                "anti_frost",
+                "gentle_wind",
+            )
         },
-        "features.eco": {"access": "hidden", "type": "string"},
     }
 
 
@@ -455,3 +475,151 @@ def test_teta_hypotheses_use_their_own_dps() -> None:
     assert (
         "features.quiet" in profile.datapoints
     )  # what T1 saw stays until a session says otherwise
+
+
+# --- bit functions (mask) and quiet commands ------------------------------------------------
+
+
+def _bits(quiet: dict[str, Any] | None = None, **extra: Any) -> Any:
+    profile: dict[str, Any] = {"id": "test-bits", "model_family": "simulated"}
+    if quiet is not None:
+        profile["quiet_command"] = quiet
+    datapoints: dict[str, Any] = {
+        "power": {"dp": "1", "type": "boolean", "writable": True, "confidence": "device_schema"},
+        "features.eco": {
+            "dp": "8",
+            "type": "boolean",
+            "mask": "0001",
+            "writable": True,
+            "confidence": "device_read",
+        },
+        "features.beep": {
+            "dp": "8",
+            "type": "boolean",
+            "mask": "0010",
+            "writable": False,
+            "hidden": True,
+            "confidence": "hypothesis",
+        },
+        **extra,
+    }
+    return parse_profile(
+        {"schema_version": 1, "profile": profile, "datapoints": datapoints}, "test-bits"
+    )
+
+
+def test_a_bit_function_reads_its_bit_and_writes_only_that_bit() -> None:
+    profile = _bits()
+    assert profile.state_from_dps({"8": "0089"}) == {"features.eco": True}
+    assert profile.state_from_dps({"8": "0088"}) == {"features.eco": False}
+    assert profile.state_from_dps({"8": "zz"}) == {}
+    assert profile.state_from_dps({"8": 137}) == {}
+    assert profile.dps_from_changes({"features.eco": True}, {"8": "0098"}) == {"8": "0099"}
+    assert profile.dps_from_changes({"features.eco": False}, {"8": "00FF"}) == {"8": "00FE"}
+    assert profile.dps_from_changes({"features.eco": True}, {"8": "8"}) == {"8": "9"}
+    # without a known DP value nothing is guessed
+    assert profile.dps_from_changes({"features.eco": True}) == {}
+    assert profile.dps_from_changes({"features.eco": True}, {"8": "x"}) == {}
+    assert validate_profile(profile) == []
+
+
+def test_quiet_commands_add_the_bit_only_when_the_setting_is_on() -> None:
+    profile = _bits({"function": "features.beep", "value": False})
+    assert profile.quiet_command == ("features.beep", False)
+    assert profile.dps_from_changes({"power": True}, {"8": "0098"}) == {"1": True}
+    quiet = with_quiet_commands(profile, True)
+    assert quiet.dps_from_changes({"power": True}, {"8": "0098"}) == {"1": True, "8": "0088"}
+    # together with an eco change: one value with both bits
+    assert quiet.dps_from_changes({"features.eco": True}, {"8": "0098"}) == {"8": "0089"}
+    assert quiet.dps_from_changes({"power": True}) == {"1": True}  # DP 8 not known yet
+    assert with_quiet_commands(quiet, True) is quiet
+    assert with_quiet_commands(_bits(), True) == _bits()  # no quiet_command: unchanged
+
+
+def test_quiet_command_on_a_plain_boolean_sends_the_value() -> None:
+    plain = {"dp": "9", "type": "boolean", "writable": False, "confidence": "device_read"}
+    profile = _bits({"function": "features.mute", "value": True}, **{"features.mute": plain})
+    assert with_quiet_commands(profile, True).dps_from_changes({"power": True}) == {
+        "1": True,
+        "9": True,
+    }
+
+
+@pytest.mark.parametrize(
+    ("quiet", "extra", "field"),
+    [
+        ({"function": "features.none", "value": False}, {}, "profile.quiet_command.function"),
+        (
+            {"function": "features.level", "value": False},
+            {
+                "features.level": {
+                    "dp": "9",
+                    "type": "integer",
+                    "writable": False,
+                    "confidence": "device_read",
+                }
+            },
+            "profile.quiet_command.function",
+        ),
+        (
+            None,
+            {
+                "features.bad": {
+                    "dp": "9",
+                    "type": "integer",
+                    "mask": "01",
+                    "writable": False,
+                    "confidence": "device_read",
+                }
+            },
+            "datapoints.features.bad.mask",
+        ),
+        (
+            None,
+            {
+                "features.zero": {
+                    "dp": "9",
+                    "type": "boolean",
+                    "mask": "00",
+                    "writable": False,
+                    "confidence": "device_read",
+                }
+            },
+            "datapoints.features.zero.mask",
+        ),
+    ],
+)
+def test_bad_masks_and_quiet_commands_reject_the_profile(
+    quiet: dict[str, Any] | None, extra: dict[str, Any], field: str
+) -> None:
+    with pytest.raises(ProfileError) as caught:
+        _bits(quiet, **extra)
+    assert [issue.field for issue in caught.value.issues] == [field]
+
+
+def test_hex_flags_and_profile_matching_of_a_bit_function() -> None:
+    assert hex_flags("0088") == 0x88
+    assert hex_flags("") is None
+    assert hex_flags("0" * 17) is None
+    assert hex_flags(True) is None
+    results = {
+        item.function: item.result
+        for item in match_profile(_bits(), {"1": True, "8": "0088"}).functions
+    }
+    assert results["features.eco"] == "match"
+    different = match_profile(_bits(), {"1": True, "8": 5}).functions
+    assert {item.function: item.result for item in different}["features.eco"] == "different"
+
+
+def test_only_a_function_below_level_1_is_marked_unconfirmed() -> None:
+    weak = DatapointMapping("mode", "4", "enum", True, "hypothesis", values={"cool": "cool"})
+    assert weak.capability()["unconfirmed"] is True
+    for mapping in (
+        DatapointMapping("features.humidity", "18", "integer", False, "device_schema"),
+        DatapointMapping(
+            "features.sleep", "105", "enum", False, "device_read", values={"off": "off"}
+        ),
+        DatapointMapping("power", "1", "boolean", True, "device_read"),
+        DatapointMapping("features.x", "9", "boolean", False, "hypothesis", hidden=True),
+    ):
+        assert "unconfirmed" not in mapping.capability(), mapping.function

@@ -99,6 +99,7 @@ from gateway.profiles.library import (
     parse_profile,
     validate_profile,
     with_channel_choices,
+    with_quiet_commands,
 )
 from gateway.registry.channels import (
     EXTRA_CHANNEL_STORE_FAILED,
@@ -314,6 +315,8 @@ class DeviceConfigView:
     supla_channel_room: dict[str, int] | None = None
     """Room for extra channels in the range: ``total``, ``used``, ``free``;
     ``None`` while the device has no range."""
+    quiet_commands: bool | None = None
+    """The panel setting "quiet commands"; ``None`` when the profile has no ``quiet_command``."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -331,6 +334,7 @@ class DeviceConfigView:
             "file_name": self.file_name,
             "supla_channels": [dict(item) for item in self.supla_channels],
             "supla_channel_room": self.supla_channel_room,
+            "quiet_commands": self.quiet_commands,
             "paused_until": self.paused_until,
             "dp_change": self.dp_change,
         }
@@ -992,6 +996,7 @@ class CoreRuntime:
                 file_name=self._renamed_from(device),
                 supla_channels=self._channel_choices(device),
                 supla_channel_room=self._room_dict(device.device_id),
+                quiet_commands=self._quiet_setting(device),
                 paused_until=self._paused_until(device.device_id),
                 dp_change=self.dp_change(device.device_id),
             )
@@ -1426,8 +1431,37 @@ class CoreRuntime:
     # --- SUPLA channels of the extras (panel choice over ``local_only``) ------------------
 
     def _chosen(self, device_id: str, profile: DeviceProfile) -> DeviceProfile:
-        """The profile with the device's SUPLA channel choices from the panel."""
-        return with_channel_choices(profile, self.device_settings.supla_channels(device_id))
+        """The profile with the device's panel choices: SUPLA channels and quiet commands."""
+        settings = self.device_settings
+        chosen = with_channel_choices(profile, settings.supla_channels(device_id))
+        return with_quiet_commands(chosen, settings.quiet_commands(device_id))
+
+    def _quiet_setting(self, device: DeviceConfig) -> bool | None:
+        profile = self._library().profiles().get(device.profile_id)
+        if profile is None or profile.quiet_command is None:
+            return None
+        return self.device_settings.quiet_commands(device.device_id)
+
+    async def set_quiet_commands(self, device_id: str, enabled: bool) -> DeviceConfigView:
+        """Every write of the device carries the profile's no-beep value, or not.
+
+        Kept in ``data/device-settings.json``; the running device is rebuilt
+        with the setting (a short reconnect, the channels stay).
+        """
+        device = self._devices.get(device_id)
+        if device is None:
+            raise UnknownDeviceError(f"device {device_id} is not configured")
+        if self._quiet_setting(device) is None:
+            issue = ValidationIssue("quiet_command", "a profile with quiet_command")
+            raise CoreValidationError(issue.render(), [issue])
+        settings = self.device_settings
+        try:
+            await self.writer.run(lambda: settings.set_quiet_commands(device_id, enabled))
+        except OSError as error:
+            raise StorageError(f"device {device_id} quiet commands not saved: {error}") from None
+        await self._rebuild_channels(device)
+        LOG.info("device quiet commands device=%s enabled=%s", device_id, str(enabled).lower())
+        return self._view(device_id)
 
     def _room(self, device_id: str) -> FeatureRoom | None:
         """Room for extra channels in the device's range (``None`` without a range)."""

@@ -910,6 +910,19 @@ async def set_supla_channel(request: web.Request) -> web.StreamResponse:
     return json_response(_device_dict(context, device_id), context.redaction)
 
 
+async def set_quiet_commands(request: web.Request) -> web.StreamResponse:
+    """Every write of the device with or without the profile's no-beep value."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _configured(context, device_id)
+    body = await read_json(request)
+    enabled = body.get("enabled")
+    if not isinstance(enabled, bool):
+        raise ApiError(422, "validation_error", "enabled")
+    await context.core.set_quiet_commands(device_id, enabled)
+    return json_response(_device_dict(context, device_id), context.redaction)
+
+
 async def pause_device(request: web.Request) -> web.StreamResponse:
     """The gateway leaves the unit to another client for ``minutes`` (``null``: back now)."""
     context = _context(request)

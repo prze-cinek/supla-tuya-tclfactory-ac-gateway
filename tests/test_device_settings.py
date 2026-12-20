@@ -206,3 +206,46 @@ def test_a_choice_that_cannot_be_saved_is_not_kept(
         settings.set_supla_channel("test-ac-2", "features.eco", True)
     assert settings.supla_channels("test-ac-1") == {"features.light": True}
     assert settings.supla_channels("test-ac-2") == {}
+
+
+def test_quiet_commands_survive_a_restart_and_forget_drops_them(tmp_path: Path) -> None:
+    settings = store(tmp_path)
+    assert settings.quiet_commands("test-ac-1") is False
+    settings.set_quiet_commands("test-ac-1", True)
+    again = store(tmp_path)
+    assert again.quiet_commands("test-ac-1") is True
+    document = json.loads((tmp_path / SETTINGS_FILE).read_text(encoding="utf-8"))
+    assert document["devices"]["test-ac-1"] == {"quiet_commands": True}
+    again.set_quiet_commands("test-ac-1", False)
+    assert json.loads((tmp_path / SETTINGS_FILE).read_text(encoding="utf-8"))["devices"] == {}
+    again.set_quiet_commands("test-ac-1", True)
+    again.forget("test-ac-1")
+    assert store(tmp_path).quiet_commands("test-ac-1") is False
+    with pytest.raises(ValueError, match="unusable device id"):
+        again.set_quiet_commands("../x", True)
+
+
+def test_a_quiet_setting_that_cannot_be_saved_is_not_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = store(tmp_path)
+    settings.set_quiet_commands("test-ac-1", True)
+
+    def broken(path: Path, data: bytes) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("gateway.device_settings.write_atomic", broken)
+    with pytest.raises(OSError):
+        settings.set_quiet_commands("test-ac-1", False)
+    assert settings.quiet_commands("test-ac-1") is True
+    with pytest.raises(OSError):
+        settings.set_quiet_commands("test-ac-2", True)
+    assert settings.quiet_commands("test-ac-2") is False
+
+
+def test_a_quiet_value_other_than_true_in_the_file_is_off(tmp_path: Path) -> None:
+    (tmp_path / SETTINGS_FILE).write_text(
+        json.dumps({"format": 1, "devices": {"test-ac-1": {"quiet_commands": "yes"}}}),
+        encoding="utf-8",
+    )
+    assert store(tmp_path).quiet_commands("test-ac-1") is False

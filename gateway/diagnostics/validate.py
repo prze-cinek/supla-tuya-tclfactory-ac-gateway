@@ -84,7 +84,7 @@ def snapshot_issues(profile: DeviceProfile, snapshot: Snapshot) -> list[Validati
                 ValidationIssue(f"datapoints.{name}", "a model value for the snapshot DP values")
             )
             continue
-        back = profile.dps_from_changes({name: state[name]})
+        back = profile.dps_from_changes({name: state[name]}, dps)
         if any(not same_dp_value(back.get(dp), dps[dp]) for dp in wanted):
             issues.append(
                 ValidationIssue(f"datapoints.{name}", "snapshot values that map DP->model->DP")

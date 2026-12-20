@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "device-profile.schema.json",
   "title": "Device profile (contract C2, schema version 1)",
-  "$comment": "Owner: U1 u1-foundation-skeleton (U4 from then on). Extension from BR4.2: optional profile.test_only (default false). Extensions of U3 (BR8.1, BR8.3, backward compatible): type composite with dps (at least two DP numbers) and values mapping each model value to the full set of DP values, dp not required for composite; optional profile.diagnostic_only (default false). A function is writable in Capabilities only with confidence device_read, device_schema or device_confirmed_change (levels 1-3, FR3.5); otherwise read_only, and hidden when dp is null (or dps is empty). scale is a power of ten: model value = DP value / 10^scale.",
+  "$comment": "Owner: U1 u1-foundation-skeleton (U4 from then on). Extension from BR4.2: optional profile.test_only (default false). Extensions of U3 (BR8.1, BR8.3, backward compatible): type composite with dps (at least two DP numbers) and values mapping each model value to the full set of DP values, dp not required for composite; optional profile.diagnostic_only (default false). A function is writable in Capabilities only with confidence device_read, device_schema or device_confirmed_change (levels 1-3, FR3.5); otherwise read_only, and hidden when dp is null (or dps is empty). scale is a power of ten: model value = DP value / 10^scale. Optional mask (boolean only, backward compatible): one switch in a hex string DP of flags.",
   "type": "object",
   "required": ["schema_version", "profile", "datapoints"],
   "properties": {
@@ -22,6 +22,16 @@
           "type": "boolean",
           "default": false,
           "description": "true only for the simulated test profile; such a profile works only with GATEWAY_TRANSPORT=fake."
+        },
+        "quiet_command": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["function", "value"],
+          "properties": {
+            "function": {"type": "string", "pattern": "^features\\.[a-z0-9_]+$"},
+            "value": {"type": "boolean"}
+          },
+          "description": "A boolean function of this profile (a bit of a flags DP, the beep) and the value that silences the device. Used only when the panel setting quiet commands of the device is on: every write of the gateway then carries this value. Optional."
         },
         "diagnostic_only": {
           "type": "boolean",
@@ -88,6 +98,11 @@
         "hidden": {
           "type": "boolean",
           "description": "true: the DP is recorded for later (an energy counter, a power reading); the function is hidden: no state, no SUPLA channel, no panel tile. Optional, false by default."
+        },
+        "mask": {
+          "type": "string",
+          "pattern": "^[0-9A-Fa-f]{1,16}$",
+          "description": "boolean only: the function is the bits of this hex mask in a DP that holds a hex string of flags (DP 123 of family B, \"0088\"). true when every bit is set; a write changes only these bits of the last known value and sends the whole value. Optional."
         },
         "local_only": {
           "type": "boolean",

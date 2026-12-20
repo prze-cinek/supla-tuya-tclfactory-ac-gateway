@@ -39,23 +39,41 @@
 #   DP 113/114 alone work.
 # - turbo is the fan speed strong and quiet is the fan speed mute (DP 5),
 #   both already in fan_speed (author's check).
-# Left out: eco (UNVERIFIED, DP 123 "0088"/"0089" changed the same way for
-# eco on and for quiet, which the author says turned eco off; probably a bit
-# field), i_feel (only in the remote, not visible locally) and fresh (no DP of
+# - sleep (DP 105, local_only): the capture session of 2026-12-20 (Smart
+#   Life): sleep on set DP 105 "off" -> "normal", sleep off set it back to
+#   "off", with no other DP of its own. Seen in local reads only
+#   (device_read, no gateway write), so a panel tile without a SUPLA
+#   channel. The values "old" and "child" come from tuya-local, not seen.
+# - eco (DP 123 bit 0x0001, local_only): DP 123 is a hex string of flags
+#   ("0088"); P1 saw "0088" -> "0089" for eco on (and the same change for
+#   quiet, which the author says turned eco off), and the capture session of
+#   2026-12-20 (Smart Life) saw it for eco on and DP 123 back at "0088" one
+#   second after the eco off step. A write changes only this bit of the
+#   last read value (mask). device_read: no gateway write checked yet.
+# Left out: i_feel (only in the remote, not visible locally) and fresh (no DP of
 # its own; it is DP 102 = off, see features.fresh_fan). DP 116 and DP 134
 # change by themselves (counter and clock).
 # Hidden hypotheses (docs/research/dps-evidence-table.md, second comparison
 # with tuya-local, 2026-12-18): no tile and no SUPLA channel, only a name in
 # the raw DPS table of S5 until a capture session confirms them. DP 20 fault
 # code (a bit field, 0 = no fault), DP 131 dirty filter, DP 103 dirty
-# fresh-air filter, DP 105 sleep mode. Eco is probably bit 0x0001 of DP 123
-# (P1 saw "0088" -> "0089"); a profile cannot describe a bit of a DP yet, so
-# features.eco names the whole DP 123 (a string) and stays hidden.
+# fresh-air filter. The other bits of DP 123 from tuya-local (Royal Clima
+# Fresh, same DP set): 0x0004 evaporator cleaning, 0x0008 display (light),
+# 0x0010 sound (beep), 0x0020 UV, 0x0080 adaptive display brightness,
+# 0x0100 anti-mould, 0x1000 frost protection, 0x8000 gentle wind; "0088"
+# fits display and adaptive brightness on.
+# quiet_command: with the panel setting "quiet commands" on, every write of
+# the gateway also clears the sound bit (features.beep = false), so the unit
+# should not beep. UNVERIFIED: the bit already reads 0 while the unit beeps,
+# so the author's test decides whether it helps.
 schema_version: 1
 profile:
   id: AC-like-Fresh
   display_name: Air conditioner family B (mode as enum)
   model_family: family-b
+  quiet_command:
+    function: features.beep
+    value: false
 datapoints:
   power:
     dp: "1"
@@ -161,17 +179,82 @@ datapoints:
     dp: "105"
     type: enum
     writable: false
-    hidden: true
+    local_only: true
     values:
       "off": "off"
       standard: normal
       elderly: old
       child: child
-    confidence: hypothesis
-    physical_confirmation: none
+    confidence: device_read
+    physical_confirmation: read
   features.eco:
     dp: "123"
-    type: string
+    type: boolean
+    mask: "0001"
+    writable: true
+    local_only: true
+    confidence: device_read
+    physical_confirmation: read
+  features.cleaning:
+    dp: "123"
+    type: boolean
+    mask: "0004"
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.light:
+    dp: "123"
+    type: boolean
+    mask: "0008"
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.beep:
+    dp: "123"
+    type: boolean
+    mask: "0010"
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.uv:
+    dp: "123"
+    type: boolean
+    mask: "0020"
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.auto_brightness:
+    dp: "123"
+    type: boolean
+    mask: "0080"
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.anti_mould:
+    dp: "123"
+    type: boolean
+    mask: "0100"
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.anti_frost:
+    dp: "123"
+    type: boolean
+    mask: "1000"
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.gentle_wind:
+    dp: "123"
+    type: boolean
+    mask: "8000"
     writable: false
     hidden: true
     confidence: hypothesis

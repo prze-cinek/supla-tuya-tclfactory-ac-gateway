@@ -41,14 +41,14 @@ przypuszczenie.
 | B | 101 | — | int (inferred) | — | `0` | UNVERIFIED | `device_read` |
 | B | 102 | — | string (inferred) | — | `"low"` | wentylator świeżego powietrza; sesja P1: `off`, `low`, `mid`, `strong`, `auto` z pilota; `off` przy wyłączonym klimatyzatorze | `device_confirmed_change` (zapis bramki 2026-12-19) |
 | B | 103 | — | bool (inferred) | — | `false` | UNVERIFIED | `device_read` |
-| B | 105 | — | string (inferred) | — | `"off"` | inna funkcja (HYPOTHESIS) | `device_read` |
+| B | 105 | — | string (inferred) | — | `"off"` | tryb snu; sesja capture 2026-12-20 (Smart Life): `"normal"` = włączony, `"off"` = wyłączony | `device_read` |
 | B | 110 | — | int (inferred) | — | `21107327` | HYPOTHESIS (tuya-local): `markbit`, mapa bitowa funkcji urządzenia; bit 11 „statystyka mocy” = 0 w tym urządzeniu | `device_read` |
 | B | 113 | — | string (inferred) | — | `"0"` | swing poziomy; sesja P1 i sprawdzenie autora: `"1"` = włączony, `"0"` = wyłączony | `device_confirmed_change` (zapis bramki 2026-12-19) |
 | B | 114 | — | string (inferred) | — | `"0"` | swing pionowy; sesja P1 i sprawdzenie autora: `"1"` = włączony, `"0"` = wyłączony | `device_confirmed_change` (zapis bramki 2026-12-19) |
 | B | 116 | — | int (inferred) | — | `5316` | FACT (sesja energii 2026-12-17): zmienia się co 2 minuty, spada i rośnie, śledzi obciążenie (73 wyłączony, 33048 grzanie); to nie licznik narastający. HYPOTHESIS: moc w 0,1 W, być może średnia z poprzednich 2 minut | `device_read` |
 | B | 119 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
 | B | 120 | — | string (inferred) | — | `"off"` | inna funkcja (HYPOTHESIS) | `device_read` |
-| B | 123 | — | string (inferred) | — | `"0089"` | UNVERIFIED | `device_read` |
+| B | 123 | — | string (inferred) | — | `"0089"` | maska bitów opcji; bit `0x0001` = eco (sesje P1 i 2026-12-20, w profilu jako `mask`); bit `0x0010` = sygnał dźwiękowy (tuya-local, `quiet_command`) | `device_read` |
 | B | 125 | — | string (inferred) | — | `"great"` | inna funkcja, np. jakość powietrza (HYPOTHESIS) | `device_read` |
 | B | 126 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
 | B | 127 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
@@ -87,10 +87,19 @@ przypuszczenie.
   pionowy to DP 114 (`"0"`/`"1"`); DP 133 to wspólny stan (0/1/2), którego
   bramka nie zapisuje. Turbo to prędkość wentylatora `strong`, a quiet to
   `mute` (DP 5).
-- UNVERIFIED: eco. DP 123 zmienił się z `"0088"` na `"0089"` przy włączeniu
-  eco i tak samo przy quiet, który według autora wyłączył eco; to raczej pole
-  bitowe. Potrzebna krótka sesja `--steps eco,quiet` (włącz pilotem, wyłącz w
-  Smart Life).
+- `FACT` (sesje P1 i 2026-12-20): eco to bit `0x0001` w DP 123. P1: DP 123
+  zmienił się z `"0088"` na `"0089"` przy włączeniu eco i tak samo przy
+  quiet, który według autora wyłączył eco. Sesja z 2026-12-20 (Smart Life):
+  eco włączone razem z klimatyzatorem dało DP 123 `"0088"` → `"0089"` (oraz
+  DP 1 i DP 135 od zasilania); wyłączenie przyszło sekundę po oknie kroku,
+  bo następny krok zaczął się z DP 123 = `"0088"`. Profil opisuje go od
+  2026-12-20 maską (`mask: "0001"`): eco jest przełącznikiem w panelu
+  (`local_only`, `device_read`, zapis bramki jeszcze niesprawdzony).
+- `FACT` (sesja 2026-12-20, Smart Life): tryb snu to DP 105. Włączenie
+  (standardowy) ustawiło `"off"` → `"normal"`, wyłączenie z powrotem
+  `"off"`, bez innych DP poza tymi, które zmieniają się same (116, 134,
+  135). Profil ma go jako `features.sleep` z `local_only` (kafel w panelu,
+  bez kanału SUPLA), `device_read`, bez zapisu bramki.
 - I Feel działa tylko w pilocie (pilot wysyła swoje nastawy); lokalnie nie ma
   flagi, więc bramka go nie obsługuje.
 - Uwaga techniczna: na protokole 3.3 odczyt stanu bywa częściowy (np. tylko
@@ -159,7 +168,8 @@ urządzeniu autora: wszystko poniżej to `HYPOTHESIS`.
   wartości.
 - `HYPOTHESIS`: DP 20 to kod błędu (pole bitowe, 0 = brak błędu); DP 131
   brudny filtr, DP 103 brudny filtr świeżego powietrza; DP 105 tryb snu
-  (`off`, `normal`, `old`, `child`). Profil ma je jako funkcje ukryte
+  (`off`, `normal`, `old`, `child`; sesja z 2026-12-20 potwierdziła `off` i
+  `normal`, zob. wyżej). Profil ma DP 20, 131 i 103 jako funkcje ukryte
   (`hidden: true`, `hypothesis`): bez kafla i kanału SUPLA, ale z nazwą w
   tabeli surowych DP (S5).
 - `HYPOTHESIS`: DP 126 i 127 to położenie żaluzji pionowej i poziomej
@@ -171,6 +181,32 @@ urządzeniu autora: wszystko poniżej to `HYPOTHESIS`.
 - Jak to sprawdzić: kreator `capture` (discover) z krokami eco, light, beep,
   cleaning, gentle_wind i sleep pokaże, który bit DP 123 i który DP zmienia
   się z każdą funkcją.
+
+### Royal Clima Fresh z tuya-local (2026-12-20)
+
+Plik `royalclima_fresh_climate.yaml` z tuya-local (Royal Clima Fresh Full
+DC EU Inverter, ten sam zestaw DP co rodzina B) opisuje DP 123 jako napis
+szesnastkowy z flagami (`type: hex`) z maskami: `0x0001` eco, `0x0004`
+czyszczenie parownika, `0x0008` wyświetlacz, `0x0010` dźwięk, `0x0020` UV,
+`0x0080` automatyczna jasność wyświetlacza, `0x0100` ochrona przed
+pleśnią, `0x1000` ochrona przed zamarzaniem, `0x8000` łagodny nawiew. Te
+same maski ma `rotenso_ronix_heatpump.yaml` (Roni X). Poza tym plik
+powtarza znane hipotezy: DP 105 tryb snu (`off`, `normal`, `old`,
+`child`), DP 113/114 wachlowanie z wartościami `2`–`4`, DP 126/127
+położenie żaluzji, DP 130 temperatura eco, DP 132 `hot_cool`, DP 101 PM2.5
+(opcjonalnie), DP 116 moc ze współczynnikiem 30.
+
+- `FACT`: eco to bit `0x0001` (zgodne z sesjami P1 i 2026-12-20); profil
+  ma go jako `features.eco` z `mask: "0001"`.
+- `HYPOTHESIS`: pozostałe bity są w profilu jako ukryte funkcje z maską
+  (`features.cleaning`, `light`, `beep`, `uv`, `auto_brightness`,
+  `anti_mould`, `anti_frost`, `gentle_wind`); kreator capture ma kroki
+  light, beep, cleaning i gentle_wind.
+- UNVERIFIED: ciche komendy. Profil ma `quiet_command` (bit `0x0010`
+  wyczyszczony w każdym zapisie, gdy ustawienie panelu jest włączone). Bit
+  sygnału czyta się już jako 0 (`"0088"`), a klimatyzator i tak piszczy,
+  więc dopiero test autora pokaże, czy wysłanie flag z wyłączonym dźwiękiem
+  w tym samym pakiecie co komenda go wycisza.
 
 ### Sesja energii (2026-12-17)
 

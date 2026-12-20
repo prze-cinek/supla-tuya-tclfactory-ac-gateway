@@ -18,6 +18,7 @@ from gateway.profiles.library import (
     parse_profile,
     validate_profile,
     with_channel_choices,
+    with_quiet_commands,
 )
 
 __all__ = [
@@ -38,4 +39,5 @@ __all__ = [
     "parse_profile",
     "validate_profile",
     "with_channel_choices",
+    "with_quiet_commands",
 ]

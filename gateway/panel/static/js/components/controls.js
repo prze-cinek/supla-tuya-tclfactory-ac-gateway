@@ -434,12 +434,13 @@ export function createToggleButton(i18n, options) {
 }
 
 /**
- * A value of a function without evidence 1-3: the value and "niepotwierdzona" (BR4.2).
+ * A read-only value; "niepotwierdzona" (BR4.2) only for a function without evidence 1-3.
  * @param {I18n} i18n
  * @param {string} label
  * @param {string} [iconName]
+ * @param {boolean} [unconfirmed]
  */
-export function createReadOnlyValue(i18n, label, iconName) {
+export function createReadOnlyValue(i18n, label, iconName, unconfirmed = false) {
   const value = h("span", { class: "readonly-value" });
   const el = h(
     "p",
@@ -447,7 +448,7 @@ export function createReadOnlyValue(i18n, label, iconName) {
     iconName ? h("span", { class: "readonly-icon" }, icon(iconName)) : null,
     h("span", { class: "readonly-label", text: label }),
     value,
-    h("span", { class: "badge badge-muted", text: i18n.t("value.unconfirmed") }),
+    unconfirmed ? h("span", { class: "badge badge-muted", text: i18n.t("value.unconfirmed") }) : null,
   );
   return {
     el,

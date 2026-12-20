@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from gateway.diagnostics.capture_engine import dp_key
-from gateway.profiles.library import COMPOSITE, DatapointMapping, DeviceProfile
+from gateway.profiles.library import COMPOSITE, DatapointMapping, DeviceProfile, hex_flags
 
 MATCH = "match"
 DIFFERENT = "different"
@@ -87,6 +87,10 @@ def _number(value: Any) -> bool:
 
 def _check_single(mapping: DatapointMapping, value: Any) -> tuple[str, str]:
     kind = mapping.type
+    if mapping.mask is not None:
+        if hex_flags(value) is None:
+            return DIFFERENT, "expected a hex string of flags"
+        return MATCH, ""
     if kind == "boolean":
         return (MATCH, "") if isinstance(value, bool) else (DIFFERENT, "expected true/false")
     if kind == "string":

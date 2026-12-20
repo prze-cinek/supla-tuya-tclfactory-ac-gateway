@@ -61,7 +61,7 @@ WSL: zob. punkt 8 w `docs/user/install.pl.md`.
 | S1 Logowanie | wpisujesz hasło panelu |
 | S2 Sterowanie | jeden kafel na klimatyzator: nazwa i stan połączenia, okrągły przycisk zasilania (pod nim „włączone”/„wyłączone”), temperatura w pomieszczeniu, tryb jako kolorowa plakietka i −/+ dla temperatury zadanej; włączony kafel ma kolor swojego trybu, wyłączony jest szary; gdy działa harmonogram SUPLA, linijka z jego następną zmianą („o 22:00 → Chłodzenie 26,0 °C”, kropka w kolorze programu) |
 | Tryb TV | kafle sterowania w dużym rozmiarze, na telewizor i jego pilota: zasilanie, −/+ i tryby, które profil może zapisać, bez diagnostyki; „Tryb TV” w S2 albo adres `#/tv` (zob. sekcja 6) |
-| S3 Urządzenie | ostrzeżenie „Klimatyzator zmienił zestaw danych”, gdy zgłasza inne DP albo inny protokół niż wcześniej (opis niżej); pełne sterowanie: karta główna z temperaturą w pomieszczeniu, trybem, temperaturą zadaną (−/+ i suwak) i przyciskiem zasilania; karta „Ustawienia” z trybem, wentylatorem, wachlowaniem i innymi wyborami, na które pozwala profil, z podświetlonym wybranym; karta „Funkcje i odczyty” z przełącznikami i wartościami niepotwierdzonymi (oznaczonymi); karta „Historia temperatury” (opis niżej); karta „Harmonogram SUPLA” z podglądem harmonogramu tygodniowego tylko do odczytu (działa albo tryb ręczny, program teraz, tydzień) |
+| S3 Urządzenie | ostrzeżenie „Klimatyzator zmienił zestaw danych”, gdy zgłasza inne DP albo inny protokół niż wcześniej (opis niżej); pełne sterowanie: karta główna z temperaturą w pomieszczeniu, trybem, temperaturą zadaną (−/+ i suwak) i przyciskiem zasilania; karta „Ustawienia” z trybem, wentylatorem, wachlowaniem i innymi wyborami, na które pozwala profil, z podświetlonym wybranym; karta „Funkcje i odczyty” z przełącznikami i wartościami tylko do odczytu (etykietę „niepotwierdzona” ma tylko wartość, dla której profil nie ma dowodu poziomu 1-3); karta „Historia temperatury” (opis niżej); karta „Harmonogram SUPLA” z podglądem harmonogramu tygodniowego tylko do odczytu (działa albo tryb ręczny, program teraz, tydzień) |
 | S4 Status | bezpieczeństwo panelu, połączenie z SUPLA Cloud, urządzenia z uwagami, ostatnie błędy |
 | S5 Diagnostyka | u góry „Nowe urządzenie” (S8); dalej dwie sekcje. „Cała bramka”: paczka dla zgłoszenia i „Kopia zapasowa bramki” (zaszyfrowana kopia `data/`, zob. [eksploatacja](operations.pl.md)). „Urządzenie”: urządzenia jako małe kafle ze stanem połączenia (urządzenie bez profilu mówi o tym i prowadzi do swojego kreatora); narzędzia dla wybranego urządzenia: stan urządzenia (S9) i kreator capture jako odkrywanie funkcji, weryfikacja odczytu, weryfikacja zapisu albo pomiar energii; jego surowe punkty danych na żywo, tylko odczyt |
 | S6 Kreator diagnostyczny | kreator capture, ten sam co `gateway capture`, z trybami; na końcu „Porównaj z profilem” (zob. `docs/user/device-discovery-and-capture.pl.md`) |
@@ -145,6 +145,14 @@ Warto wiedzieć:
   pozostałe dalej się włącza i wyłącza. Funkcja, którą profil chce mieć z
   kanałem, a dla której zabrakło miejsca, trafia do „Ostatnich błędów” w S1
   (`extra_channel_range_full`).
+- **Ciche komendy** (S7 „Ustawienia”, wymaga hasła panelu; tylko dla
+  profilu z `quiet_command`, np. `AC-like-Fresh`). „Wysyłaj komendy bez
+  sygnału dźwiękowego” sprawia, że każdy zapis bramki (panel i SUPLA)
+  czyści też bit sygnału w DP 123, w tym samym pakiecie. Domyślnie
+  wyłączone; wybór jest zapisany w `data/device-settings.json`, a
+  urządzenie raz łączy się ponownie. Nie sprawdzono jeszcze, czy
+  klimatyzator wtedy milknie: jeśli dalej piszczy, wyłącz opcję. API: `POST
+  /api/v1/devices/{id}/quiet-commands` z `{"enabled": true}` albo `false`.
 - **Wstrzymanie połączenia** (S7 „Ustawienia”, wymaga hasła panelu).
   Klimatyzator Tuya przyjmuje jedno połączenie lokalne naraz; „Wstrzymaj
   na” 15 min, 30 min, 1 h albo 2 h zwalnia je dla innego programu (bramki

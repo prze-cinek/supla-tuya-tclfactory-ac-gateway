@@ -52,7 +52,8 @@
           "minimum": {"type": "number"},
           "maximum": {"type": "number"},
           "step": {"type": "number"},
-          "local_only": {"type": "boolean", "description": "true: panel only, no SUPLA channel (the channel plan leaves it out)."}
+          "local_only": {"type": "boolean", "description": "true: panel only, no SUPLA channel (the channel plan leaves it out)."},
+          "unconfirmed": {"type": "boolean", "description": "true: visible, but the confidence of the function is below level 1 (device_read, device_schema, device_confirmed_change), so it stays read only; the panel marks its value as not confirmed."}
         }
       }
     },

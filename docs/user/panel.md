@@ -62,7 +62,7 @@ of the gateway keeps running. On Windows with WSL see section 8 of
 | S1 Login | type the panel password |
 | S2 Control | one tile per air conditioner: name and connection state, the round power button ("on"/"off" under it), room temperature, the mode as a coloured badge and −/+ for the target temperature; a unit that is on is tinted in the colour of its mode, a unit that is off is grey; while the SUPLA schedule runs, a line with its next change ("at 22:00 → Cooling 26.0 °C", the dot in the colour of the program) |
 | TV mode | the control tiles, large, for a TV and its remote: power, −/+ and the modes the profile can write, without diagnostics; "TV mode" on S2 or the address `#/tv` (see section 6) |
-| S3 Device | a warning "The air conditioner changed its data" when it reports other DPs or another protocol than before (see below); full control: a main card with the room temperature, the mode, the target temperature (−/+ and slider) and the power button; a card "Settings" with the mode, fan speed, swing and other choices the profile allows, the chosen one highlighted; a card "Functions and readings" with switches and the values that are not confirmed (marked); a card "Temperature history" (see below); a card "SUPLA schedule" with a read-only preview of the weekly schedule (running or manual mode, the program now, the week) |
+| S3 Device | a warning "The air conditioner changed its data" when it reports other DPs or another protocol than before (see below); full control: a main card with the room temperature, the mode, the target temperature (−/+ and slider) and the power button; a card "Settings" with the mode, fan speed, swing and other choices the profile allows, the chosen one highlighted; a card "Functions and readings" with switches and read-only values (a value is marked "not confirmed" only when the profile has no level 1-3 evidence for it); a card "Temperature history" (see below); a card "SUPLA schedule" with a read-only preview of the weekly schedule (running or manual mode, the program now, the week) |
 | S4 Status | panel security, SUPLA Cloud connection, devices with notes, recent errors |
 | S5 Diagnostics | at the top "New device" (S8); then two sections. "Whole gateway": the support bundle and "Gateway backup" (an encrypted backup of `data/`, see [operations](operations.md)). "Device": the devices as small tiles with their connection state (a device without a profile says so and links to its wizard); the tools for the chosen device: device health (S9) and the capture wizard as discover the functions, verify the reading, verify the writing or energy measurement; its raw data points live, read only |
 | S6 Diagnostic wizard | the capture wizard, the same as `gateway capture` with its modes; at the end "Compare with the profile" (see `docs/user/device-discovery-and-capture.md`) |
@@ -144,6 +144,14 @@ Good to know:
   free place)"); the others still turn on and off. A
   function that the profile wants on a channel but that finds no place is
   in "Recent errors" of S1 (`extra_channel_range_full`).
+- **Quiet commands** (S7 "Settings", needs a panel password; only for a
+  profile with `quiet_command`, such as `AC-like-Fresh`). "Send commands
+  without the beep" makes every write of the gateway (panel and SUPLA) also
+  clear the beep bit of DP 123, in the same packet. Off by default; the
+  choice is kept in `data/device-settings.json` and the device reconnects
+  once. Whether the unit then stays silent is not checked yet: if it still
+  beeps, turn the option off. API: `POST /api/v1/devices/{id}/quiet-commands`
+  with `{"enabled": true}` or `false`.
 - **Pause the connection** (S7 "Settings", needs a panel password). A Tuya
   unit takes one local connection at a time; "Pause for" 15 min, 30 min,
   1 h or 2 h frees it for another program (a test gateway, a capture on

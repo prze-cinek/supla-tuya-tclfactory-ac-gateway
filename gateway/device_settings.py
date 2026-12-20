@@ -6,7 +6,9 @@ mounted read-only, so the panel cannot change it there; a panel device keeps
 its name in the panel device file instead), the kind and version of its
 picture and ``supla``: which ``features.*`` get a SUPLA channel against the
 profile's ``local_only`` (``true`` a channel, ``false`` panel only; a
-function not listed follows the profile). The pictures are
+function not listed follows the profile) and ``quiet_commands``: ``true``
+when every write of the gateway to the device also sets the profile's
+``quiet_command`` bit (no beep), absent otherwise. The pictures are
 ``data/device-images/<id>.<png|jpg|svg>`` (0600).
 
 A file that cannot be read is moved aside and the settings start empty: a
@@ -73,12 +75,14 @@ class DeviceSettingsStore:
         self._names: dict[str, str] = {}
         self._images: dict[str, ImageInfo] = {}
         self._supla: dict[str, dict[str, bool]] = {}
+        self._quiet: set[str] = set()
         self.problem: str | None = None
 
     # --- reading ---------------------------------------------------------------------
 
     def load(self) -> None:
         self._names, self._images, self._supla = {}, {}, {}
+        self._quiet = set()
         if not self.path.exists():
             return
         try:
@@ -111,11 +115,14 @@ class DeviceSettingsStore:
                     }
                     if chosen:
                         self._supla[device_id] = chosen
+                if entry.get("quiet_commands") is True:
+                    self._quiet.add(device_id)
         except (OSError, ValueError) as error:
             aside = self.path.with_name(f"{SETTINGS_FILE}.broken")
             LOG.warning("device settings unusable, moved aside error=%s", error)
             self.problem = f"device settings unusable and moved to {aside.name}"
             self._names, self._images, self._supla = {}, {}, {}
+            self._quiet = set()
             with contextlib.suppress(OSError):
                 self.path.replace(aside)
 
@@ -128,6 +135,10 @@ class DeviceSettingsStore:
     def supla_channels(self, device_id: str) -> dict[str, bool]:
         """``features.*`` -> SUPLA channel yes/no chosen in the panel (a copy)."""
         return dict(self._supla.get(device_id, {}))
+
+    def quiet_commands(self, device_id: str) -> bool:
+        """``True`` when the device's writes carry the profile's no-beep bit."""
+        return device_id in self._quiet
 
     def image_bytes(self, device_id: str) -> tuple[bytes, str, str] | None:
         """``(data, content type, version)`` of the device's picture, or ``None``."""
@@ -175,6 +186,23 @@ class DeviceSettingsStore:
                 self._supla[device_id] = previous
             raise
 
+    def set_quiet_commands(self, device_id: str, enabled: bool) -> None:
+        """Turn the no-beep bit on every write of the device on or off."""
+        self._check_id(device_id)
+        had = device_id in self._quiet
+        if enabled:
+            self._quiet.add(device_id)
+        else:
+            self._quiet.discard(device_id)
+        try:
+            self._save()
+        except OSError:
+            if had:
+                self._quiet.add(device_id)
+            else:
+                self._quiet.discard(device_id)
+            raise
+
     def set_image(self, device_id: str, picture: Picture) -> ImageInfo:
         self._check_id(device_id)
         self.images.mkdir(mode=DIR_MODE, exist_ok=True)
@@ -198,9 +226,15 @@ class DeviceSettingsStore:
 
     def forget(self, device_id: str) -> None:
         """Drop the name, the picture and the channel choices of a removed device."""
-        had = device_id in self._names or device_id in self._images or device_id in self._supla
+        had = (
+            device_id in self._names
+            or device_id in self._images
+            or device_id in self._supla
+            or device_id in self._quiet
+        )
         self._names.pop(device_id, None)
         self._supla.pop(device_id, None)
+        self._quiet.discard(device_id)
         info = self._images.pop(device_id, None)
         if had:
             self._save()
@@ -222,6 +256,8 @@ class DeviceSettingsStore:
             devices.setdefault(device_id, {})["image"] = info.to_dict()
         for device_id, chosen in self._supla.items():
             devices.setdefault(device_id, {})["supla"] = dict(sorted(chosen.items()))
+        for device_id in self._quiet:
+            devices.setdefault(device_id, {})["quiet_commands"] = True
         document = {"format": FORMAT, "devices": dict(sorted(devices.items()))}
         data = json.dumps(document, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
         write_atomic(self.path, data)

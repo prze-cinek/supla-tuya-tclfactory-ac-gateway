@@ -25,7 +25,10 @@ repository root. Before a commit, run
    say about it and writes a merged copy to
    `data/diagnostics/proposal-<id>.yaml` (`profile_compare.py`).
 3. **Edit** `profiles/<id>.yaml` against `contracts/device-profile.schema.json`
-   (types `boolean`, `integer`, `enum`, `string`, `composite`). Put the
+   (types `boolean`, `integer`, `enum`, `string`, `composite`; a `boolean`
+   with `mask: "0001"` is one bit of a DP that holds a hex string of flags,
+   and `profile.quiet_command` names the bit that silences the unit for the
+   panel setting "quiet commands"). Put the
    evidence of every function in the header comment, as in
    `profiles/AC-like-Fresh.yaml`. No brand names in the id or keys, no device
    ids, keys, IP or MAC addresses.

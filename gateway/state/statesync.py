@@ -642,7 +642,7 @@ class StateSync:
         if supervisor is None or profile is None:
             self._end_pending(record, CommandStatus.DEVICE_OFFLINE)
             return
-        dps = profile.dps_from_changes(plan.to_write)
+        dps = profile.dps_from_changes(plan.to_write, record.raw.dps if record.raw else None)
         LOG.info(
             "batch write device=%s batch=%s fields=%s",
             record.device_id,

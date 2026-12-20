@@ -27,7 +27,10 @@ angielska to `docs/dev/how-to.md` i ma te same sekcje.
    `data/diagnostics/proposal-<id>.yaml` (`profile_compare.py`).
 3. **Popraw** `profiles/<id>.yaml` według
    `contracts/device-profile.schema.json` (typy `boolean`, `integer`, `enum`,
-   `string`, `composite`). Dowody każdej funkcji opisz w komentarzu na
+   `string`, `composite`; `boolean` z `mask: "0001"` to jeden bit DP, który
+   trzyma napis szesnastkowy z flagami, a `profile.quiet_command` wskazuje
+   bit wyciszający klimatyzator dla ustawienia panelu „ciche komendy”).
+   Dowody każdej funkcji opisz w komentarzu na
    początku pliku, jak w `profiles/AC-like-Fresh.yaml`. Bez nazw marek w
    identyfikatorze i kluczach, bez identyfikatorów urządzeń, kluczy, adresów
    IP i MAC.

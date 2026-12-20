@@ -13,10 +13,23 @@ tile); ``writable`` only when the profile marks it
 writable and its confidence is level 1-3 (``device_read``,
 ``device_schema``, ``device_confirmed_change``); otherwise ``read_only``.
 
+A visible function below level 1 (a profile that wants to write it on a
+weaker confidence) carries ``unconfirmed: true`` in its capability: the
+panel marks only such a value as not confirmed, not a read-only value of a
+level 1-3 function (humidity, sleep mode).
+
 ``local_only: true`` (``features.*`` only): the function has a state and a
 panel tile and can be set from the panel, but gets no SUPLA channel (a
 display light or a beep the SUPLA app does not need). The capability
 carries ``local_only: true``; the channel plan leaves it out.
+
+Bit functions: ``mask`` (a hex string such as ``"0001"``, ``boolean``
+only) describes one switch in a DP that holds a hex string of flags (DP 123
+of family B: ``"0088"``). A read gives ``true`` when every bit of the mask
+is set; a write changes only those bits of the last known DP value and
+sends the whole value with the same width and letter case, so the other
+flags stay as they were (``dps_from_changes`` with ``known``). Several
+bit functions of one DP in one write go out as one value.
 
 Composite functions (U3, BR8.1): ``type: composite`` describes a function
 by a set of several DPs (``dps``); ``values`` maps each model value to the
@@ -26,6 +39,13 @@ match leaves the function out of the state, with one warning per unknown
 set. A write sends the whole set (``write_dps``). The confidence and the
 access are those of the whole set. A set with other DPs than ``dps``, or
 two equal sets, reject the profile.
+
+``profile.quiet_command`` (``{function, value}``, optional) names a
+boolean function (a bit of DP 123, the beep) and the value that silences
+the device. Only when the panel setting "quiet commands" of the device is
+on (``DeviceProfile.quiet``, ``with_quiet_commands``), every write also
+carries that value; the bit is put into the DP value this write sends or
+into the last known one. Without a known DP value nothing extra is sent.
 
 ``profile.diagnostic_only`` (U3, BR8.3) marks a profile without functions
 that only connects the device for diagnostics; the bridge creates no SUPLA
@@ -111,6 +131,7 @@ class DatapointMapping:
     mode_dependency: tuple[str, ...] = ()
     physical_confirmation: str = "none"
     dps: tuple[str, ...] = ()
+    mask: int | None = None
     _warned: set[str] = field(default_factory=set, compare=False, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, compare=False, repr=False)
 
@@ -138,6 +159,8 @@ class DatapointMapping:
                 entry[key] = value
         if self.local_only:
             entry["local_only"] = True
+        if self.access is Access.READ_ONLY and self.confidence not in WRITABLE_CONFIDENCE:
+            entry["unconfirmed"] = True
         return entry
 
     def available_in(self, mode: str | None) -> bool:
@@ -149,6 +172,9 @@ class DatapointMapping:
 
     def to_model(self, raw: Any) -> Any:
         """Convert a DP value to the model value; ``None`` when it does not fit."""
+        if self.mask is not None:
+            flags = hex_flags(raw)
+            return None if flags is None else flags & self.mask == self.mask
         if self.type == "boolean":
             return raw if isinstance(raw, bool) else None
         if self.type == "integer":
@@ -186,6 +212,15 @@ class DatapointMapping:
         self._warn_unknown(tuple(dps.get(dp) for dp in self.dps))
         return None
 
+    def bit_dp(self, value: bool, base: Any) -> str | None:
+        """``base`` (hex) with the bits of ``mask`` set or cleared; ``None`` without a base."""
+        flags = hex_flags(base)
+        if flags is None or self.mask is None:
+            return None
+        flags = flags | self.mask if value else flags & ~self.mask
+        text = f"{flags:0{len(base)}x}"
+        return text.upper() if any(char in "ABCDEF" for char in base) else text
+
     def to_dp(self, value: Any) -> Any:
         """Convert a validated model value to the DP value (a DP map for ``composite``)."""
         if self.type == "integer":
@@ -204,6 +239,10 @@ class DeviceProfile:
     diagnostic_only: bool = False
     document: Mapping[str, Any] | None = field(default=None, compare=False, repr=False)
     """The YAML document the profile was read from (``propose-profile --base``)."""
+    quiet_command: tuple[str, bool] | None = None
+    """``(function, value)`` that silences the device (``profile.quiet_command``)."""
+    quiet: bool = False
+    """The panel setting "quiet commands" of the device: every write carries ``quiet_command``."""
 
     def capabilities(self) -> dict[str, dict[str, Any]]:
         return {name: mapping.capability() for name, mapping in self.datapoints.items()}
@@ -232,16 +271,56 @@ class DeviceProfile:
                 state[name] = value
         return state
 
-    def dps_from_changes(self, changes: Mapping[str, Any]) -> Dps:
-        """DPS for validated changes of writable functions (the whole set for ``composite``)."""
+    def dps_from_changes(
+        self, changes: Mapping[str, Any], known: Mapping[str, Any] | None = None
+    ) -> Dps:
+        """DPS for validated changes of writable functions (the whole set for ``composite``).
+
+        A bit function (``mask``) changes its bits in the value this write
+        already holds for the DP, else in ``known`` (the last raw DPS); with
+        neither it is left out and logged, because sending a guessed value
+        would change the other flags of the DP.
+        """
         dps: Dps = {}
         for name, value in changes.items():
             mapping = self.datapoints[name]
-            if mapping.composite:
+            if mapping.mask is not None:
+                dp = str(mapping.dp)
+                base = dps.get(dp, (known or {}).get(dp))
+                written = mapping.bit_dp(bool(value), base)
+                if written is None:
+                    LOG.warning("bit function without a known DP value function=%s dp=%s", name, dp)
+                    continue
+                dps[dp] = written
+            elif mapping.composite:
                 dps.update({str(dp): item for dp, item in mapping.values[value].items()})
             else:
                 dps[str(mapping.dp)] = mapping.to_dp(value)
+        if dps and self.quiet and self.quiet_command is not None:
+            self._add_quiet(dps, known)
         return dps
+
+    def _add_quiet(self, dps: Dps, known: Mapping[str, Any] | None) -> None:
+        """Put the no-beep value of ``quiet_command`` into the write (BR: panel setting)."""
+        name, value = self.quiet_command or ("", False)
+        mapping = self.datapoints[name]
+        dp = str(mapping.dp)
+        if mapping.mask is None:
+            dps[dp] = value
+            return
+        written = mapping.bit_dp(value, dps.get(dp, (known or {}).get(dp)))
+        if written is not None:
+            dps[dp] = written
+
+
+def hex_flags(raw: Any) -> int | None:
+    """The number in a hex string DP value (``"0088"``); ``None`` for anything else."""
+    if not isinstance(raw, str) or not raw or len(raw) > 16:
+        return None
+    try:
+        return int(raw, 16)
+    except ValueError:
+        return None
 
 
 def _mapping(name: str, entry: Mapping[str, Any]) -> DatapointMapping:
@@ -267,6 +346,7 @@ def _mapping(name: str, entry: Mapping[str, Any]) -> DatapointMapping:
         mode_dependency=tuple(str(mode) for mode in dependency.get("modes", ())),
         physical_confirmation=entry.get("physical_confirmation", "none"),
         dps=tuple(str(dp) for dp in entry.get("dps", ())),
+        mask=int(entry["mask"], 16) if entry.get("mask") else None,
     )
 
 
@@ -335,6 +415,21 @@ def parse_profile(
         for name, mapping in datapoints.items()
         if mapping.local_only and not name.startswith("features.")
     ]
+    quiet = profile.get("quiet_command")
+    quiet_command = None
+    if quiet is not None:
+        target = datapoints.get(quiet["function"])
+        if target is None or target.type != "boolean" or target.dp is None:
+            issues.append(
+                ValidationIssue("profile.quiet_command.function", "a boolean function with a dp")
+            )
+        quiet_command = (str(quiet["function"]), bool(quiet["value"]))
+    issues += [
+        ValidationIssue(f"datapoints.{name}.mask", "mask only on a boolean with a dp, not zero")
+        for name, mapping in datapoints.items()
+        if mapping.mask is not None
+        and (mapping.type != "boolean" or mapping.dp is None or mapping.mask == 0)
+    ]
     if issues:
         raise ProfileError(profile_id, issues)
     return DeviceProfile(
@@ -343,6 +438,7 @@ def parse_profile(
         datapoints=datapoints,
         source=source,
         diagnostic_only=bool(profile.get("diagnostic_only", False)),
+        quiet_command=quiet_command,
     )
 
 
@@ -373,6 +469,13 @@ def with_channel_choices(profile: DeviceProfile, chosen: Mapping[str, bool]) -> 
     if not changes:
         return profile
     return replace(profile, datapoints={**profile.datapoints, **changes})
+
+
+def with_quiet_commands(profile: DeviceProfile, enabled: bool) -> DeviceProfile:
+    """The profile with the panel setting "quiet commands"; a profile without one is unchanged."""
+    if profile.quiet_command is None or profile.quiet == enabled:
+        return profile
+    return replace(profile, quiet=enabled)
 
 
 def validate_profile(profile: DeviceProfile) -> list[ValidationIssue]:
