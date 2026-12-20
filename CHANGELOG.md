@@ -8,6 +8,8 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-20
+
 Eco and sleep mode of the Fresh profile, bit functions in profiles and
 quiet commands. SUPLA channels do not change by themselves (eco and sleep
 are panel only; eco can get a channel in S7). Data files: an optional

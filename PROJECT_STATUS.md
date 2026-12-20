@@ -48,6 +48,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Wstrzymanie połączenia z urządzeniem w S7, skrypt `tools/dev-takeover.sh` do testów obok NAS-a (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1182, 95 %; C++ 166/166; panel JS 84; przeglądarka 29; e2e 23) | wydanie 0.1.15 (v0.1.15) |
 | Tryb TV panelu (`#/tv`), słowniki panelu ładowane razem z ekranem (poza workflow AI-DLC) | ukończone; `make check` zielone po powtórce niestabilnego testu przeglądarki (Python 1182, 95 %; C++ 166/166; panel JS 93; przeglądarka 30; e2e 23) | wydanie 0.1.16 (v0.1.16) |
 | Zapisy profili Fresh i Teta potwierdzone na urządzeniach (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1182, 95 %; C++ 166/166; panel JS 93; przeglądarka 30; e2e 23) | wydanie 0.1.17 (v0.1.17) |
+| Bity flag w profilach (`mask`), eco i tryb snu Fresha, ciche komendy w S7, etykieta „niepotwierdzona” tylko poniżej poziomu 1 (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1200, 95 %; C++ 166/166; panel JS 93; przeglądarka 32; e2e 23) | wydanie 0.1.18 (v0.1.18) |
 
 ---
 
@@ -1799,6 +1800,18 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - Profile: `device_confirmed_change` z `physical_confirmation: write`;
   README (pl/en) i `docs/research/dps-evidence-table.md` zgodne.
 - Kanały SUPLA i pliki danych bez zmian.
+
+### Bity flag, eco i tryb snu Fresha, ciche komendy (2026-12-20, wydanie 0.1.18)
+
+- Profil: `mask` opisuje jeden bit DP z napisem szesnastkowym flag (DP 123
+  rodziny B); zapis zmienia tylko ten bit ostatniej odczytanej wartości.
+- AC-like-Fresh: eco (bit `0x0001`) jako przełącznik w panelu i tryb snu
+  (DP 105) jako odczyt, z sesji capture 2026-12-20; pozostałe bity DP 123
+  z tuya-local (Royal Clima Fresh) jako ukryte hipotezy.
+- S7 „Ciche komendy”: każdy zapis czyści też bit dźwięku `0x0010`.
+- S3: „niepotwierdzona” tylko przy funkcji bez dowodu poziomu 1-3.
+- `UNVERIFIED`: zapis eco przez bramkę i to, czy ciche komendy wyciszają
+  klimatyzator (bit dźwięku czyta się już jako 0, a klimatyzator piszczy).
 
 ## Dokumentacja (poza AI-DLC)
 
