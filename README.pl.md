@@ -51,23 +51,25 @@ Poziomy dowodów profilu `AC-like-Fresh`, tak jak w
 `profiles/AC-like-Fresh.yaml` (test pilnuje zgodności tej tabeli z
 profilem). `device_confirmed_change` z `write`: bramka zapisała wartość i
 klimatyzator się zmienił. `device_read` z `read`: znaczenie widać było w
-odczytach lokalnych, gdy zmieniał je pilot i Smart Life; zapis z bramki
-włącza reguła projektu (poziomy dowodów 1–3), ale nie był jeszcze testowany
-na urządzeniu. `device_schema`: ze schematu samego urządzenia, tylko odczyt.
+odczytach lokalnych, gdy zmieniał je pilot i Smart Life, ale zapisu bramki
+nie sprawdzono na urządzeniu. `device_schema`: ze schematu samego urządzenia, tylko odczyt.
 
 | Funkcja | Poziom dowodu | Sprawdzone na urządzeniu |
 |---|---|---|
 | `power` | `device_confirmed_change` | `write` |
-| `target_temperature` | `device_read` | `read` |
+| `target_temperature` | `device_confirmed_change` | `write` |
 | `current_temperature` | `device_schema` | `read` |
-| `mode` | `device_read` | `read` |
-| `fan_speed` | `device_read` | `read` |
-| `swing` | `device_read` | `read` |
-| `features.fresh_fan` | `device_read` | `read` |
+| `mode` | `device_confirmed_change` | `write` |
+| `fan_speed` | `device_confirmed_change` | `write` |
+| `swing` | `device_confirmed_change` | `write` |
+| `features.fresh_fan` | `device_confirmed_change` | `write` |
 | `features.humidity_current` | `device_schema` | `read` |
 
-Dopóki zapis nie jest sprawdzony, przetestuj każdą funkcję raz na swoim
-urządzeniu i porównaj źródło ostatniej zmiany w panelu z samym
+Każdą zapisywalną funkcję `AC-like-Fresh` bramka zapisała i sprawdzono ją
+na urządzeniu (2026-12-19). To samo sprawdzono dla `AC-like-Teta`:
+zasilanie, temperaturę zadaną, tryb, wentylator, wachlowanie, eco i tryb
+cichy. Na innym egzemplarzu tej samej rodziny i tak sprawdź raz każdą
+funkcję i porównaj źródło ostatniej zmiany w panelu z samym
 klimatyzatorem.
 
 <!-- section: models -->
@@ -78,12 +80,17 @@ Tuya (Smart Life) i które obsługują lokalny protokół Tuya, np. z tymi
 modelami Rotenso: Roni, Elis, Teta, Luve, Fresh, Konsi i Kasai Pro Heat+.
 
 Każdy model może wymagać osobnego profilu urządzenia, bo ta sama funkcja
-może siedzieć w innym punkcie danych. Dziś działający profil ma tylko
-**Fresh** (`AC-like-Fresh`). **Teta** (`AC-like-Teta`) ma profil z
-pierwszej sesji capture (Smart Life): zasilanie, temperatura, tryb,
-wentylator, wachlowanie, eco i tryb cichy są do zapisu, ale żaden zapis
-bramki nie był jeszcze sprawdzony na urządzeniu. Każdy inny
-model startuje z profilem `diagnostic-only`; kreator capture w panelu pomaga
+może siedzieć w innym punkcie danych. Działający profil, z każdym zapisem
+sprawdzonym na urządzeniu, mają dwa modele:
+
+- **Fresh** (`AC-like-Fresh`, protokół 3.3): kanały z tabeli wyżej.
+- **Teta** (`AC-like-Teta`, protokół 3.5): termostat (włącz/wyłącz, tryb,
+  temperatura zadana 16–31 °C co 1 °C, harmonogram tygodniowy), termometr,
+  suwaki wentylatora i wachlowania, przełącznik eco i suwak trybu cichego.
+  Podświetlenie, sygnał dźwiękowy, Health i samoczyszczenie są widoczne
+  tylko w panelu.
+
+Każdy inny model startuje z profilem `diagnostic-only`; kreator capture w panelu pomaga
 go opisać (zob. `docs/user/device-discovery-and-capture.pl.md`).
 
 Nazwy marek i modeli mówią tylko, z czym projekt ma działać. Nikt nie rości
@@ -115,7 +122,7 @@ używasz go na własną odpowiedzialność (zob. zastrzeżenie niżej).
 - **Opóźnienie.** Zmiana zwykle dociera do klimatyzatora ok. 0,9 s po
   ostatnim stuknięciu. Gdy urządzenie było właśnie odczytywane, trwa to ok.
   1,15–1,4 s.
-- Na razie tylko jedna rodzina klimatyzatorów ma działający profil. Inne
+- Na razie działający profil mają tylko dwa modele (Fresh i Teta). Inne
   startują z profilem `diagnostic-only` i najpierw potrzebują sesji capture.
 - Obraz jest budowany tylko dla amd64 (x86_64).
 

@@ -3,32 +3,36 @@
 # boolean flags 7, 9 and 12, taken from the cloud schema) was wrong: capture
 # session T1 of 2026-12-18 (discover, source Smart Life) saw the mode change
 # only DP 4. Evidence (docs/research/dps-evidence-table.md) and levels:
-# - power (DP 1): device_read, T1 saw DP 1 follow Smart Life (true/false);
-# - target_temperature (DP 2): device_read, T1 saw DP 2 = the set
-#   temperature x 100 in cool (23 C -> 2300, 25 C -> 2500, 24 C -> 2400) and
-#   in heat (22 C -> 2200, 24 C -> 2400). DP 24 follows it in F and is not
-#   written. DP 113 = 3100 and DP 114 = 1600 (the limits, 31 and 16 C) give
-#   16-31 C. The step is 1 C: T1 saw whole degrees only and the author's
-#   check says the unit sets whole degrees only (the schema step 50 is not
-#   used), so a half degree is never sent;
+# - power (DP 1): device_confirmed_change, T1 saw DP 1 follow Smart Life
+#   (true/false);
+# - target_temperature (DP 2): device_confirmed_change, T1 saw DP 2 = the set
+#   temperature x 100 in cool (23 C -> 2300, 25 C -> 2500, 24 C -> 2400) and in
+#   heat (22 C -> 2200, 24 C -> 2400). DP 24 follows it in F and is not written.
+#   DP 113 = 3100 and DP 114 = 1600 (the limits, 31 and 16 C) give 16-31 C. The
+#   step is 1 C: T1 saw whole degrees only and the author's check says the unit
+#   sets whole degrees only (the schema step 50 is not used), so a half degree
+#   is never sent;
 # - current_temperature (DP 3): device_read, scale 2 (2360 = 23.6 C);
-# - mode (DP 4): device_read, T1 saw every value: auto=0, cool=1, dry=2,
-#   fan=3, heat=4;
-# - fan_speed (DP 5): device_read, T1 saw eight values: auto=0, silent=1,
-#   low=2, medium_low=3, medium=4, medium_high=5, high=6, turbo=7;
-# - swing (DP 31 vertical, DP 34 horizontal, "8" off, "1" on): device_read,
-#   T1 saw each one turned on and off alone; DP 137 and DP 138 follow them
-#   ("0"/"1") and are not written. "both" was not seen;
-# - features.eco (DP 8): device_read, T1 saw eco on and off; DP 111 follows
-#   it and is not written;
-# - features.quiet (DP 126, "0"/"1"): device_read, T1 saw quiet on and off;
-#   the fan speed did not change;
+# - mode (DP 4): device_confirmed_change, T1 saw every value: auto=0, cool=1,
+#   dry=2, fan=3, heat=4;
+# - fan_speed (DP 5): device_confirmed_change, T1 saw eight values: auto=0,
+#   silent=1, low=2, medium_low=3, medium=4, medium_high=5, high=6, turbo=7;
+# - swing (DP 31 vertical, DP 34 horizontal, "8" off, "1" on):
+#   device_confirmed_change, T1 saw each one turned on and off alone; DP 137 and
+#   DP 138 follow them ("0"/"1") and are not written. "both" was not seen;
+# - features.eco (DP 8): device_confirmed_change, T1 saw eco on and off; DP 111
+#   follows it and is not written;
+# - features.quiet (DP 126, "0"/"1"): device_confirmed_change, T1 saw quiet on
+#   and off; the fan speed did not change;
 # - features.light (13), features.beep (16), features.health (26),
 #   features.cleaning (27): only in the local read of T1 (their meaning comes
 #   from the cloud schema), not changed in T1, so read only. They are
 #   local_only: shown in the panel, no SUPLA channel (not needed there).
-# No write of the gateway was checked yet: every write is
-# REQUIRES_PHYSICAL_DEVICE until a verify session with writes.
+# The author's write check of 2026-12-19: the gateway wrote power,
+# target_temperature, mode, fan_speed, swing, features.eco and
+# features.quiet and the air conditioner changed, so these are
+# device_confirmed_change with physical_confirmation write; the reads above
+# are what capture session T1 saw.
 # Left out: DP 39 (fresh air valve in the cloud schema, not in the local
 # read), DP 7 (was mode_auto in the schema; T1 saw it turn true with fan auto
 # and stay true, meaning UNVERIFIED), turbo and i_feel (skipped in T1; turbo
@@ -53,8 +57,8 @@ datapoints:
     dp: "1"
     type: boolean
     writable: true
-    confidence: device_read
-    physical_confirmation: read
+    confidence: device_confirmed_change
+    physical_confirmation: write
   target_temperature:
     dp: "2"
     type: integer
@@ -63,8 +67,8 @@ datapoints:
     minimum: 16
     maximum: 31
     step: 1
-    confidence: device_read
-    physical_confirmation: read
+    confidence: device_confirmed_change
+    physical_confirmation: write
   current_temperature:
     dp: "3"
     type: integer
@@ -82,8 +86,8 @@ datapoints:
       dry: "2"
       fan: "3"
       auto: "0"
-    confidence: device_read
-    physical_confirmation: read
+    confidence: device_confirmed_change
+    physical_confirmation: write
   fan_speed:
     dp: "5"
     type: enum
@@ -97,8 +101,8 @@ datapoints:
       medium_high: "5"
       high: "6"
       turbo: "7"
-    confidence: device_read
-    physical_confirmation: read
+    confidence: device_confirmed_change
+    physical_confirmation: write
   swing:
     type: composite
     dps: ["31", "34"]
@@ -107,14 +111,14 @@ datapoints:
       "off": {"31": "8", "34": "8"}
       horizontal: {"31": "8", "34": "1"}
       vertical: {"31": "1", "34": "8"}
-    confidence: device_read
-    physical_confirmation: read
+    confidence: device_confirmed_change
+    physical_confirmation: write
   features.eco:
     dp: "8"
     type: boolean
     writable: true
-    confidence: device_read
-    physical_confirmation: read
+    confidence: device_confirmed_change
+    physical_confirmation: write
   features.quiet:
     dp: "126"
     type: enum
@@ -122,8 +126,8 @@ datapoints:
     values:
       "off": "0"
       "on": "1"
-    confidence: device_read
-    physical_confirmation: read
+    confidence: device_confirmed_change
+    physical_confirmation: write
   features.light:
     dp: "13"
     type: boolean

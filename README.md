@@ -49,24 +49,26 @@ Evidence levels of the profile `AC-like-Fresh`, as in
 `profiles/AC-like-Fresh.yaml` (a test keeps this table and the profile in
 step). `device_confirmed_change` with `write`: the gateway wrote the value
 and the air conditioner changed. `device_read` with `read`: the meaning was
-seen in local reads while the remote control and Smart Life changed it;
-writing it from the gateway is enabled by the project rule (evidence levels
-1–3), but was not yet tested on the unit. `device_schema`: from the device's
-own schema, read only.
+seen in local reads while the remote control and Smart Life changed it, but
+a write of the gateway was not checked on the unit. `device_schema`: from
+the device's own schema, read only.
 
 | Function | Evidence level | Checked on the device |
 |---|---|---|
 | `power` | `device_confirmed_change` | `write` |
-| `target_temperature` | `device_read` | `read` |
+| `target_temperature` | `device_confirmed_change` | `write` |
 | `current_temperature` | `device_schema` | `read` |
-| `mode` | `device_read` | `read` |
-| `fan_speed` | `device_read` | `read` |
-| `swing` | `device_read` | `read` |
-| `features.fresh_fan` | `device_read` | `read` |
+| `mode` | `device_confirmed_change` | `write` |
+| `fan_speed` | `device_confirmed_change` | `write` |
+| `swing` | `device_confirmed_change` | `write` |
+| `features.fresh_fan` | `device_confirmed_change` | `write` |
 | `features.humidity_current` | `device_schema` | `read` |
 
-Until a write is checked, test each function once on your unit and look at
-the panel's last change source and the air conditioner itself.
+Every writable function of `AC-like-Fresh` was written by the gateway and
+checked on the unit (2026-12-19). The same check was done for
+`AC-like-Teta`: power, target temperature, mode, fan speed, swing, eco and
+quiet. On another unit of the same family, still test each function once and
+look at the panel's last change source and the air conditioner itself.
 
 <!-- section: models -->
 ## Which air conditioners
@@ -76,12 +78,18 @@ Life) app and speak the Tuya local protocol, for example these Rotenso
 models: Roni, Elis, Teta, Luve, Fresh, Konsi and Kasai Pro Heat+.
 
 Each model may need its own device profile, because the same function can
-sit on a different data point. Today only **Fresh** has a working profile
-(`AC-like-Fresh`). **Teta** (`AC-like-Teta`) has a profile from its first
-capture session (Smart Life): power, temperature, mode, fan, swing, eco and
-quiet are writable, but no write of the gateway has been checked on the unit
-yet. Any other model starts with
-the `diagnostic-only` profile; the capture wizard in the panel helps you
+sit on a different data point. Two models have a working profile, with
+every write checked on the unit:
+
+- **Fresh** (`AC-like-Fresh`, protocol 3.3): the channels in the table
+  above.
+- **Teta** (`AC-like-Teta`, protocol 3.5): the thermostat (on/off, mode,
+  target temperature 16–31 °C in 1 °C steps, weekly schedule), the
+  thermometer, fan speed and swing sliders, an eco switch and a quiet
+  slider. Light, beep, Health and self-cleaning are shown in the panel
+  only.
+
+Any other model starts with the `diagnostic-only` profile; the capture wizard in the panel helps you
 describe it (see `docs/user/device-discovery-and-capture.md`).
 
 The brand and model names only say what this project aims to work with. No
@@ -112,8 +120,8 @@ use it at your own risk (see the disclaimer below).
 - **Delay.** A change usually reaches the air conditioner about 0.9 s after
   your last tap. When the device was just being read, it can take about
   1.15–1.4 s.
-- Only one air conditioner family has a working profile so far. Others start
-  with the `diagnostic-only` profile and need a capture session first.
+- Only two models (Fresh and Teta) have a working profile so far. Others
+  start with the `diagnostic-only` profile and need a capture session first.
 - The image is built for amd64 (x86_64) only.
 
 <!-- section: disclaimer -->

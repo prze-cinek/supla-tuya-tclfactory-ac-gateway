@@ -32,19 +32,19 @@ przypuszczenie.
 | Rodzina | DP | Kod ze schematu | Typ | Zakres | Wartość z odczytu | Znaczenie | Poziom dowodu |
 |---|---|---|---|---|---|---|---|
 | B | 1 | `switch` | bool | — | `true` | zasilanie; `false` wyłącza (test) | `device_confirmed_change` |
-| B | 2 | `temp_set` | int, °C | 160–880, `scale` 1, krok 5 | `230` | temperatura zadana, 23,0 °C; sesja P1: wartość = °C × 10 z pilota i Smart Life | `device_read` |
+| B | 2 | `temp_set` | int, °C | 160–880, `scale` 1, krok 5 | `230` | temperatura zadana, 23,0 °C; sesja P1: wartość = °C × 10 z pilota i Smart Life | `device_confirmed_change` (zapis bramki 2026-12-19) |
 | B | 3 | `temp_current` | int, °C | `scale` 0 | `24` | temperatura w pomieszczeniu, 24 °C | `device_schema` |
-| B | 4 | `mode` | enum | `cold`, `hot`, `wet`, `wind`, `auto` | `"hot"` | tryb pracy; sesja P1: `cold` = chłodzenie, `hot` = grzanie, `wet` = osuszanie, `wind` = wentylator, `auto` (pilot i Smart Life) | `device_read` |
-| B | 5 | — | string (inferred) | — | `"low"` | prędkość wentylatora; sesja P1: `mute`, `low`, `mid_low`, `mid`, `mid_high`, `high`, `strong`, `auto` (pilot i Smart Life) | `device_read` |
+| B | 4 | `mode` | enum | `cold`, `hot`, `wet`, `wind`, `auto` | `"hot"` | tryb pracy; sesja P1: `cold` = chłodzenie, `hot` = grzanie, `wet` = osuszanie, `wind` = wentylator, `auto` (pilot i Smart Life) | `device_confirmed_change` (zapis bramki 2026-12-19) |
+| B | 5 | — | string (inferred) | — | `"low"` | prędkość wentylatora; sesja P1: `mute`, `low`, `mid_low`, `mid`, `mid_high`, `high`, `strong`, `auto` (pilot i Smart Life) | `device_confirmed_change` (zapis bramki 2026-12-19) |
 | B | 18 | `humidity_current` | int | — | `0` | wilgotność w pomieszczeniu | `device_schema` |
 | B | 20 | — | int (inferred) | — | `0` | UNVERIFIED | `device_read` |
 | B | 101 | — | int (inferred) | — | `0` | UNVERIFIED | `device_read` |
-| B | 102 | — | string (inferred) | — | `"low"` | wentylator świeżego powietrza; sesja P1: `off`, `low`, `mid`, `strong`, `auto` z pilota; `off` przy wyłączonym klimatyzatorze | `device_read` |
+| B | 102 | — | string (inferred) | — | `"low"` | wentylator świeżego powietrza; sesja P1: `off`, `low`, `mid`, `strong`, `auto` z pilota; `off` przy wyłączonym klimatyzatorze | `device_confirmed_change` (zapis bramki 2026-12-19) |
 | B | 103 | — | bool (inferred) | — | `false` | UNVERIFIED | `device_read` |
 | B | 105 | — | string (inferred) | — | `"off"` | inna funkcja (HYPOTHESIS) | `device_read` |
 | B | 110 | — | int (inferred) | — | `21107327` | HYPOTHESIS (tuya-local): `markbit`, mapa bitowa funkcji urządzenia; bit 11 „statystyka mocy” = 0 w tym urządzeniu | `device_read` |
-| B | 113 | — | string (inferred) | — | `"0"` | swing poziomy; sesja P1 i sprawdzenie autora: `"1"` = włączony, `"0"` = wyłączony | `device_read` |
-| B | 114 | — | string (inferred) | — | `"0"` | swing pionowy; sesja P1 i sprawdzenie autora: `"1"` = włączony, `"0"` = wyłączony | `device_read` |
+| B | 113 | — | string (inferred) | — | `"0"` | swing poziomy; sesja P1 i sprawdzenie autora: `"1"` = włączony, `"0"` = wyłączony | `device_confirmed_change` (zapis bramki 2026-12-19) |
+| B | 114 | — | string (inferred) | — | `"0"` | swing pionowy; sesja P1 i sprawdzenie autora: `"1"` = włączony, `"0"` = wyłączony | `device_confirmed_change` (zapis bramki 2026-12-19) |
 | B | 116 | — | int (inferred) | — | `5316` | FACT (sesja energii 2026-12-17): zmienia się co 2 minuty, spada i rośnie, śledzi obciążenie (73 wyłączony, 33048 grzanie); to nie licznik narastający. HYPOTHESIS: moc w 0,1 W, być może średnia z poprzednich 2 minut | `device_read` |
 | B | 119 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
 | B | 120 | — | string (inferred) | — | `"off"` | inna funkcja (HYPOTHESIS) | `device_read` |
@@ -95,10 +95,10 @@ przypuszczenie.
   flagi, więc bramka go nie obsługuje.
 - Uwaga techniczna: na protokole 3.3 odczyt stanu bywa częściowy (np. tylko
   DP 134); kreator `capture` scala odczyty z ostatnimi znanymi wartościami.
-- Stan na 2026-12-17: zapis z bramki sprawdzono na urządzeniu tylko dla
-  DP 1 (`device_confirmed_change`). DP 2, 4, 5, 102, 113 i 114 są
-  zapisywalne z poziomem `device_read` (sesja P1, zmiany pilotem i w Smart
-  Life), ale zapis z bramki jest `REQUIRES_PHYSICAL_DEVICE`. DP 18
+- Stan na 2026-12-19: zapis z bramki sprawdzono na urządzeniu dla DP 1
+  (test z 2026-12-11) oraz DP 2, 4, 5, 102, 113 i 114 (sprawdzenie autora
+  z 2026-12-19): bramka zapisała wartość i klimatyzator się zmienił, więc
+  wszystkie mają `device_confirmed_change`. DP 18
   (wilgotność) w każdym odczycie miał 0. Tabela „Sprawdzone na prawdziwym
   urządzeniu” w README pokazuje to samo i test
   (`tests/test_profiles.py`) pilnuje jej zgodności z profilem.
@@ -203,28 +203,29 @@ potem grzanie 30 °C z wentylatorem `strong`.
 Sesja capture T1 (2026-12-18, tryb discover, źródło Smart Life, protokół
 lokalny 3.5) dała pierwszy odczyt lokalny. Szkic z flagami trybu (DP 7, 9,
 12) ze schematu chmurowego był błędny: tryb zmienia tylko DP 4. Zapis bramki
-nie był jeszcze sprawdzony (`REQUIRES_PHYSICAL_DEVICE`).
+sprawdził autor 2026-12-19 dla zasilania, temperatury zadanej, trybu,
+wentylatora, wachlowania, eco i trybu cichego (`device_confirmed_change`).
 
 | Rodzina | DP | Kod ze schematu | Typ | Zakres | Wartość z odczytu | Znaczenie | Poziom dowodu |
 |---|---|---|---|---|---|---|---|
-| A | 1 | `switch` | bool | — | `true`/`false` (T1) | zasilanie | `device_read` |
-| A | 2 | `temp_set` | int, °C | 1600–3100, `scale` 2, krok 50 | 2200, 2300, 2400, 2500 (T1) | temperatura zadana × 100 | `device_read` |
+| A | 1 | `switch` | bool | — | `true`/`false` (T1) | zasilanie | `device_confirmed_change` (zapis bramki 2026-12-19) |
+| A | 2 | `temp_set` | int, °C | 1600–3100, `scale` 2, krok 50 | 2200, 2300, 2400, 2500 (T1) | temperatura zadana × 100 | `device_confirmed_change` (zapis bramki 2026-12-19) |
 | A | 3 | `temp_current` | int, °C | `scale` 2 | 2140–2670 (T1) | temperatura w pomieszczeniu | `device_read` |
-| A | 4 | — | enum (cyfry) | `0`–`4` | auto=`0`, cool=`1`, dry=`2`, fan=`3`, heat=`4` (T1) | tryb | `device_read` |
-| A | 5 | — | enum (cyfry) | `0`–`7` | auto=`0`, silent=`1`, low=`2`, medium_low=`3`, medium=`4`, medium_high=`5`, high=`6`, turbo=`7` (T1) | wentylator | `device_read` |
+| A | 4 | — | enum (cyfry) | `0`–`4` | auto=`0`, cool=`1`, dry=`2`, fan=`3`, heat=`4` (T1) | tryb | `device_confirmed_change` (zapis bramki 2026-12-19) |
+| A | 5 | — | enum (cyfry) | `0`–`7` | auto=`0`, silent=`1`, low=`2`, medium_low=`3`, medium=`4`, medium_high=`5`, high=`6`, turbo=`7` (T1) | wentylator | `device_confirmed_change` (zapis bramki 2026-12-19) |
 | A | 7 | `mode_auto` | bool | — | `true` po wentylatorze auto, potem bez zmian (T1) | `UNVERIFIED`, poza profilem | `device_read` |
-| A | 8 | `mode_eco` | bool | — | `true`/`false` z eco (T1) | eco | `device_read` |
+| A | 8 | `mode_eco` | bool | — | `true`/`false` z eco (T1) | eco | `device_confirmed_change` (zapis bramki 2026-12-19) |
 | A | 13 | `light` | bool | — | `true` (T1, bez zmiany) | podświetlenie | `device_read` |
 | A | 16 | `beep` | bool | — | `true` (T1, bez zmiany) | sygnał dźwiękowy | `device_read` |
 | A | 24 | `temp_set_f` | int, °F | 61–88 | 72, 73, 75, 77 (T1) | temperatura zadana w °F, idzie za DP 2; poza profilem | `device_read` |
 | A | 26 | `health` | bool | — | `false` (T1, bez zmiany) | funkcja „health” | `device_read` |
 | A | 27 | `cleaning` | bool | — | `false` (T1, bez zmiany) | samoczyszczenie | `device_read` |
-| A | 31 | — | string | — | `"8"` wył., `"1"` wł. (T1) | wachlowanie pionowe | `device_read` |
-| A | 34 | — | string | — | `"8"` wył., `"1"` wł. (T1) | wachlowanie poziome | `device_read` |
+| A | 31 | — | string | — | `"8"` wył., `"1"` wł. (T1) | wachlowanie pionowe | `device_confirmed_change` (zapis bramki 2026-12-19) |
+| A | 34 | — | string | — | `"8"` wył., `"1"` wł. (T1) | wachlowanie poziome | `device_confirmed_change` (zapis bramki 2026-12-19) |
 | A | 39 | `fresh_air_valve` | bool | — | brak w odczycie lokalnym | zawór świeżego powietrza; poza profilem | `hypothesis` |
 | A | 111 | — | bool | — | idzie za DP 8 (T1) | kopia eco; nie zapisywany | `device_read` |
 | A | 113, 114 | — | int | — | 3100, 1600 (T1, bez zmiany) | granice temperatury zadanej (31 i 16 °C) | `device_read` |
-| A | 126 | — | string | — | `"0"`/`"1"` z trybem cichym (T1) | tryb cichy | `device_read` |
+| A | 126 | — | string | — | `"0"`/`"1"` z trybem cichym (T1) | tryb cichy | `device_confirmed_change` (zapis bramki 2026-12-19) |
 | A | 137, 138 | — | string | — | `"0"`/`"1"` za DP 31 i 34 (T1) | kopie wachlowania; nie zapisywane | `device_read` |
 
 - Stałe w T1 i poza profilem: DP 101–105, 107, 109, 110, 112, 117–125,
@@ -235,8 +236,8 @@ nie był jeszcze sprawdzony (`REQUIRES_PHYSICAL_DEVICE`).
   schematu nie jest używany). Profil ma `step: 1`, więc bramka nie wysyła
   połówek: SUPLA zaokrągla do kroku, a polecenie spoza kroku jest odrzucane.
 - `UNVERIFIED`: oba wachlowania naraz (DP 31 i 34 = `"1"`).
-- `REQUIRES_PHYSICAL_DEVICE`: każdy zapis bramki; następny krok to sesja
-  weryfikacji z zapisem (`--mode verify --write`).
+- Zapis bramki sprawdzony na urządzeniu (2026-12-19) dla DP 1, 2, 4, 5, 8,
+  31, 34 i 126; pozostałe DP są tylko do odczytu albo poza profilem.
 
 ### Porównanie z tuya-local (2026-12-18)
 

@@ -8,6 +8,18 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+Writes checked on real units. Nothing changes for SUPLA channels or data
+files: every function was already writable. Rollback: the image of 0.1.16.
+
+### Changed
+
+- Profiles `AC-like-Fresh` and `AC-like-Teta`: the author's write check of
+  2026-12-19 confirmed every writable function on the unit (Fresh: target
+  temperature, mode, fan speed, swing, fresh-air fan; Teta: power, target
+  temperature, mode, fan speed, swing, eco, quiet). Their evidence level is
+  now `device_confirmed_change` with physical confirmation `write`; the
+  README tables and `docs/research/dps-evidence-table.md` say the same.
+
 ## [0.1.16] - 2026-12-19
 
 TV mode of the panel and lighter first load. Nothing changes for SUPLA
