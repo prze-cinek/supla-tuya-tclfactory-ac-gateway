@@ -8,6 +8,11 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.22] - 2026-12-21
+
+The device screen gets a separate "Readings" card. SUPLA channels and data
+files do not change. Roll back: the image of 0.1.21.
+
 ### Changed
 
 - Panel S3: the "Functions and readings" card is split. "Functions" (next

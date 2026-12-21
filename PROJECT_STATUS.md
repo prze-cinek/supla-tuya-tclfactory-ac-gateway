@@ -52,6 +52,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Podświetlenie, UV i łagodny nawiew Fresha, czujniki z tuya-local jako odczyty niepotwierdzone, nowe kroki kreatora capture (poza workflow AI-DLC) | ukończone; testy zielone (Python 1201; C++ 166/166; panel JS 93; przeglądarka 32; e2e 23) | wydanie 0.1.19 (v0.1.19) |
 | Czujniki Tety z tuya-local jako odczyty niepotwierdzone (poza workflow AI-DLC) | ukończone; testy zielone (Python 1201; panel JS 93; przeglądarka 32) | wydanie 0.1.20 (v0.1.20) |
 | Wersja bramki w nagłówku panelu (poza workflow AI-DLC) | ukończone; testy zielone (panel JS 94; przeglądarka 32) | wydanie 0.1.21 (v0.1.21) |
+| Osobna karta „Odczyty” na ekranie urządzenia (poza workflow AI-DLC) | ukończone; testy zielone (panel JS 95; przeglądarka 32) | wydanie 0.1.22 (v0.1.22) |
 
 ---
 
@@ -1855,6 +1856,13 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   nią poniżej 1100 px); panel z hasłem pokazuje ją po zalogowaniu.
 - Zrzuty 1280, 1100, 800 i 390 px obejrzane; łamanie nagłówka przy 800 i
   1100 px bez zmian względem 0.1.20.
+
+### Osobna karta „Odczyty” na ekranie urządzenia (2026-12-21, wydanie 0.1.22)
+
+- S3: „Funkcje” (obok ustawień) mają przełączniki i stany funkcji tylko do
+  odczytu; „Odczyty” na całą szerokość pod nimi mają liczby, teksty i
+  wartości „niepotwierdzona” w kolumnach (`isReading` w `device.js`).
+- Zrzuty Fresha i Tety w 1280 i 390 px obejrzane.
 
 ## Dokumentacja (poza AI-DLC)
 
