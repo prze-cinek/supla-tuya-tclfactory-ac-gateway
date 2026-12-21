@@ -149,7 +149,8 @@
   "tv.hint": "Arrows: choose. OK: press. Plus and minus: temperature. Back: leave.",
 
   "detail.title": "Air conditioner",
-  "detail.features": "Functions and readings",
+  "detail.features": "Functions",
+  "detail.readings": "Readings",
   "schedule.title": "SUPLA schedule",
   "schedule.state_on": "active",
   "schedule.state_manual": "manual mode",

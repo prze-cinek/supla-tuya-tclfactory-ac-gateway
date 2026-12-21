@@ -8,6 +8,14 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Changed
+
+- Panel S3: the "Functions and readings" card is split. "Functions" (next
+  to the settings) keeps the switches and the read-only states of
+  functions; "Readings" spans the width under them with the read-only
+  numbers, texts and the "not confirmed" values in columns, so the right
+  card no longer grows far past the settings.
+
 ## [0.1.21] - 2026-12-21
 
 The gateway version in the panel header. SUPLA channels and data files do

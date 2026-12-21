@@ -102,6 +102,21 @@ export function featureRank(cap) {
 }
 
 /**
+ * Whether an extra is a reading (the "Readings" card under the settings): a
+ * read-only number or text, or any read-only value that is not confirmed
+ * yet. A switch or the read-only state of a function (beep, sleep mode)
+ * stays in the "Functions" card.
+ * @param {Capability | undefined} cap
+ * @returns {boolean}
+ */
+export function isReading(cap) {
+  if (accessOf(cap) !== "read_only") {
+    return false;
+  }
+  return cap?.unconfirmed === true || cap?.type === "integer" || cap?.type === "string";
+}
+
+/**
  * One function of the device: a control, a read-only value or nothing.
  * @param {AppContext} ctx
  * @param {Device} device
@@ -175,7 +190,7 @@ function createFieldPart(ctx, device, field, label, group, look = {}) {
 /**
  * @param {AppContext} ctx
  * @param {Device} device
- * @returns {{ parts: Part[], left: HTMLElement[], power: HTMLElement[], settings: HTMLElement[], extras: HTMLElement[] }}
+ * @returns {{ parts: Part[], left: HTMLElement[], power: HTMLElement[], settings: HTMLElement[], extras: HTMLElement[], readings: HTMLElement[] }}
  */
 function buildParts(ctx, device) {
   const { i18n, commands } = ctx;
@@ -189,6 +204,8 @@ function buildParts(ctx, device) {
   const settings = [];
   /** @type {HTMLElement[]} */
   const extras = [];
+  /** @type {HTMLElement[]} */
+  const readings = [];
   /**
    * @param {Part | null} part
    * @param {HTMLElement[]} into
@@ -251,10 +268,10 @@ function buildParts(ctx, device) {
         iconName: featureIcon(name),
         card: !isChoice,
       }),
-      isChoice ? settings : extras,
+      isChoice ? settings : isReading(cap) ? readings : extras,
     );
   }
-  return { parts, left, power, settings, extras };
+  return { parts, left, power, settings, extras, readings };
 }
 
 /**
@@ -304,6 +321,14 @@ export function createDeviceScreen(ctx, params) {
   const extrasTitle = h("h2", { class: "card-title", text: i18n.t("detail.features") });
   const extrasList = h("div", { class: "feature-grid" });
   const extras = h("div", { class: "detail-card detail-extras" }, extrasTitle, extrasList);
+  const readingsTitle = h("h2", { class: "card-title", text: i18n.t("detail.readings") });
+  const readingsList = h("div", { class: "reading-grid" });
+  const readings = h(
+    "div",
+    { class: "detail-card detail-readings", "data-testid": "detail-readings" },
+    readingsTitle,
+    readingsList,
+  );
   const schedule = createScheduleCard(ctx, deviceId);
   const history = createHistoryCard(ctx, deviceId);
   const lastChange = h("span", { "data-testid": "detail-last-change" });
@@ -316,6 +341,7 @@ export function createDeviceScreen(ctx, params) {
     dpChange.el,
     top,
     h("div", { class: "detail-grid" }, settings, extras),
+    readings,
     history.el,
     schedule.el,
     lastLine,
@@ -341,6 +367,8 @@ export function createDeviceScreen(ctx, params) {
     powerSlot.replaceChildren(...result.power);
     settings.replaceChildren(settingsTitle, ...result.settings);
     extrasList.replaceChildren(...result.extras);
+    readingsList.replaceChildren(...result.readings);
+    toggleAttr(readings, "hidden", result.readings.length === 0);
     toggleAttr(settings, "hidden", result.settings.length === 0);
     toggleAttr(extras, "hidden", result.extras.length === 0);
     toggleAttr(target, "hidden", result.left.length === 0);

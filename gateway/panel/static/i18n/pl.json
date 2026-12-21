@@ -149,7 +149,8 @@
   "tv.hint": "Strzałki: wybór. OK: naciśnij. Plus i minus: temperatura. Wstecz: wyjście.",
 
   "detail.title": "Klimatyzator",
-  "detail.features": "Funkcje i odczyty",
+  "detail.features": "Funkcje",
+  "detail.readings": "Odczyty",
   "schedule.title": "Harmonogram SUPLA",
   "schedule.state_on": "działa",
   "schedule.state_manual": "tryb ręczny",

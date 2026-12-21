@@ -26,7 +26,7 @@ import {
   uncheckedFunctions,
 } from "../../gateway/panel/static/js/screens/capture.js";
 import { optionText, valueGroup, valueLabel } from "../../gateway/panel/static/js/components/controls.js";
-import { featureIcon, featureRank } from "../../gateway/panel/static/js/screens/device.js";
+import { featureIcon, featureRank, isReading } from "../../gateway/panel/static/js/screens/device.js";
 import { versionText } from "../../gateway/panel/static/js/components/shell.js";
 import {
   clampView,
@@ -599,4 +599,15 @@ test("the header shows the gateway version only when it is known", () => {
   assert.equal(versionText(undefined), "");
   assert.equal(versionText(""), "");
   assert.equal(versionText("0.0.0+unknown"), "");
+});
+
+test("readings go to their own card, switches and function states stay in Functions", () => {
+  assert.equal(isReading({ access: "writable", type: "boolean" }), false);
+  assert.equal(isReading({ access: "read_only", type: "boolean" }), false);
+  assert.equal(isReading({ access: "read_only", type: "enum", values: ["off", "normal"] }), false);
+  assert.equal(isReading({ access: "read_only", type: "integer" }), true);
+  assert.equal(isReading({ access: "read_only", type: "string" }), true);
+  assert.equal(isReading({ access: "read_only", type: "boolean", unconfirmed: true }), true);
+  assert.equal(isReading({ access: "hidden", type: "integer" }), false);
+  assert.equal(isReading(undefined), false);
 });

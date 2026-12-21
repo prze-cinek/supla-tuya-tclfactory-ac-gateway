@@ -1235,6 +1235,30 @@ button:disabled,
   gap: var(--space-2);
 }
 
+/* The readings card spans the width under the settings; its tiles flow in
+   columns and keep "not confirmed" under the value, so a narrow tile keeps
+   the label and the value whole. */
+.detail-readings {
+  margin-top: var(--space-4);
+}
+
+.reading-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: var(--space-2);
+}
+
+.reading-grid .readonly-icon {
+  grid-row: 1 / span 3;
+}
+
+.reading-grid .readonly .badge {
+  grid-column: 2;
+  grid-row: auto;
+  justify-self: start;
+  margin-top: var(--space-1);
+}
+
 /* --- S3 SUPLA weekly schedule (read only) ---------------------------------- */
 
 .schedule-card {
