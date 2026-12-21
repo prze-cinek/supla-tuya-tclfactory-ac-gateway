@@ -66,10 +66,21 @@ nie sprawdzono na urządzeniu. `device_schema`: ze schematu samego urządzenia, 
 | `features.humidity_current` | `device_schema` | `read` |
 | `features.sleep` | `device_read` | `read` |
 | `features.eco` | `device_read` | `read` |
+| `features.light` | `device_read` | `read` |
+| `features.beep` | `device_read` | `read` |
+| `features.uv` | `device_read` | `read` |
+| `features.gentle_wind` | `device_read` | `read` |
+| `features.fault_code` | `hypothesis` | `none` |
+| `features.filter_dirty` | `hypothesis` | `none` |
+| `features.fresh_filter_dirty` | `hypothesis` | `none` |
+| `features.air_quality` | `hypothesis` | `none` |
+| `features.pm25` | `hypothesis` | `none` |
+| `features.eco_temperature` | `hypothesis` | `none` |
 
-Każdą zapisywalną funkcję `AC-like-Fresh` poza eco bramka zapisała i
-sprawdzono ją na urządzeniu (2026-12-19); eco (bit w DP 123, widziany w
-dwóch sesjach capture) czeka na takie sprawdzenie. To samo sprawdzono dla `AC-like-Teta`:
+Każdą zapisywalną funkcję `AC-like-Fresh` poza bitami DP 123 bramka
+zapisała i sprawdzono ją na urządzeniu (2026-12-19). Eco, podświetlenie, UV
+i łagodny nawiew (bity DP 123 widziane w sesjach capture) czekają na takie
+sprawdzenie; łagodny nawiew działa tylko w chłodzeniu. To samo sprawdzono dla `AC-like-Teta`:
 zasilanie, temperaturę zadaną, tryb, wentylator, wachlowanie, eco i tryb
 cichy. Na innym egzemplarzu tej samej rodziny i tak sprawdź raz każdą
 funkcję i porównaj źródło ostatniej zmiany w panelu z samym
@@ -86,9 +97,11 @@ Każdy model może wymagać osobnego profilu urządzenia, bo ta sama funkcja
 może siedzieć w innym punkcie danych. Działający profil, z głównymi zapisami
 sprawdzonymi na urządzeniu, mają dwa modele:
 
-- **Fresh** (`AC-like-Fresh`, protokół 3.3): kanały z tabeli wyżej. Eco i
-  tryb snu są tylko w panelu (eco może dostać kanał SUPLA w S7); „ciche
-  komendy” w S7 wysyłają każdą komendę bez sygnału dźwiękowego.
+- **Fresh** (`AC-like-Fresh`, protokół 3.3): kanały z tabeli wyżej. Eco,
+  podświetlenie, UV, łagodny nawiew, sygnał dźwiękowy i tryb snu są tylko w
+  panelu (każdy przełącznik może dostać kanał SUPLA w S7); „ciche komendy”
+  w S7 wysyłają każdą komendę bez sygnału dźwiękowego (sprawdzone na
+  urządzeniu).
 - **Teta** (`AC-like-Teta`, protokół 3.5): termostat (włącz/wyłącz, tryb,
   temperatura zadana 16–31 °C co 1 °C, harmonogram tygodniowy), termometr,
   suwaki wentylatora i wachlowania, przełącznik eco i suwak trybu cichego.
@@ -110,8 +123,9 @@ używasz go na własną odpowiedzialność (zob. zastrzeżenie niżej).
   nie obsługuje. Ustawisz je pilotem albo w panelu; gdy urządzenie w nich
   pracuje, SUPLA pokazuje termostat jako `OFF`. Żeby wyłączyć klimatyzator z
   SUPLI, wybierz najpierw inny tryb (np. chłodzenie), a potem `OFF`.
-- **Eco** ma status `UNVERIFIED`: jego punkt danych nie jest jeszcze
-  zrozumiany, więc profil `AC-like-Fresh` go nie oferuje.
+- **Eco, podświetlenie, UV i łagodny nawiew na Freshu** to przełączniki w
+  panelu (bity DP 123); ich zapisu przez bramkę nie sprawdzono jeszcze na
+  urządzeniu. Łagodny nawiew działa tylko w chłodzeniu.
 - **Zakres temperatury w aplikacji SUPLA.** Aplikacja pokazuje domyślny
   zakres biblioteki (5–40 °C); bramka zaokrągla temperaturę zadaną do
   0,5 °C i trzyma ją w 16–31 °C, więc wartość spoza zakresu wraca do 16 albo

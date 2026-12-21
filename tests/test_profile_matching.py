@@ -71,7 +71,7 @@ def test_wrong_values_are_different_and_absent_dps_missing() -> None:
                 "dp": "5",
                 "type": "enum",
                 "writable": False,
-                "confidence": "hypothesis",
+                "confidence": "device_read",
                 "values": {"low": "low"},
             },
         }
@@ -86,6 +86,25 @@ def test_wrong_values_are_different_and_absent_dps_missing() -> None:
     assert match.score == 0.0
     details = {item.function: item.detail for item in match.functions}
     assert "outside" in details["target_temperature"]
+
+
+def test_a_visible_hypothesis_is_not_counted() -> None:
+    """A read-only tile from another project is a hint, not part of the match."""
+    profile = _profile(
+        {
+            "power": {"dp": "1", "type": "boolean", "writable": True, "confidence": "device_read"},
+            "features.pm25": {
+                "dp": "101",
+                "type": "integer",
+                "writable": False,
+                "local_only": True,
+                "confidence": "hypothesis",
+            },
+        }
+    )
+    match = match_profile(profile, {"1": True, "101": 3})
+    assert _results(match) == {"power": MATCH}
+    assert match.score == 1.0 and match.extra_dps == ()
 
 
 def test_composite_sets_unsupported_and_empty_reports() -> None:

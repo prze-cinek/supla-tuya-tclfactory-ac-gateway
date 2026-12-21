@@ -205,7 +205,7 @@ async def test_capture_wizard_starts_and_stops_with_a_summary(
         await expect(page.get_by_test_id("capture-source-smart_life")).to_be_checked()
         await page.get_by_test_id("capture-start").click()
         counter = page.get_by_test_id("capture-step-counter")
-        await expect(counter).to_have_text("Krok 0 z 55")
+        await expect(counter).to_have_text("Krok 0 z 67")
         # While the wizard watches the background only "Stop and save" is offered.
         await expect(page.get_by_test_id("capture-watching")).to_be_visible()
         await expect(page.get_by_test_id("capture-done")).to_have_count(0)

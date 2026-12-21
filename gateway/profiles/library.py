@@ -443,12 +443,13 @@ def parse_profile(
 
 
 def channel_choice_functions(profile: DeviceProfile) -> list[str]:
-    """``features.*`` that may have a SUPLA channel: visible and of a channel type."""
+    """``features.*`` that may have a SUPLA channel: visible, level 1-3, of a channel type."""
     return sorted(
         name
         for name, mapping in profile.datapoints.items()
         if name.startswith("features.")
         and mapping.access is not Access.HIDDEN
+        and mapping.confidence in WRITABLE_CONFIDENCE
         and mapping.type in ("boolean", "enum", "composite", "integer")
     )
 

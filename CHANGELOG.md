@@ -8,6 +8,33 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- Profile `AC-like-Fresh`: light (bit `0x0008` of DP 123), UV sterilisation
+  (`0x0020`) and gentle wind (`0x8000`, cooling only) as panel switches,
+  beep (`0x0010`) as a read-only panel value, from the capture session of
+  2026-12-21 (`device_read`, `local_only`; no gateway write checked yet).
+  SUPLA channels do not change by themselves.
+- Profile `AC-like-Fresh`: tuya-local's sensors as read-only panel tiles
+  marked "not confirmed" (fault code DP 20, dirty filters DP 131 and 103,
+  air quality DP 125, PM2.5 DP 101, eco temperature DP 130); louver
+  positions (DP 126/127) and DP 119, 120, 129, 132 as hidden hypotheses.
+- Capture wizard: steps for automatic display brightness, anti-mould,
+  frost protection and the fixed vertical and horizontal louver positions.
+- Panel S3: switches first, then readings, then the not confirmed ones; on
+  a phone the switch alone shows the state and "not confirmed" goes under
+  the value; a dirty filter reads yes / no; PM2.5 in µg/m³.
+
+### Changed
+
+- A read-only hypothesis may be a visible panel tile (`local_only`); it is
+  never a SUPLA channel choice and the profile match no longer counts
+  hypotheses.
+- Quiet commands of `AC-like-Fresh` checked on the unit: with the setting
+  on, a command from the panel no longer beeps. Docs and the Kiro steering
+  files (`device-profiles.md`, `panel-ui.md`) describe `mask`,
+  `quiet_command` and the levels confirmed in 0.1.17.
+
 ## [0.1.18] - 2026-12-20
 
 Eco and sleep mode of the Fresh profile, bit functions in profiles and

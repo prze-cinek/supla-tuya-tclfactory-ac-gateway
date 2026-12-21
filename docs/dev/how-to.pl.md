@@ -38,7 +38,10 @@ angielska to `docs/dev/how-to.md` i ma te same sekcje.
    (zmiana potwierdzona na urządzeniu), poziom 2 `device_schema` (w schemacie
    urządzenia i w odczycie), poziom 1 `device_read` (tylko odczyt, znaczenie
    `UNVERIFIED`, dopóki capture go nie pokaże). Wszystko inne (`hypothesis`,
-   `unverified`, ...) nigdy nie jest zapisywalne.
+   `unverified`, ...) nigdy nie jest zapisywalne. `hypothesis` (znaczenie z
+   innego projektu) ma `hidden: true`; widoczny może zostać tylko czujnik do
+   odczytu z `local_only: true`: kafel w panelu z etykietą „niepotwierdzona”,
+   nigdy kanał SUPLA i nigdy liczony w dopasowaniu profilu.
 5. **`writable: true` tylko z dowodem poziomu 1–3** oraz capture albo
    testem, które pokazały zmianę funkcji. Biblioteka profili odrzuca zapis
    dla innych poziomów.

@@ -1597,6 +1597,26 @@ button:disabled,
   grid-row: 1 / span 2;
 }
 
+/* A phone: the switch alone shows the state of a card toggle (the label and
+   aria-pressed still say it), and "not confirmed" goes under the value, so
+   the label and the value keep their width. */
+@media (max-width: 480px) {
+  .toggle-card .toggle-state {
+    display: none;
+  }
+
+  .readonly-icon {
+    grid-row: 1 / span 3;
+  }
+
+  .readonly .badge {
+    grid-column: 2;
+    grid-row: auto;
+    justify-self: start;
+    margin-top: var(--space-1);
+  }
+}
+
 .last-change {
   display: flex;
   align-items: center;

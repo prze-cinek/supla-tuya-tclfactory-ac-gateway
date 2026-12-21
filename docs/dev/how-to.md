@@ -36,7 +36,10 @@ repository root. Before a commit, run
    (change confirmed on the device), level 2 `device_schema` (in the device
    schema and in a read), level 1 `device_read` (read only, meaning
    `UNVERIFIED` until a capture shows it). Anything else (`hypothesis`,
-   `unverified`, ...) is never writable.
+   `unverified`, ...) is never writable. A `hypothesis` (a meaning from
+   another project) is `hidden: true`; only a read-only sensor may stay
+   visible with `local_only: true`: a panel tile marked "not confirmed",
+   never a SUPLA channel and never counted by the profile match.
 5. **`writable: true` only with level 1–3 evidence** and a capture or test
    that showed the function change. The profile library refuses writes for
    other levels.

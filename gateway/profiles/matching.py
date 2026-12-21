@@ -7,7 +7,8 @@ and confirm it with the capture tools; the write rule (levels 1-3) is not
 changed by a match.
 
 For every visible function of the profile that has a DP (or a set of DPs);
-hidden ones (``hidden: true``) are not counted, and their DPs are not extra:
+hidden ones (``hidden: true``) and hypotheses (a read-only tile from another
+project) are not counted, and their DPs are not extra:
 
 - ``match``: the DP is in the report and its value fits (type; the range
   for numbers with ``minimum``/``maximum`` after the scale; one of the
@@ -131,8 +132,9 @@ def match_profile(profile: DeviceProfile, dps: Mapping[str, Any]) -> ProfileMatc
     for name, mapping in profile.datapoints.items():
         if mapping.unsupported:
             continue
-        if mapping.hidden:
-            # A hidden function (a hypothesis, an energy reading) does not count:
+        if mapping.hidden or mapping.confidence == "hypothesis":
+            # A hidden function or a hypothesis (an energy reading, a meaning from
+            # another project) does not count:
             # its DP is known, so it is not "extra" either.
             used.update(dp for dp in (*mapping.dps, mapping.dp) if dp is not None)
             continue

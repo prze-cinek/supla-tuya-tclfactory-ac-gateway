@@ -48,7 +48,7 @@ przypuszczenie.
 | B | 116 | — | int (inferred) | — | `5316` | FACT (sesja energii 2026-12-17): zmienia się co 2 minuty, spada i rośnie, śledzi obciążenie (73 wyłączony, 33048 grzanie); to nie licznik narastający. HYPOTHESIS: moc w 0,1 W, być może średnia z poprzednich 2 minut | `device_read` |
 | B | 119 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
 | B | 120 | — | string (inferred) | — | `"off"` | inna funkcja (HYPOTHESIS) | `device_read` |
-| B | 123 | — | string (inferred) | — | `"0089"` | maska bitów opcji; bit `0x0001` = eco (sesje P1 i 2026-12-20, w profilu jako `mask`); bit `0x0010` = sygnał dźwiękowy (tuya-local, `quiet_command`) | `device_read` |
+| B | 123 | — | string (inferred) | — | `"0089"` | maska bitów opcji (w profilu jako `mask`): `0x0001` eco (sesje P1 i 2026-12-20), `0x0008` podświetlenie, `0x0010` sygnał dźwiękowy (`quiet_command`), `0x0020` sterylizacja UV, `0x8000` łagodny nawiew (sesja 2026-12-21); pozostałe bity z tuya-local | `device_read` |
 | B | 125 | — | string (inferred) | — | `"great"` | inna funkcja, np. jakość powietrza (HYPOTHESIS) | `device_read` |
 | B | 126 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
 | B | 127 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
@@ -162,10 +162,8 @@ urządzeniu autora: wszystko poniżej to `HYPOTHESIS`.
   `0x0020` UV, `0x0080` automatyczna jasność, `0x0100` ochrona przed
   pleśnią, `0x1000` ochrona przed zamarzaniem, `0x8000` łagodny nawiew.
   Zgadza się z sesją P1: eco zmieniało DP 123 z `"0088"` na `"0089"`
-  (bit `0x0001`), a `0x0088` = wyświetlacz i automatyczna jasność. Profil
-  nie umie jeszcze opisać bitu w DP (brak typu z maską), więc eco zostaje
-  poza profilem; zapis wymagałby odczytu, zmiany bitu i wysłania całej
-  wartości.
+  (bit `0x0001`), a `0x0088` = wyświetlacz i automatyczna jasność. Od
+  wydania 0.1.18 profil opisuje bit polem `mask` (zob. niżej).
 - `HYPOTHESIS`: DP 20 to kod błędu (pole bitowe, 0 = brak błędu); DP 131
   brudny filtr, DP 103 brudny filtr świeżego powietrza; DP 105 tryb snu
   (`off`, `normal`, `old`, `child`; sesja z 2026-12-20 potwierdziła `off` i
@@ -198,15 +196,48 @@ położenie żaluzji, DP 130 temperatura eco, DP 132 `hot_cool`, DP 101 PM2.5
 
 - `FACT`: eco to bit `0x0001` (zgodne z sesjami P1 i 2026-12-20); profil
   ma go jako `features.eco` z `mask: "0001"`.
-- `HYPOTHESIS`: pozostałe bity są w profilu jako ukryte funkcje z maską
-  (`features.cleaning`, `light`, `beep`, `uv`, `auto_brightness`,
-  `anti_mould`, `anti_frost`, `gentle_wind`); kreator capture ma kroki
-  light, beep, cleaning i gentle_wind.
-- UNVERIFIED: ciche komendy. Profil ma `quiet_command` (bit `0x0010`
-  wyczyszczony w każdym zapisie, gdy ustawienie panelu jest włączone). Bit
-  sygnału czyta się już jako 0 (`"0088"`), a klimatyzator i tak piszczy,
-  więc dopiero test autora pokaże, czy wysłanie flag z wyłączonym dźwiękiem
-  w tym samym pakiecie co komenda go wycisza.
+- `HYPOTHESIS`: bity `0x0004`, `0x0080`, `0x0100` i `0x1000` są w
+  profilu jako ukryte funkcje z maską (`features.cleaning`,
+  `auto_brightness`, `anti_mould`, `anti_frost`); kreator capture ma krok
+  cleaning. Podświetlenie, dźwięk, UV i łagodny nawiew potwierdziła sesja
+  z 2026-12-21 (zob. niżej).
+- `FACT` (test autora, 2026-12-21): ciche komendy działają. Profil ma
+  `quiet_command` (bit `0x0010` wyczyszczony w każdym zapisie, gdy
+  ustawienie panelu jest włączone) i z tym ustawieniem klimatyzator nie
+  piszczy przy komendzie z panelu.
+
+### Sesja capture Fresh: bity DP 123 (2026-12-21)
+
+Sesja discover ze Smart Life, kroki light, beep, cleaning i gentle_wind;
+punkt wyjścia: grzanie, 23 °C, DP 123 = `"0089"` (eco, podświetlenie,
+automatyczna jasność).
+
+- `FACT`: `0x0008` to podświetlenie: wyłączenie `"0089"` → `"0081"`,
+  włączenie z powrotem `"0089"`.
+- `FACT`: `0x0010` to sygnał dźwiękowy: wyłączenie bez zmiany (bit był
+  już 0), włączenie `"0089"` → `"0099"`. Według autora dźwięk był przed
+  sesją wyłączony i nic nie piszczało.
+- `FACT`: `0x0020` to sterylizacja UV („health” w tuya-local i w
+  aplikacji; w kreatorze krok cleaning): włączenie `"0099"` → `"00B9"`,
+  wyłączenie wróciło do `"0099"` sekundę po oknie. tuya-local nazywa ten
+  bit `uv_sterilization`; karta produktu FH35Xi wymienia lampę UV.
+  Czyszczenie parownika (`0x0004`) zostaje hipotezą.
+- `FACT`: `0x8000` to łagodny nawiew i działa tylko w chłodzeniu: w
+  grzaniu aplikacja go nie oferuje, a krok nic nie zmienił. Przełączenie
+  na chłodzenie (DP 4 `cold`, DP 2 245, DP 5 `auto`, DP 102 `off`)
+  wyłączyło też eco; z łagodnym nawiewem DP 123 = `"8098"`, wyłączenie
+  `"8098"` → `"0098"`.
+- Profil: `features.light`, `uv` i `gentle_wind` jako przełączniki w
+  panelu (`local_only`, `device_read`), `features.beep` jako odczyt (ciche
+  komendy ustawiają go w każdym zapisie). Zapis przez bramkę:
+  `REQUIRES_PHYSICAL_DEVICE`.
+- Decyzja autora (2026-12-21): czujniki z tuya-local są w panelu jako
+  kafle do odczytu z etykietą „niepotwierdzona” (`hypothesis`,
+  `local_only`): DP 20 kod błędu, DP 131 i 103 brudne filtry, DP 125
+  jakość powietrza (`"great"` w każdym odczycie), DP 101 PM2.5 (0), DP 130
+  temperatura eco (26). Żaluzje DP 126/127 i bity `0x0004`, `0x0080`,
+  `0x0100`, `0x1000` zostają ukryte, z krokami kreatora; DP 119, 120, 129,
+  132 tylko z nazwą. `HYPOTHESIS` do czasu sesji capture.
 
 ### Sesja energii (2026-12-17)
 

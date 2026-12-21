@@ -187,6 +187,31 @@ MESSAGES: dict[str, dict[str, str]] = {
             " Skip if there is none."
         ),
         "guide_sleep_off": "Turn the sleep mode off.",
+        "guide_auto_brightness_off": (
+            "Turn the automatic display brightness off (Auto brightness). Skip if there is none."
+        ),
+        "guide_auto_brightness_on": "Turn the automatic display brightness on again.",
+        "guide_anti_mould_on": (
+            "Turn anti-mould on (Anti-mildew or Mould protection). Skip if there is none."
+        ),
+        "guide_anti_mould_off": "Turn anti-mould off.",
+        "guide_anti_frost_on": (
+            "Turn frost protection on (Anti-frost or 8 °C heating). Skip if there is none"
+            " or it is not offered in this mode."
+        ),
+        "guide_anti_frost_off": "Turn frost protection off.",
+        "guide_louver_vertical_top": (
+            "Set the vertical louver to a fixed position at the top (Vertical position)."
+            " Skip if there is none."
+        ),
+        "guide_louver_vertical_bottom": "Set the vertical louver to the bottom position.",
+        "guide_louver_vertical_off": "Turn the fixed vertical position off again (Disabled).",
+        "guide_louver_horizontal_left": (
+            "Set the horizontal louver to a fixed position on the far left (Horizontal"
+            " position). Skip if there is none."
+        ),
+        "guide_louver_horizontal_right": "Set the horizontal louver to the far right position.",
+        "guide_louver_horizontal_off": "Turn the fixed horizontal position off again (Disabled).",
         "guide_other_change": (
             "Change one function the script did not name (in Smart Life or on the remote)."
             " Skip if there is none."
@@ -584,6 +609,31 @@ MESSAGES: dict[str, dict[str, str]] = {
             " Pomiń, jeśli go nie ma."
         ),
         "guide_sleep_off": "Wyłącz tryb snu.",
+        "guide_auto_brightness_off": (
+            "Wyłącz automatyczną jasność wyświetlacza (Auto brightness). Pomiń, jeśli jej nie ma."
+        ),
+        "guide_auto_brightness_on": "Włącz z powrotem automatyczną jasność wyświetlacza.",
+        "guide_anti_mould_on": (
+            "Włącz ochronę przed pleśnią (Anti-mildew). Pomiń, jeśli jej nie ma."
+        ),
+        "guide_anti_mould_off": "Wyłącz ochronę przed pleśnią.",
+        "guide_anti_frost_on": (
+            "Włącz ochronę przed zamarzaniem (Anti-frost albo grzanie 8 °C). Pomiń, jeśli"
+            " jej nie ma albo nie jest dostępna w tym trybie."
+        ),
+        "guide_anti_frost_off": "Wyłącz ochronę przed zamarzaniem.",
+        "guide_louver_vertical_top": (
+            "Ustaw żaluzję pionową na stałe w górnym położeniu (położenie pionowe). Pomiń,"
+            " jeśli tego nie ma."
+        ),
+        "guide_louver_vertical_bottom": "Ustaw żaluzję pionową w dolnym położeniu.",
+        "guide_louver_vertical_off": "Wyłącz z powrotem stałe położenie pionowe.",
+        "guide_louver_horizontal_left": (
+            "Ustaw żaluzję poziomą na stałe skrajnie w lewo (położenie poziome). Pomiń,"
+            " jeśli tego nie ma."
+        ),
+        "guide_louver_horizontal_right": "Ustaw żaluzję poziomą skrajnie w prawo.",
+        "guide_louver_horizontal_off": "Wyłącz z powrotem stałe położenie poziome.",
         "guide_other_change": (
             "Zmień jedną funkcję, której skrypt nie wymienił (w Smart Life albo pilotem)."
             " Pomiń, jeśli nie ma takiej."

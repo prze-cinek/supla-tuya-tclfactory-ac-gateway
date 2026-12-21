@@ -38,8 +38,13 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
   hypothesis: `hidden: true`, `writable: false`, `confidence: hypothesis`,
   `physical_confirmation: none`, on a DP no confirmed function uses, with
   its source in `docs/research/dps-evidence-table.md`. It only names the DP
-  in the raw DPS table of S5; a capture session turns it into a real
-  function (`tests/test_profiles.py` keeps such entries hidden). The panel
+  in the raw DPS table of S5. Exception (the author's choice of 2026-12-21):
+  a read-only sensor may stay visible with `local_only: true` instead of
+  `hidden: true`; the panel marks it "not confirmed" (`unconfirmed`), S7
+  offers no channel for it (`channel_choice_functions` takes levels 1-3
+  only) and `matching.py` does not count it. Never a switch or a choice
+  (`tests/test_profiles.py` checks both forms). A capture session turns a
+  hypothesis into a real function. The panel
   (S6 discover, "Hypotheses to confirm", `hypothesis_plan` in
   `gateway/diagnostics/capture_verify.py`) runs their steps and lists the
   rest to watch; a hypothesis with a capture step gets it from its name.
@@ -48,6 +53,23 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
   (finding `hypothesis_confirmed`): a SUPLA channel is the user's choice
   in S7, because every slot of a range is kept for good (12 for
   `features.*` at `range_size: 16`).
+- `mask` (optional, a hex string such as `"0001"`, `boolean` only) makes
+  the function one bit of a DP that holds a hex string of flags (DP 123
+  of family B). The state is `flags & mask == mask`; a write changes only
+  those bits of the last read value and keeps its width and case
+  (`DeviceProfile.dps_from_changes`, `known` = the confirmed raw DPS). A
+  command for a bit function is refused (`out_of_range`) until the DP has
+  been read. Verify mode (`capture_verify.settable`) leaves mask functions
+  out; `matching.py` matches them on a hex string.
+- `profile.quiet_command` (optional, `{function, value}`) names a boolean
+  function with a DP, usually a bit, whose value silences the unit. With
+  "Quiet commands" on in S7 (`quiet_commands` in
+  `data/device-settings.json`, `with_quiet_commands`, `POST
+  /devices/{id}/quiet-commands`, password only) every non-empty write of
+  the gateway also carries that value; changing the setting rebuilds the
+  device's channel plan like a channel choice. Off by default.
+- A read-only value shows "not confirmed" in the panel only when its
+  capability has `unconfirmed: true` (access read only and level below 1).
 
 ## Capture workflow
 
@@ -57,8 +79,9 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
    (on, Cool, 24 °C, fan Auto, swing and extras off), then 30 s baseline;
    every prompt asks for one concrete value and every function ends with a
    measured return to the base state; `setup` items are not measured. The
-   extras light, beep, health, cleaning, gentle_wind, sleep are steps for every
-   model; `other` lets the user change any unnamed function (the proposal
+   extras light, beep, health, cleaning, gentle_wind, sleep, auto_brightness,
+   anti_mould, anti_frost, louver_vertical, louver_horizontal are steps for
+   every model; `other` lets the user change any unnamed function (the proposal
    skips it).
    `--source smart_life` (default), `remote` or `both`; Enter done, `s`
    skip, `f` rest of the function, `q` quit; `--steps` subset. A new
@@ -110,22 +133,44 @@ channels are added in its range). A useful saved profile still goes into
 | Function | DP | Type | Writable | Level |
 |---|---|---|---|---|
 | `power` | 1 | boolean | yes | `device_confirmed_change` |
-| `target_temperature` | 2 | integer, value = °C × 10, 16–31 step 0.5 | yes | `device_read` |
+| `target_temperature` | 2 | integer, value = °C × 10, 16–31 step 0.5 | yes | `device_confirmed_change` |
 | `current_temperature` | 3 | integer, scale 0 | no | `device_schema` |
-| `mode` | 4 | enum cool=`cold`, heat=`hot`, dry=`wet`, fan=`wind`, auto=`auto` | yes | `device_read` |
-| `fan_speed` | 5 | enum auto, silent=`mute`, low, medium_low=`mid_low`, medium=`mid`, medium_high=`mid_high`, high, turbo=`strong` | yes | `device_read` |
-| `swing` | 113 (horizontal), 114 (vertical) | composite `"0"`/`"1"`: off, horizontal, vertical | yes | `device_read` |
-| `features.fresh_fan` | 102 | enum off, low, medium=`mid`, high=`strong`, auto | yes | `device_read` |
+| `mode` | 4 | enum cool=`cold`, heat=`hot`, dry=`wet`, fan=`wind`, auto=`auto` | yes | `device_confirmed_change` |
+| `fan_speed` | 5 | enum auto, silent=`mute`, low, medium_low=`mid_low`, medium=`mid`, medium_high=`mid_high`, high, turbo=`strong` | yes | `device_confirmed_change` |
+| `swing` | 113 (horizontal), 114 (vertical) | composite `"0"`/`"1"`: off, horizontal, vertical | yes | `device_confirmed_change` |
+| `features.fresh_fan` | 102 | enum off, low, medium=`mid`, high=`strong`, auto | yes | `device_confirmed_change` |
 | `features.humidity_current` | 18 | integer | no | `device_schema` |
+| `features.sleep` | 105 | enum off, standard=`normal` (old, child from tuya-local, not seen), `local_only` | no | `device_read` |
+| `features.eco` | 123 bit `0x0001` | boolean, `mask: "0001"`, `local_only` | yes | `device_read` |
+| `features.light` | 123 bit `0x0008` | boolean, `mask`, `local_only` | yes | `device_read` |
+| `features.beep` | 123 bit `0x0010` | boolean, `mask`, `local_only` | no | `device_read` |
+| `features.uv` | 123 bit `0x0020` | boolean, `mask`, `local_only` (UV sterilisation, "health") | yes | `device_read` |
+| `features.gentle_wind` | 123 bit `0x8000` | boolean, `mask`, `local_only`, cooling only | yes | `device_read` |
+
+`quiet_command`: `features.beep` = false (bit `0x0010` of DP 123, read
+only, because the quiet commands set it in every write). The author checked on 2026-12-21 that with "Quiet commands"
+on the unit no longer beeps at a command from the panel.
 
 - Fresh has no own on/off DP: DP 102 = `off` is Fresh off; it is also off
   while the unit is off.
 - Turbo = fan `strong`, quiet = fan `mute`.
 - DP 133 is a combined swing state (0/1/2), not written.
-- Eco: `UNVERIFIED`; tuya-local says DP 123 is a bit mask (eco `0x0001`,
-  display `0x0008`, beep `0x0010`, ...), which fits `"0088"` -> `"0089"`.
-  Left out: a profile cannot describe one bit of a DP yet. Hidden
-  hypotheses: DP 20 fault code, DP 103 and 131 dirty filters, DP 105 sleep. I Feel: remote only, not visible locally; not supported.
+- DP 123 is a hex string of flags (tuya-local, Royal Clima Fresh with the
+  same DP set). Seen: `0x0001` eco (P1, 2026-12-20), `0x0008` light,
+  `0x0010` beep, `0x0020` UV (the capture step `cleaning` set it in Smart
+  Life), `0x8000` gentle wind (all 2026-12-21). Hidden hypotheses with
+  masks: `0x0004` evaporator cleaning, `0x0080` auto brightness, `0x0100`
+  anti-mould, `0x1000` anti-frost. `"0089"` = eco, light and auto
+  brightness on.
+- Gentle wind exists in cooling only (the app hides it in heating); the
+  unit's switch to cooling also turned eco off.
+- Read-only hypotheses shown in the panel ("not confirmed"): DP 20 fault
+  code, DP 131 and DP 103 dirty filters, DP 125 air quality, DP 101 PM2.5,
+  DP 130 eco temperature. Hidden hypotheses with capture steps: the DP 123
+  bits above, DP 126/127 louver positions. Names only: DP 119, 120, 129,
+  132. Other hidden hypotheses: DP 20 fault code,
+  DP 103 and 131 dirty filters. I Feel: remote only, not visible locally;
+  not supported.
 - DP 116 and DP 134 change by themselves (DP 116 every 2 minutes, DP 134
   every ~3 s). tuya-local names DP 116 `totalP`, an energy counter, but the
   first energy session (2026-12-17) showed it goes up and down with the
@@ -135,9 +180,10 @@ channels are added in its range). A useful saved profile still goes into
   the last known values.
 - `dry` and `fan` modes show as `OFF` in SUPLA (library limitation 1B).
 
-Only `power` was written and checked on the unit (2026-12-11); every other
-writable function is `device_read` from capture session P1 (2026-12-13), so
-its write is `REQUIRES_PHYSICAL_DEVICE`.
+The author's write check of 2026-12-19 confirmed every writable function
+except the bits of DP 123 (`device_confirmed_change`,
+`physical_confirmation: write`). Writes of eco, light, UV and gentle wind
+through the gateway are `REQUIRES_PHYSICAL_DEVICE`.
 
 ## `AC-like-Teta` (family A, protocol 3.5)
 
@@ -146,14 +192,14 @@ flags 7, 9, 12 from the cloud schema) was wrong.
 
 | Function | DP | Type | Writable | Level |
 |---|---|---|---|---|
-| `power` | 1 | boolean | yes | `device_read` |
-| `target_temperature` | 2 | integer, value = °C × 100, 16–31 step 1 (whole degrees only) | yes | `device_read` |
+| `power` | 1 | boolean | yes | `device_confirmed_change` |
+| `target_temperature` | 2 | integer, value = °C × 100, 16–31 step 1 (whole degrees only) | yes | `device_confirmed_change` |
 | `current_temperature` | 3 | integer, scale 2 | no | `device_read` |
-| `mode` | 4 | enum auto=`0`, cool=`1`, dry=`2`, fan=`3`, heat=`4` | yes | `device_read` |
-| `fan_speed` | 5 | enum auto=`0`, silent=`1` … high=`6`, turbo=`7` | yes | `device_read` |
-| `swing` | 31 (vertical), 34 (horizontal) | composite `"8"` off / `"1"` on | yes | `device_read` |
-| `features.eco` | 8 | boolean | yes | `device_read` |
-| `features.quiet` | 126 | enum off=`"0"`, on=`"1"` | yes | `device_read` |
+| `mode` | 4 | enum auto=`0`, cool=`1`, dry=`2`, fan=`3`, heat=`4` | yes | `device_confirmed_change` |
+| `fan_speed` | 5 | enum auto=`0`, silent=`1` … high=`6`, turbo=`7` | yes | `device_confirmed_change` |
+| `swing` | 31 (vertical), 34 (horizontal) | composite `"8"` off / `"1"` on | yes | `device_confirmed_change` |
+| `features.eco` | 8 | boolean | yes | `device_confirmed_change` |
+| `features.quiet` | 126 | enum off=`"0"`, on=`"1"` | yes | `device_confirmed_change` |
 | `features.light`, `beep`, `health`, `cleaning` | 13, 16, 26, 27 | boolean, `local_only` (panel only) | no | `device_read` |
 
 - DP 111 copies eco, DP 137/138 copy the swings, DP 24 is the target in °F:
@@ -162,5 +208,7 @@ flags 7, 9, 12 from the cloud schema) was wrong.
   outdoor temperature, 117 outdoor fan, 119 compressor frequency, 123 gentle
   wind. tuya-local also says DP 126 is the sleep mode and DP 16 is inverted:
   the capture steps `sleep` and `beep` must decide before a change.
-- No gateway write was checked yet: every write is
-  `REQUIRES_PHYSICAL_DEVICE` until a verify session with writes.
+- The author's write check of 2026-12-19 confirmed every writable
+  function (`device_confirmed_change`, `physical_confirmation: write`).
+  Teta has no `quiet_command` yet: the beep DP 16 (maybe inverted) must be
+  decided by a capture first.

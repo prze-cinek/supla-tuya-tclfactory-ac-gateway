@@ -57,6 +57,13 @@ export const FEATURE_ICONS = Object.freeze({
   health: "stethoscope",
   cleaning: "refresh",
   gentle_wind: "wind",
+  uv: "stethoscope",
+  air_quality: "wind",
+  pm25: "activity",
+  eco_temperature: "activity",
+  fault_code: "alert-triangle",
+  filter_dirty: "alert-triangle",
+  fresh_filter_dirty: "alert-triangle",
 });
 
 /**
@@ -76,6 +83,19 @@ export function accessOf(cap) {
     return "hidden";
   }
   return cap.access === "writable" ? "writable" : "read_only";
+}
+
+/**
+ * The order of the extras: switches first, then readings, then readings
+ * that are not confirmed yet.
+ * @param {Capability | undefined} cap
+ * @returns {number}
+ */
+export function featureRank(cap) {
+  if (accessOf(cap) === "writable") {
+    return 0;
+  }
+  return cap?.unconfirmed === true ? 2 : 1;
 }
 
 /**
@@ -215,7 +235,9 @@ function buildParts(ctx, device) {
     const into = accessOf(caps[item.field]) === "writable" ? settings : extras;
     add(createFieldPart(ctx, device, item.field, i18n.t(item.key), item.group, { iconName: item.iconName }), into);
   }
-  const features = Object.keys(caps).filter((name) => name.startsWith("features.")).sort();
+  const features = Object.keys(caps)
+    .filter((name) => name.startsWith("features."))
+    .sort((a, b) => featureRank(caps[a]) - featureRank(caps[b]) || a.localeCompare(b));
   for (const field of features) {
     const name = field.slice("features.".length);
     const cap = caps[field];

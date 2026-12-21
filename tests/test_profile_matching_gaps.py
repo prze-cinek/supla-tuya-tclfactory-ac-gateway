@@ -20,20 +20,20 @@ DATAPOINTS: dict[str, Any] = {
         "dp": "20",
         "type": "string",
         "writable": False,
-        "confidence": "hypothesis",
+        "confidence": "device_read",
     },
     "mode": {
         "dp": "4",
         "type": "enum",
         "writable": False,
-        "confidence": "hypothesis",
+        "confidence": "device_read",
         "values": {"cool": "cold", "heat": "hot"},
     },
     "target_temperature": {
         "dp": "2",
         "type": "integer",
         "writable": False,
-        "confidence": "hypothesis",
+        "confidence": "device_read",
         "scale": 1,
         "minimum": 16,
         "maximum": 31,
@@ -42,7 +42,7 @@ DATAPOINTS: dict[str, Any] = {
         "dp": "3",
         "type": "integer",
         "writable": False,
-        "confidence": "hypothesis",
+        "confidence": "device_read",
     },
 }
 

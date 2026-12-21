@@ -53,19 +53,40 @@
 # Left out: i_feel (only in the remote, not visible locally) and fresh (no DP of
 # its own; it is DP 102 = off, see features.fresh_fan). DP 116 and DP 134
 # change by themselves (counter and clock).
-# Hidden hypotheses (docs/research/dps-evidence-table.md, second comparison
-# with tuya-local, 2026-12-18): no tile and no SUPLA channel, only a name in
-# the raw DPS table of S5 until a capture session confirms them. DP 20 fault
-# code (a bit field, 0 = no fault), DP 131 dirty filter, DP 103 dirty
-# fresh-air filter. The other bits of DP 123 from tuya-local (Royal Clima
-# Fresh, same DP set): 0x0004 evaporator cleaning, 0x0008 display (light),
-# 0x0010 sound (beep), 0x0020 UV, 0x0080 adaptive display brightness,
-# 0x0100 anti-mould, 0x1000 frost protection, 0x8000 gentle wind; "0088"
-# fits display and adaptive brightness on.
+# - light (0x0008), beep (0x0010), uv (0x0020) and gentle_wind (0x8000) of
+#   DP 123, local_only: the capture session of 2026-12-21 (Smart Life) saw
+#   each bit alone: display off "0089" -> "0081" and on again; sound on
+#   "0089" -> "0099"; UV sterilisation ("health" in tuya-local and the app;
+#   the capture step was cleaning) "0099" -> "00B9", back one second after
+#   the window; gentle wind off "8098" -> "0098". Gentle wind exists in
+#   cooling only: the app does not offer it in heating and the step there
+#   changed nothing; switching to cooling also turned eco off. device_read,
+#   no gateway write checked yet. beep is read only: the quiet commands
+#   below set it in every write.
+# Read-only hypotheses shown in the panel (the author's choice of
+# 2026-12-21): tuya-local's sensors, a panel tile marked "not confirmed",
+# never writable and never a SUPLA channel: DP 20 fault code (a bit field,
+# 0 = no fault), DP 131 dirty filter, DP 103 dirty fresh-air filter, DP 125
+# air quality ("great" in every read), DP 101 PM2.5 in ug/m3 (0 so far) and
+# DP 130 eco temperature in C (26 in every read).
+# Hidden hypotheses (docs/research/dps-evidence-table.md, comparisons with
+# tuya-local of 2026-12-18 and 2026-12-20): no tile and no SUPLA channel,
+# only a name in the raw DPS table of S5 until a capture session confirms
+# them; the capture wizard has a step for each switch and louver. The other
+# bits of DP 123 (Royal Clima Fresh, same DP set): 0x0004 evaporator
+# cleaning, 0x0080 adaptive display brightness, 0x0100 anti-mould, 0x1000
+# frost protection; "0089" fits eco, display and adaptive brightness on.
+# DP 126 and DP 127 fixed louver positions ("0" none, "1"-"5" top to bottom
+# and left to right). DP 119 electricity management, DP 120 generator mode,
+# DP 129 energy limit (1-5) and DP 132 heat/cool flag: names only, their
+# meaning is not described even in tuya-local. tuya-local also gives DP 113
+# and DP 114 the values "2"-"4" (swing ranges); swing keeps "0"/"1" until a
+# session sees them.
 # quiet_command: with the panel setting "quiet commands" on, every write of
 # the gateway also clears the sound bit (features.beep = false), so the unit
-# should not beep. UNVERIFIED: the bit already reads 0 while the unit beeps,
-# so the author's test decides whether it helps.
+# does not beep. The author checked it on 2026-12-21: with the setting on, a
+# command from the panel no longer beeps (the bit reads 0 between writes, so
+# it only matters inside the write).
 schema_version: 1
 profile:
   id: AC-like-Fresh
@@ -158,18 +179,95 @@ datapoints:
     dp: "20"
     type: integer
     writable: false
-    hidden: true
+    local_only: true
     confidence: hypothesis
     physical_confirmation: none
   features.filter_dirty:
     dp: "131"
     type: boolean
     writable: false
-    hidden: true
+    local_only: true
     confidence: hypothesis
     physical_confirmation: none
   features.fresh_filter_dirty:
     dp: "103"
+    type: boolean
+    writable: false
+    local_only: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.air_quality:
+    dp: "125"
+    type: string
+    writable: false
+    local_only: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.pm25:
+    dp: "101"
+    type: integer
+    writable: false
+    local_only: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.eco_temperature:
+    dp: "130"
+    type: integer
+    writable: false
+    local_only: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.louver_vertical:
+    dp: "126"
+    type: enum
+    writable: false
+    hidden: true
+    values:
+      "off": "0"
+      top: "1"
+      upper: "2"
+      middle: "3"
+      lower: "4"
+      bottom: "5"
+    confidence: hypothesis
+    physical_confirmation: none
+  features.louver_horizontal:
+    dp: "127"
+    type: enum
+    writable: false
+    hidden: true
+    values:
+      "off": "0"
+      left: "1"
+      left_centre: "2"
+      centre: "3"
+      right_centre: "4"
+      right: "5"
+    confidence: hypothesis
+    physical_confirmation: none
+  features.power_management:
+    dp: "119"
+    type: string
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.generator_mode:
+    dp: "120"
+    type: string
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.energy_limit:
+    dp: "129"
+    type: string
+    writable: false
+    hidden: true
+    confidence: hypothesis
+    physical_confirmation: none
+  features.heat_cool:
+    dp: "132"
     type: boolean
     writable: false
     hidden: true
@@ -207,26 +305,26 @@ datapoints:
     dp: "123"
     type: boolean
     mask: "0008"
-    writable: false
-    hidden: true
-    confidence: hypothesis
-    physical_confirmation: none
+    writable: true
+    local_only: true
+    confidence: device_read
+    physical_confirmation: read
   features.beep:
     dp: "123"
     type: boolean
     mask: "0010"
     writable: false
-    hidden: true
-    confidence: hypothesis
-    physical_confirmation: none
+    local_only: true
+    confidence: device_read
+    physical_confirmation: read
   features.uv:
     dp: "123"
     type: boolean
     mask: "0020"
-    writable: false
-    hidden: true
-    confidence: hypothesis
-    physical_confirmation: none
+    writable: true
+    local_only: true
+    confidence: device_read
+    physical_confirmation: read
   features.auto_brightness:
     dp: "123"
     type: boolean
@@ -255,7 +353,7 @@ datapoints:
     dp: "123"
     type: boolean
     mask: "8000"
-    writable: false
-    hidden: true
-    confidence: hypothesis
-    physical_confirmation: none
+    writable: true
+    local_only: true
+    confidence: device_read
+    physical_confirmation: read

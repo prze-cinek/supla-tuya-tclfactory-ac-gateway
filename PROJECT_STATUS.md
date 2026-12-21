@@ -1810,8 +1810,16 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   z tuya-local (Royal Clima Fresh) jako ukryte hipotezy.
 - S7 „Ciche komendy”: każdy zapis czyści też bit dźwięku `0x0010`.
 - S3: „niepotwierdzona” tylko przy funkcji bez dowodu poziomu 1-3.
-- `UNVERIFIED`: zapis eco przez bramkę i to, czy ciche komendy wyciszają
-  klimatyzator (bit dźwięku czyta się już jako 0, a klimatyzator piszczy).
+- `UNVERIFIED`: zapis eco przez bramkę.
+- Sesja capture 2026-12-21: podświetlenie (`0x0008`), dźwięk (`0x0010`),
+  UV (`0x0020`) i łagodny nawiew (`0x8000`, tylko chłodzenie) w profilu
+  jako funkcje panelu; ich zapis przez bramkę `UNVERIFIED`.
+- Czujniki z tuya-local (kod błędu, filtry, jakość powietrza, PM2.5,
+  temperatura eco) jako kafle „niepotwierdzona” w panelu (decyzja autora
+  2026-12-21); żaluzje i bity DP 123 jako hipotezy z krokami kreatora.
+  `UNVERIFIED`: znaczenie każdego z nich do czasu sesji capture.
+- Ciche komendy potwierdzone przez autora 2026-12-21: z włączonym
+  ustawieniem klimatyzator nie piszczy przy komendzie z panelu.
 
 ## Dokumentacja (poza AI-DLC)
 

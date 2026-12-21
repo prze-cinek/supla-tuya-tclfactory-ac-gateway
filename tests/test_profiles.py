@@ -245,22 +245,49 @@ def test_fresh_profile_capabilities_are_pinned() -> None:
         },
         # bit 0x0001 of DP 123, seen in two capture sessions: a panel switch
         "features.eco": {"access": "writable", "type": "boolean", "local_only": True},
+        # bits of DP 123 seen in the capture session of 2026-12-21
+        **{
+            f"features.{name}": {"access": "writable", "type": "boolean", "local_only": True}
+            for name in ("light", "uv", "gentle_wind")
+        },
+        # read only: the quiet commands set it in every write
+        "features.beep": {"access": "read_only", "type": "boolean", "local_only": True},
+        # read-only hypotheses from tuya-local (the author's choice of 2026-12-21):
+        # a panel tile marked "not confirmed", no channel
+        **{
+            f"features.{name}": {
+                "access": "read_only",
+                "type": kind,
+                "local_only": True,
+                "unconfirmed": True,
+            }
+            for name, kind in (
+                ("fault_code", "integer"),
+                ("filter_dirty", "boolean"),
+                ("fresh_filter_dirty", "boolean"),
+                ("air_quality", "string"),
+                ("pm25", "integer"),
+                ("eco_temperature", "integer"),
+            )
+        },
         # hidden hypotheses from tuya-local: no tile, no channel
-        "features.fault_code": {"access": "hidden", "type": "integer"},
-        "features.filter_dirty": {"access": "hidden", "type": "boolean"},
-        "features.fresh_filter_dirty": {"access": "hidden", "type": "boolean"},
+        "features.louver_vertical": {
+            "access": "hidden",
+            "type": "enum",
+            "values": ["off", "top", "upper", "middle", "lower", "bottom"],
+        },
+        "features.louver_horizontal": {
+            "access": "hidden",
+            "type": "enum",
+            "values": ["off", "left", "left_centre", "centre", "right_centre", "right"],
+        },
+        "features.power_management": {"access": "hidden", "type": "string"},
+        "features.generator_mode": {"access": "hidden", "type": "string"},
+        "features.energy_limit": {"access": "hidden", "type": "string"},
+        "features.heat_cool": {"access": "hidden", "type": "boolean"},
         **{
             f"features.{name}": {"access": "hidden", "type": "boolean"}
-            for name in (
-                "cleaning",
-                "light",
-                "beep",
-                "uv",
-                "auto_brightness",
-                "anti_mould",
-                "anti_frost",
-                "gentle_wind",
-            )
+            for name in ("cleaning", "auto_brightness", "anti_mould", "anti_frost")
         },
     }
 
@@ -437,7 +464,11 @@ def test_panel_choices_that_change_nothing_or_name_no_extra_are_ignored() -> Non
 
 @pytest.mark.parametrize("profile_id", ["AC-like-Fresh", "AC-like-Teta"])
 def test_hypotheses_of_the_shipped_profiles_stay_hidden(profile_id: str) -> None:
-    """A meaning from another project is a name in the DPS table, never a tile or a channel."""
+    """A meaning from another project is never written and never a SUPLA channel.
+
+    It is a name in the DPS table, or (``local_only``, read only) a panel tile
+    marked "not confirmed".
+    """
     profile = ProfileLibrary().get(profile_id)
     hypotheses = {
         name: mapping
@@ -446,12 +477,14 @@ def test_hypotheses_of_the_shipped_profiles_stay_hidden(profile_id: str) -> None
     }
     assert hypotheses, "the tuya-local hypotheses are in the profile"
     for name, mapping in hypotheses.items():
-        assert mapping.access is Access.HIDDEN, name
+        assert mapping.access in (Access.HIDDEN, Access.READ_ONLY), name
+        assert mapping.access is Access.HIDDEN or mapping.local_only, name
         assert not mapping.writable, name
         assert mapping.physical_confirmation == "none", name
     assert not set(hypotheses) & set(channel_choice_functions(profile))
+    hidden = {name for name, mapping in hypotheses.items() if mapping.access is Access.HIDDEN}
     raw = {mapping.dp: 0 for mapping in hypotheses.values() if mapping.dp is not None}
-    assert not set(profile.state_from_dps(raw)) & set(hypotheses)
+    assert not set(profile.state_from_dps(raw)) & hidden
     slots, _ = _plan(profile_id, 32)
     assert not {function for function, _, _ in slots} & set(hypotheses)
 

@@ -26,7 +26,7 @@ import {
   uncheckedFunctions,
 } from "../../gateway/panel/static/js/screens/capture.js";
 import { optionText, valueGroup, valueLabel } from "../../gateway/panel/static/js/components/controls.js";
-import { featureIcon } from "../../gateway/panel/static/js/screens/device.js";
+import { featureIcon, featureRank } from "../../gateway/panel/static/js/screens/device.js";
 import {
   clampView,
   durationText,
@@ -265,7 +265,7 @@ test("raw DPS rows follow changes and new DPs are unknown", () => {
 });
 
 test("a profile value has a text in both languages, or a readable form of the raw value", () => {
-  const pl = new I18n("pl", { "fan.medium_low": "Średnio-niski", "value.on": "włączone", "toggle.on": "włączone" });
+  const pl = new I18n("pl", { "fan.medium_low": "Średnio-niski", "value.on": "włączone", "toggle.on": "włączone", "value.no": "nie" });
   assert.equal(optionText(pl, "fan", "medium_low"), "Średnio-niski");
   // A value the panel has no text for yet is not shown as a raw code.
   assert.equal(optionText(pl, "fan", "super_quiet"), "Super quiet");
@@ -274,11 +274,18 @@ test("a profile value has a text in both languages, or a readable form of the ra
   assert.equal(valueGroup("features.fresh_fan"), "fan");
   assert.equal(valueGroup("features.eco"), "value");
   assert.equal(valueLabel(pl, "features.humidity_current", 45, { unit: "C" }), "45 %");
+  assert.equal(valueLabel(pl, "features.pm25", 12, { unit: "C" }), "12 µg/m³");
+  assert.equal(valueLabel(pl, "features.filter_dirty", false, { unit: "C" }), "nie");
   assert.equal(valueLabel(pl, "features.eco", true, { unit: "C" }), "włączone");
 });
 
 test("every feature has an icon; an unknown one gets the neutral icon", () => {
   assert.equal(featureIcon("humidity_current"), "droplet");
+  assert.equal(featureIcon("uv"), "stethoscope");
+  assert.equal(featureIcon("fault_code"), "alert-triangle");
+  assert.equal(featureRank({ access: "writable", type: "boolean" }), 0);
+  assert.equal(featureRank({ access: "read_only", type: "integer" }), 1);
+  assert.equal(featureRank({ access: "read_only", type: "integer", unconfirmed: true }), 2);
   assert.equal(featureIcon("quiet"), "moon");
   assert.equal(featureIcon("something_new"), "dots");
 });

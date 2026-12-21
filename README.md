@@ -65,10 +65,21 @@ the device's own schema, read only.
 | `features.humidity_current` | `device_schema` | `read` |
 | `features.sleep` | `device_read` | `read` |
 | `features.eco` | `device_read` | `read` |
+| `features.light` | `device_read` | `read` |
+| `features.beep` | `device_read` | `read` |
+| `features.uv` | `device_read` | `read` |
+| `features.gentle_wind` | `device_read` | `read` |
+| `features.fault_code` | `hypothesis` | `none` |
+| `features.filter_dirty` | `hypothesis` | `none` |
+| `features.fresh_filter_dirty` | `hypothesis` | `none` |
+| `features.air_quality` | `hypothesis` | `none` |
+| `features.pm25` | `hypothesis` | `none` |
+| `features.eco_temperature` | `hypothesis` | `none` |
 
-Every writable function of `AC-like-Fresh` except eco was written by the
-gateway and checked on the unit (2026-12-19); eco (a bit of DP 123, seen in
-two capture sessions) waits for that check. The same check was done for
+Every writable function of `AC-like-Fresh` except the bits of DP 123 was
+written by the gateway and checked on the unit (2026-12-19). Eco, light, UV
+and gentle wind (bits of DP 123, seen in capture sessions) wait for that
+check; gentle wind works in cooling only. The same check was done for
 `AC-like-Teta`: power, target temperature, mode, fan speed, swing, eco and
 quiet. On another unit of the same family, still test each function once and
 look at the panel's last change source and the air conditioner itself.
@@ -85,9 +96,9 @@ sit on a different data point. Two models have a working profile, with
 their main writes checked on the unit:
 
 - **Fresh** (`AC-like-Fresh`, protocol 3.3): the channels in the table
-  above. Eco and sleep mode are in the panel only (eco can get a SUPLA
-  channel in S7); "quiet commands" in S7 can send every command without
-  the beep.
+  above. Eco, light, UV, gentle wind, beep and sleep mode are in the panel
+  only (each switch can get a SUPLA channel in S7); "quiet commands" in S7
+  send every command without the beep (checked on the unit).
 - **Teta** (`AC-like-Teta`, protocol 3.5): the thermostat (on/off, mode,
   target temperature 16–31 °C in 1 °C steps, weekly schedule), the
   thermometer, fan speed and swing sliders, an eco switch and a quiet
@@ -109,8 +120,9 @@ use it at your own risk (see the disclaimer below).
   them yet. You can set them with the remote control or the panel; while the
   unit runs in one of them, SUPLA shows the thermostat as `OFF`. To switch it
   off from SUPLA, first pick another mode (for example cool), then `OFF`.
-- **Eco** is `UNVERIFIED`: its data point is not understood yet, so the
-  `AC-like-Fresh` profile does not offer it.
+- **Eco, light, UV and gentle wind on Fresh** are panel switches (bits of
+  DP 123); their writes through the gateway are not checked on a unit yet.
+  Gentle wind works in cooling only.
 - **Temperature range in the SUPLA app.** The app offers the library
   default range (5–40 °C); the gateway rounds a setpoint to 0.5 °C and keeps
   it within 16–31 °C, so a value outside jumps back to 16 or 31 °C.

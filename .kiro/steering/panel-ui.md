@@ -70,6 +70,8 @@ How a screen is laid out and how to check its look (screenshots at 1280 and
   matching `Origin` (`GATEWAY_PANEL_PUBLIC_ORIGIN` for a reverse proxy).
 - Password from `GATEWAY_PANEL_PASSWORD` or `_FILE`; without it mode `open`
   refuses add/remove/diagnostics/capture (`password_required`).
+  S7 settings that rebuild a device's channels (channel choices, "Quiet
+  commands" `POST /devices/{id}/quiet-commands`) are password only too.
 - Everything returned or logged goes through redaction; never log a
   password, token, `local_key` or `device_id`.
 - A panel failure never stops the core or the SUPLA process and never

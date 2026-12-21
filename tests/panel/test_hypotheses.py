@@ -57,22 +57,27 @@ def panel_setup(panel_setup: PanelSetup) -> PanelSetup:
 def test_the_plans_of_the_shipped_profiles() -> None:
     library = ProfileLibrary()
     fresh = hypothesis_plan(library.get("AC-like-Fresh"))
-    # sleep and eco are functions since 2026-12-20; the other bits of DP 123 are hypotheses
-    assert fresh.steps == ("light", "beep", "cleaning", "gentle_wind")
+    # sleep and eco are functions since 2026-12-20, light, beep, uv and gentle
+    # wind since 2026-12-21; the other bits of DP 123 and the louvers are
+    # hypotheses with a step; the read-only tiles are not in the plan
+    assert fresh.steps == (
+        "cleaning",
+        "auto_brightness",
+        "anti_mould",
+        "anti_frost",
+        "louver_vertical",
+        "louver_horizontal",
+    )
     assert fresh.watch == (
-        ("features.fault_code", "20"),
-        ("features.filter_dirty", "131"),
-        ("features.fresh_filter_dirty", "103"),
-        ("features.uv", "123"),
-        ("features.auto_brightness", "123"),
-        ("features.anti_mould", "123"),
-        ("features.anti_frost", "123"),
+        ("features.power_management", "119"),
+        ("features.generator_mode", "120"),
+        ("features.energy_limit", "129"),
+        ("features.heat_cool", "132"),
     )
     teta = hypothesis_plan(library.get("AC-like-Teta"))
-    assert teta.steps == ("gentle_wind", "sleep")
+    assert teta.steps == ("gentle_wind", "sleep", "anti_mould")
     assert {name for name, _ in teta.watch} == {
         "features.fan_auto",
-        "features.anti_mould",
         "features.filter_dirty",
         "features.outdoor_temperature",
         "features.outdoor_fan_speed",

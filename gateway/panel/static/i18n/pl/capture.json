@@ -237,6 +237,18 @@
   "capture_guide.gentle_wind_off": "Wyłącz łagodny nawiew.",
   "capture_guide.sleep_on": "Włącz tryb snu (Sleep; gdy jest kilka rodzajów, wybierz standardowy). Pomiń, jeśli go nie ma.",
   "capture_guide.sleep_off": "Wyłącz tryb snu.",
+  "capture_guide.auto_brightness_off": "Wyłącz automatyczną jasność wyświetlacza (Auto brightness). Pomiń, jeśli jej nie ma.",
+  "capture_guide.auto_brightness_on": "Włącz z powrotem automatyczną jasność wyświetlacza.",
+  "capture_guide.anti_mould_on": "Włącz ochronę przed pleśnią (Anti-mildew). Pomiń, jeśli jej nie ma.",
+  "capture_guide.anti_mould_off": "Wyłącz ochronę przed pleśnią.",
+  "capture_guide.anti_frost_on": "Włącz ochronę przed zamarzaniem (Anti-frost albo grzanie 8 °C). Pomiń, jeśli jej nie ma albo nie jest dostępna w tym trybie.",
+  "capture_guide.anti_frost_off": "Wyłącz ochronę przed zamarzaniem.",
+  "capture_guide.louver_vertical_top": "Ustaw żaluzję pionową na stałe w górnym położeniu (położenie pionowe). Pomiń, jeśli tego nie ma.",
+  "capture_guide.louver_vertical_bottom": "Ustaw żaluzję pionową w dolnym położeniu.",
+  "capture_guide.louver_vertical_off": "Wyłącz z powrotem stałe położenie pionowe.",
+  "capture_guide.louver_horizontal_left": "Ustaw żaluzję poziomą na stałe skrajnie w lewo (położenie poziome). Pomiń, jeśli tego nie ma.",
+  "capture_guide.louver_horizontal_right": "Ustaw żaluzję poziomą skrajnie w prawo.",
+  "capture_guide.louver_horizontal_off": "Wyłącz z powrotem stałe położenie poziome.",
   "capture_guide.other_change": "Zmień jedną funkcję, której skrypt nie wymienił (w Smart Life albo pilotem). Pomiń, jeśli nie ma takiej.",
   "capture_guide.other_restore": "Ustaw tę funkcję z powrotem tak, jak była."
 }

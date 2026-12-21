@@ -487,6 +487,9 @@ export function valueLabel(i18n, field, value, options) {
   if (value === undefined || value === null) {
     return i18n.t("value.none");
   }
+  if (typeof value === "boolean" && field.endsWith("_dirty")) {
+    return i18n.t(value ? "value.yes" : "value.no");
+  }
   if (typeof value === "boolean") {
     return i18n.t(value ? "toggle.on" : "toggle.off");
   }
@@ -495,6 +498,9 @@ export function valueLabel(i18n, field, value, options) {
   }
   if (field.includes("humidity") && typeof value === "number") {
     return `${value} %`;
+  }
+  if (field.endsWith("pm25") && typeof value === "number") {
+    return `${value} µg/m³`;
   }
   return optionText(i18n, valueGroup(field), value);
 }

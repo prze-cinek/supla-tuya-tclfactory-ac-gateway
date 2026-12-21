@@ -237,6 +237,18 @@
   "capture_guide.gentle_wind_off": "Turn gentle wind off.",
   "capture_guide.sleep_on": "Turn the sleep mode on (Sleep; with several kinds choose the standard one). Skip if there is none.",
   "capture_guide.sleep_off": "Turn the sleep mode off.",
+  "capture_guide.auto_brightness_off": "Turn the automatic display brightness off (Auto brightness). Skip if there is none.",
+  "capture_guide.auto_brightness_on": "Turn the automatic display brightness on again.",
+  "capture_guide.anti_mould_on": "Turn anti-mould on (Anti-mildew or Mould protection). Skip if there is none.",
+  "capture_guide.anti_mould_off": "Turn anti-mould off.",
+  "capture_guide.anti_frost_on": "Turn frost protection on (Anti-frost or 8 °C heating). Skip if there is none or it is not offered in this mode.",
+  "capture_guide.anti_frost_off": "Turn frost protection off.",
+  "capture_guide.louver_vertical_top": "Set the vertical louver to a fixed position at the top (Vertical position). Skip if there is none.",
+  "capture_guide.louver_vertical_bottom": "Set the vertical louver to the bottom position.",
+  "capture_guide.louver_vertical_off": "Turn the fixed vertical position off again (Disabled).",
+  "capture_guide.louver_horizontal_left": "Set the horizontal louver to a fixed position on the far left (Horizontal position). Skip if there is none.",
+  "capture_guide.louver_horizontal_right": "Set the horizontal louver to the far right position.",
+  "capture_guide.louver_horizontal_off": "Turn the fixed horizontal position off again (Disabled).",
   "capture_guide.other_change": "Change one function the script did not name (in Smart Life or on the remote). Skip if there is none.",
   "capture_guide.other_restore": "Set that function back as it was."
 }

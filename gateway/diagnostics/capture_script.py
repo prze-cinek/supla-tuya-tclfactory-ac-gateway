@@ -158,6 +158,13 @@ SCRIPT: dict[str, tuple[GuideItem, ...]] = {
     # Sleep mode: decides whether a "quiet" DP of a model is really the sleep
     # mode (tuya-local says so for family A, DP 126).
     "sleep": _on_off("sleep"),
+    # More extras from tuya-local (family B, DP 123 bits and DP 126/127):
+    # automatic display brightness is on in the base state, the others off.
+    "auto_brightness": _off_on("auto_brightness"),
+    "anti_mould": _on_off("anti_mould"),
+    "anti_frost": _on_off("anti_frost"),
+    "louver_vertical": _values("louver_vertical", ("top", "bottom"), "off"),
+    "louver_horizontal": _values("louver_horizontal", ("left", "right"), "off"),
     # Any function the script does not name: the user changes it and sets it
     # back; the report shows which DPs changed. ``propose-profile`` leaves it
     # out (it has no function name).
@@ -182,6 +189,11 @@ FEATURE_STEPS = frozenset(
         "cleaning",
         "gentle_wind",
         "sleep",
+        "auto_brightness",
+        "anti_mould",
+        "anti_frost",
+        "louver_vertical",
+        "louver_horizontal",
     }
 )
 
