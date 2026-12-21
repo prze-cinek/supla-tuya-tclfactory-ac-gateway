@@ -8,6 +8,12 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-21
+
+Anti-mould and gentle wind of the Teta profile from a capture session.
+SUPLA channels and data files do not change. Roll back: the image of
+0.1.22.
+
 ### Added
 
 - Profile `AC-like-Teta`: anti-mould (DP 9) and gentle wind (DP 123) as

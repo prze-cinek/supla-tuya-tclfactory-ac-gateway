@@ -53,6 +53,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Czujniki Tety z tuya-local jako odczyty niepotwierdzone (poza workflow AI-DLC) | ukończone; testy zielone (Python 1201; panel JS 93; przeglądarka 32) | wydanie 0.1.20 (v0.1.20) |
 | Wersja bramki w nagłówku panelu (poza workflow AI-DLC) | ukończone; testy zielone (panel JS 94; przeglądarka 32) | wydanie 0.1.21 (v0.1.21) |
 | Osobna karta „Odczyty” na ekranie urządzenia (poza workflow AI-DLC) | ukończone; testy zielone (panel JS 95; przeglądarka 32) | wydanie 0.1.22 (v0.1.22) |
+| Ochrona przed pleśnią i łagodny nawiew Tety z sesji capture 2026-12-21 (poza workflow AI-DLC) | ukończone; testy zielone (Python 1201; C++ 166/166; panel JS 95; przeglądarka 32) | wydanie 0.1.23 (v0.1.23) |
 
 ---
 
@@ -1863,6 +1864,17 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   odczytu; „Odczyty” na całą szerokość pod nimi mają liczby, teksty i
   wartości „niepotwierdzona” w kolumnach (`isReading` w `device.js`).
 - Zrzuty Fresha i Tety w 1280 i 390 px obejrzane.
+
+### Ochrona przed pleśnią i łagodny nawiew Tety (2026-12-21, wydanie 0.1.23)
+
+- AC-like-Teta: ochrona przed pleśnią (DP 9) i łagodny nawiew (DP 123,
+  widziany w chłodzeniu) jako przełączniki w panelu (`device_read`,
+  `local_only`), z sesji capture 2026-12-21.
+- Ta sama sesja: tryb snu ze Smart Life zmienia DP 126; nazwa
+  `features.quiet` i kanał SUPLA 5 zostają (decyzja autora). Ukryta
+  hipoteza `features.sleep` usunięta.
+- `UNVERIFIED`: zapis DP 9 i 123 przez bramkę; DP 110, 116, 117 i 119
+  dalej hipotezy.
 
 ## Dokumentacja (poza AI-DLC)
 
