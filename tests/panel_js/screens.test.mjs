@@ -275,6 +275,7 @@ test("a profile value has a text in both languages, or a readable form of the ra
   assert.equal(valueGroup("features.eco"), "value");
   assert.equal(valueLabel(pl, "features.humidity_current", 45, { unit: "C" }), "45 %");
   assert.equal(valueLabel(pl, "features.pm25", 12, { unit: "C" }), "12 µg/m³");
+  assert.equal(valueLabel(pl, "features.compressor_frequency", 42, { unit: "C" }), "42 Hz");
   assert.equal(valueLabel(pl, "features.filter_dirty", false, { unit: "C" }), "nie");
   assert.equal(valueLabel(pl, "features.eco", true, { unit: "C" }), "włączone");
 });

@@ -64,6 +64,9 @@ export const FEATURE_ICONS = Object.freeze({
   fault_code: "alert-triangle",
   filter_dirty: "alert-triangle",
   fresh_filter_dirty: "alert-triangle",
+  outdoor_temperature: "sun",
+  outdoor_fan_speed: "propeller",
+  compressor_frequency: "activity",
 });
 
 /**

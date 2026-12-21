@@ -502,5 +502,8 @@ export function valueLabel(i18n, field, value, options) {
   if (field.endsWith("pm25") && typeof value === "number") {
     return `${value} µg/m³`;
   }
+  if (field.endsWith("frequency") && typeof value === "number") {
+    return `${value} Hz`;
+  }
   return optionText(i18n, valueGroup(field), value);
 }

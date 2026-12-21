@@ -129,6 +129,9 @@
   "feature.fault_code": "Kod błędu",
   "feature.filter_dirty": "Brudny filtr",
   "feature.fresh_filter_dirty": "Brudny filtr świeżego powietrza",
+  "feature.outdoor_temperature": "Temperatura na zewnątrz",
+  "feature.outdoor_fan_speed": "Wentylator jednostki zewnętrznej",
+  "feature.compressor_frequency": "Częstotliwość sprężarki",
 
   "config_error.unknown_profile": "Pole: profile „{value}” – nieznany profil.",
   "config_error.text": "Pole: {field}, wartość „{value}” – oczekiwano: {expected}.",

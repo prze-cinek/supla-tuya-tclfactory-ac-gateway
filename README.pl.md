@@ -106,7 +106,9 @@ sprawdzonymi na urządzeniu, mają dwa modele:
   temperatura zadana 16–31 °C co 1 °C, harmonogram tygodniowy), termometr,
   suwaki wentylatora i wachlowania, przełącznik eco i suwak trybu cichego.
   Podświetlenie, sygnał dźwiękowy, Health i samoczyszczenie są widoczne
-  tylko w panelu.
+  tylko w panelu, tak samo czujniki z tuya-local z etykietą
+  „niepotwierdzona” (filtr, temperatura na zewnątrz, wentylator jednostki
+  zewnętrznej, częstotliwość sprężarki).
 
 Każdy inny model startuje z profilem `diagnostic-only`; kreator capture w panelu pomaga
 go opisać (zob. `docs/user/device-discovery-and-capture.pl.md`).

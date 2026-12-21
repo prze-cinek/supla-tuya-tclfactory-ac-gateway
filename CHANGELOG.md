@@ -8,6 +8,13 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- Profile `AC-like-Teta`: tuya-local's sensors as read-only panel tiles
+  marked "not confirmed" (filter DP 110, outdoor temperature DP 116,
+  outdoor fan DP 117, compressor frequency DP 119 in Hz). SUPLA channels do
+  not change.
+
 ## [0.1.19] - 2026-12-21
 
 Light, UV and gentle wind of the Fresh profile, tuya-local's sensors as

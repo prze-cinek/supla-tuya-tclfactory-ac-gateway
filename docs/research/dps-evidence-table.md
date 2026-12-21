@@ -325,8 +325,10 @@ eco”). To nie są pomiary na urządzeniu autora: wszystko poniżej to
   częstotliwość sprężarki; DP 117 prędkość wentylatora zewnętrznego; DP 127
   inny czujnik × 100; DP 110 zablokowany filtr; DP 9 ochrona przed pleśnią;
   DP 123 łagodny nawiew (`"0"`/`"1"`, tylko w chłodzeniu); DP 39/40 zawór i
-  wentylator świeżego powietrza. Profil ma DP 7, 9, 110, 116, 117, 119 i 123
-  jako funkcje ukryte (`hidden: true`, `hypothesis`).
+  wentylator świeżego powietrza. Profil ma DP 7, 9 i 123 jako funkcje ukryte
+  (`hidden: true`, `hypothesis`). Decyzja autora (2026-12-21): czujniki
+  DP 110, 116, 117 i 119 są w panelu jako kafle do odczytu z etykietą
+  „niepotwierdzona” (`local_only`, nadal `hypothesis`, bez kanału SUPLA).
 - `HYPOTHESIS`: DP 16 (dźwięk) jest odwrócony: `true` = dźwięk wyłączony.
   Zanim `features.beep` dostanie zapis, krok `beep` kreatora musi to
   potwierdzić.

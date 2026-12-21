@@ -333,6 +333,14 @@ def test_teta_profile_follows_capture_t1() -> None:
             "type": "boolean",
             "local_only": True,
         }
+    # tuya-local's sensors: visible read-only tiles marked "not confirmed" (2026-12-21)
+    for name in ("outdoor_temperature", "outdoor_fan_speed", "compressor_frequency"):
+        assert capabilities[f"features.{name}"]["access"] == "read_only", name
+        assert capabilities[f"features.{name}"]["local_only"] is True, name
+        assert capabilities[f"features.{name}"]["unconfirmed"] is True, name
+    assert capabilities["features.filter_dirty"]["unconfirmed"] is True
+    for name in ("fan_auto", "anti_mould", "gentle_wind", "sleep"):
+        assert capabilities[f"features.{name}"]["access"] == "hidden", name
 
 
 def test_teta_maps_the_values_seen_in_capture_t1() -> None:

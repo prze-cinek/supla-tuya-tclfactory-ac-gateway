@@ -129,6 +129,9 @@
   "feature.fault_code": "Fault code",
   "feature.filter_dirty": "Dirty filter",
   "feature.fresh_filter_dirty": "Dirty fresh-air filter",
+  "feature.outdoor_temperature": "Outdoor temperature",
+  "feature.outdoor_fan_speed": "Outdoor fan speed",
+  "feature.compressor_frequency": "Compressor frequency",
 
   "config_error.unknown_profile": "Field: profile \"{value}\" - unknown profile.",
   "config_error.text": "Field: {field}, value \"{value}\" - expected: {expected}.",

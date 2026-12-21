@@ -76,13 +76,8 @@ def test_the_plans_of_the_shipped_profiles() -> None:
     )
     teta = hypothesis_plan(library.get("AC-like-Teta"))
     assert teta.steps == ("gentle_wind", "sleep", "anti_mould")
-    assert {name for name, _ in teta.watch} == {
-        "features.fan_auto",
-        "features.filter_dirty",
-        "features.outdoor_temperature",
-        "features.outdoor_fan_speed",
-        "features.compressor_frequency",
-    }
+    # the sensors are read-only tiles since 2026-12-21 (author's choice)
+    assert {name for name, _ in teta.watch} == {"features.fan_auto"}
     assert all(step in STEPS for step in (*fresh.steps, *teta.steps))
 
 

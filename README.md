@@ -103,7 +103,8 @@ their main writes checked on the unit:
   target temperature 16–31 °C in 1 °C steps, weekly schedule), the
   thermometer, fan speed and swing sliders, an eco switch and a quiet
   slider. Light, beep, Health and self-cleaning are shown in the panel
-  only.
+  only, and so are tuya-local's sensors marked "not confirmed" (filter,
+  outdoor temperature, outdoor fan, compressor frequency).
 
 Any other model starts with the `diagnostic-only` profile; the capture wizard in the panel helps you
 describe it (see `docs/user/device-discovery-and-capture.md`).
