@@ -49,6 +49,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Tryb TV panelu (`#/tv`), słowniki panelu ładowane razem z ekranem (poza workflow AI-DLC) | ukończone; `make check` zielone po powtórce niestabilnego testu przeglądarki (Python 1182, 95 %; C++ 166/166; panel JS 93; przeglądarka 30; e2e 23) | wydanie 0.1.16 (v0.1.16) |
 | Zapisy profili Fresh i Teta potwierdzone na urządzeniach (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1182, 95 %; C++ 166/166; panel JS 93; przeglądarka 30; e2e 23) | wydanie 0.1.17 (v0.1.17) |
 | Bity flag w profilach (`mask`), eco i tryb snu Fresha, ciche komendy w S7, etykieta „niepotwierdzona” tylko poniżej poziomu 1 (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1200, 95 %; C++ 166/166; panel JS 93; przeglądarka 32; e2e 23) | wydanie 0.1.18 (v0.1.18) |
+| Podświetlenie, UV i łagodny nawiew Fresha, czujniki z tuya-local jako odczyty niepotwierdzone, nowe kroki kreatora capture (poza workflow AI-DLC) | ukończone; testy zielone (Python 1201; C++ 166/166; panel JS 93; przeglądarka 32; e2e 23) | wydanie 0.1.19 (v0.1.19) |
 
 ---
 
@@ -1820,6 +1821,22 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   `UNVERIFIED`: znaczenie każdego z nich do czasu sesji capture.
 - Ciche komendy potwierdzone przez autora 2026-12-21: z włączonym
   ustawieniem klimatyzator nie piszczy przy komendzie z panelu.
+
+### Podświetlenie, UV i łagodny nawiew Fresha, czujniki z tuya-local (2026-12-21, wydanie 0.1.19)
+
+- AC-like-Fresh: podświetlenie (`0x0008`), lampa UV (`0x0020`) i łagodny
+  nawiew (`0x8000`, tylko chłodzenie) jako przełączniki w panelu, dźwięk
+  (`0x0010`) jako odczyt; z sesji capture 2026-12-21.
+- Czujniki z tuya-local (DP 20, 131, 103, 125, 101, 130) jako kafle do
+  odczytu z etykietą „niepotwierdzona” (wybór autora); bez kanału SUPLA,
+  nie liczą się przy dopasowaniu profilu.
+- Kreator capture: kroki dla automatycznej jasności, ochrony przed pleśnią,
+  ochrony przed zamarzaniem i położeń żaluzji (DP 126/127).
+- S3: kolejność przełączniki, odczyty, odczyty niepotwierdzone; układ na
+  telefonie poprawiony.
+- Ciche komendy potwierdzone na urządzeniu.
+- `UNVERIFIED`: zapis eco, podświetlenia, UV i łagodnego nawiewu przez
+  bramkę.
 
 ## Dokumentacja (poza AI-DLC)
 

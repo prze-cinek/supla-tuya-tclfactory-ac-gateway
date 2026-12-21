@@ -8,6 +8,13 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-21
+
+Light, UV and gentle wind of the Fresh profile, tuya-local's sensors as
+read-only panel tiles and new capture steps. SUPLA channels do not change by
+themselves (the new switches are panel only; each can get a channel in S7).
+Data files do not change. Roll back: the image of 0.1.18.
+
 ### Added
 
 - Profile `AC-like-Fresh`: light (bit `0x0008` of DP 123), UV sterilisation
