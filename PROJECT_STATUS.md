@@ -50,6 +50,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Zapisy profili Fresh i Teta potwierdzone na urządzeniach (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1182, 95 %; C++ 166/166; panel JS 93; przeglądarka 30; e2e 23) | wydanie 0.1.17 (v0.1.17) |
 | Bity flag w profilach (`mask`), eco i tryb snu Fresha, ciche komendy w S7, etykieta „niepotwierdzona” tylko poniżej poziomu 1 (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1200, 95 %; C++ 166/166; panel JS 93; przeglądarka 32; e2e 23) | wydanie 0.1.18 (v0.1.18) |
 | Podświetlenie, UV i łagodny nawiew Fresha, czujniki z tuya-local jako odczyty niepotwierdzone, nowe kroki kreatora capture (poza workflow AI-DLC) | ukończone; testy zielone (Python 1201; C++ 166/166; panel JS 93; przeglądarka 32; e2e 23) | wydanie 0.1.19 (v0.1.19) |
+| Czujniki Tety z tuya-local jako odczyty niepotwierdzone (poza workflow AI-DLC) | ukończone; testy zielone (Python 1201; panel JS 93; przeglądarka 32) | wydanie 0.1.20 (v0.1.20) |
 
 ---
 
@@ -1837,6 +1838,15 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - Ciche komendy potwierdzone na urządzeniu.
 - `UNVERIFIED`: zapis eco, podświetlenia, UV i łagodnego nawiewu przez
   bramkę.
+
+### Czujniki Tety z tuya-local (2026-12-21, wydanie 0.1.20)
+
+- AC-like-Teta: filtr (DP 110), temperatura na zewnątrz (DP 116, × 100),
+  wentylator jednostki zewnętrznej (DP 117) i częstotliwość sprężarki
+  (DP 119, Hz) jako kafle do odczytu z etykietą „niepotwierdzona” (wybór
+  autora); bez kanału SUPLA, poza dopasowaniem profilu.
+- `UNVERIFIED`: czy te DP znaczą to, co mówi tuya-local; kasowanie
+  komunikatu o brudnym filtrze (tuya-local nie ma takiego DP).
 
 ## Dokumentacja (poza AI-DLC)
 

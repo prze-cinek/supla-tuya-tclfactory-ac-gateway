@@ -8,6 +8,11 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-12-21
+
+tuya-local's sensors of the Teta profile as read-only panel tiles. SUPLA
+channels and data files do not change. Roll back: the image of 0.1.19.
+
 ### Added
 
 - Profile `AC-like-Teta`: tuya-local's sensors as read-only panel tiles
