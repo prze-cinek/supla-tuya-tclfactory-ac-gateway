@@ -51,6 +51,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Bity flag w profilach (`mask`), eco i tryb snu Fresha, ciche komendy w S7, etykieta „niepotwierdzona” tylko poniżej poziomu 1 (poza workflow AI-DLC) | ukończone; `make check` zielone (Python 1200, 95 %; C++ 166/166; panel JS 93; przeglądarka 32; e2e 23) | wydanie 0.1.18 (v0.1.18) |
 | Podświetlenie, UV i łagodny nawiew Fresha, czujniki z tuya-local jako odczyty niepotwierdzone, nowe kroki kreatora capture (poza workflow AI-DLC) | ukończone; testy zielone (Python 1201; C++ 166/166; panel JS 93; przeglądarka 32; e2e 23) | wydanie 0.1.19 (v0.1.19) |
 | Czujniki Tety z tuya-local jako odczyty niepotwierdzone (poza workflow AI-DLC) | ukończone; testy zielone (Python 1201; panel JS 93; przeglądarka 32) | wydanie 0.1.20 (v0.1.20) |
+| Wersja bramki w nagłówku panelu (poza workflow AI-DLC) | ukończone; testy zielone (panel JS 94; przeglądarka 32) | wydanie 0.1.21 (v0.1.21) |
 
 ---
 
@@ -1847,6 +1848,13 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   autora); bez kanału SUPLA, poza dopasowaniem profilu.
 - `UNVERIFIED`: czy te DP znaczą to, co mówi tuya-local; kasowanie
   komunikatu o brudnym filtrze (tuya-local nie ma takiego DP).
+
+### Wersja bramki w nagłówku panelu (2026-12-21, wydanie 0.1.21)
+
+- Nagłówek panelu pokazuje wersję bramki z `GET /status` obok nazwy (pod
+  nią poniżej 1100 px); panel z hasłem pokazuje ją po zalogowaniu.
+- Zrzuty 1280, 1100, 800 i 390 px obejrzane; łamanie nagłówka przy 800 i
+  1100 px bez zmian względem 0.1.20.
 
 ## Dokumentacja (poza AI-DLC)
 

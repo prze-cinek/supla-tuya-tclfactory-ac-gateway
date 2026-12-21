@@ -8,6 +8,11 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-21
+
+The gateway version in the panel header. SUPLA channels and data files do
+not change. Roll back: the image of 0.1.20.
+
 ### Added
 
 - Panel: the gateway version in the header, next to the name (under it below
