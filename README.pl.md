@@ -105,8 +105,9 @@ sprawdzonymi na urządzeniu, mają dwa modele:
 - **Teta** (`AC-like-Teta`, protokół 3.5): termostat (włącz/wyłącz, tryb,
   temperatura zadana 16–31 °C co 1 °C, harmonogram tygodniowy), termometr,
   suwaki wentylatora i wachlowania, przełącznik eco i suwak trybu cichego.
-  Podświetlenie, sygnał dźwiękowy, Health i samoczyszczenie są widoczne
-  tylko w panelu, tak samo czujniki z tuya-local z etykietą
+  Ochrona przed pleśnią i łagodny nawiew są przełącznikami w panelu (każdy
+  może dostać kanał SUPLA w S7). Podświetlenie, sygnał dźwiękowy, Health i
+  samoczyszczenie są widoczne tylko w panelu, tak samo czujniki z tuya-local z etykietą
   „niepotwierdzona” (filtr, temperatura na zewnątrz, wentylator jednostki
   zewnętrznej, częstotliwość sprężarki).
 

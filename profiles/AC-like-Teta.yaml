@@ -28,6 +28,15 @@
 #   features.cleaning (27): only in the local read of T1 (their meaning comes
 #   from the cloud schema), not changed in T1, so read only. They are
 #   local_only: shown in the panel, no SUPLA channel (not needed there).
+# - features.gentle_wind (DP 123, "0"/"1") and features.anti_mould (DP 9):
+#   device_read, the capture session of 2026-12-21 (Smart Life, cooling) saw
+#   each change alone on and off; panel switches (local_only), no gateway
+#   write checked yet. Gentle wind was seen in cooling (tuya-local: cooling
+#   only, as in family B).
+# - The same session saw the Smart Life sleep mode change DP 126 "0"/"1":
+#   what T1 called quiet is the sleep mode (tuya-local agrees). The author
+#   keeps the name features.quiet (2026-12-21), so SUPLA channel 5 stays as
+#   it is; the sleep values 2 and 3 of tuya-local are not used.
 # The author's write check of 2026-12-19: the gateway wrote power,
 # target_temperature, mode, fan_speed, swing, features.eco and
 # features.quiet and the air conditioner changed, so these are
@@ -37,19 +46,14 @@
 # read), DP 7 (was mode_auto in the schema; T1 saw it turn true with fan auto
 # and stay true, meaning UNVERIFIED), turbo and i_feel (skipped in T1; turbo
 # is the fan speed 7), DP 116 and DP 127-129 (change by themselves).
-# Hidden hypotheses (docs/research/dps-evidence-table.md, comparison with
-# tuya-local, 2026-12-18): no tile and no SUPLA channel, only a name in the
-# raw DPS table of S5 until a capture session confirms them. DP 7 fan auto
-# flag, DP 9 anti-mould, DP 110 filter blocked, DP 116 outdoor temperature
-# (x 100), DP 117 outdoor fan speed, DP 119 compressor frequency, DP 123
-# gentle wind. The author's choice of 2026-12-21: the read-only sensors
-# (DP 110 filter, DP 116 outdoor temperature, DP 117 outdoor fan, DP 119
-# compressor frequency) are visible panel tiles marked "not confirmed"
-# (local_only, still hypothesis, never a SUPLA channel). tuya-local also
-# says DP 126 is the sleep mode (0-3), not quiet, and DP 16 is inverted (true = beep off): the capture steps sleep
-# and beep decide it before anything changes here. features.sleep has no DP
-# yet (dp: null): DP 126 belongs to features.quiet until a session shows
-# the sleep mode changes it.
+# Hypotheses from tuya-local (docs/research/dps-evidence-table.md,
+# comparison of 2026-12-18): DP 7 fan auto flag stays hidden (no tile, no
+# SUPLA channel, only a name in the raw DPS table of S5). The author's
+# choice of 2026-12-21: the read-only sensors (DP 110 filter, DP 116 outdoor
+# temperature x 100, DP 117 outdoor fan, DP 119 compressor frequency) are
+# visible panel tiles marked "not confirmed" (local_only, still hypothesis,
+# never a SUPLA channel). tuya-local also says DP 16 is inverted (true =
+# beep off): the capture step beep decides it before anything changes here.
 schema_version: 1
 profile:
   id: AC-like-Teta
@@ -169,10 +173,10 @@ datapoints:
   features.anti_mould:
     dp: "9"
     type: boolean
-    writable: false
-    hidden: true
-    confidence: hypothesis
-    physical_confirmation: none
+    writable: true
+    local_only: true
+    confidence: device_read
+    physical_confirmation: read
   features.filter_dirty:
     dp: "110"
     type: boolean
@@ -205,17 +209,10 @@ datapoints:
   features.gentle_wind:
     dp: "123"
     type: enum
-    writable: false
-    hidden: true
+    writable: true
+    local_only: true
     values:
       "off": "0"
       "on": "1"
-    confidence: hypothesis
-    physical_confirmation: none
-  features.sleep:
-    dp: null
-    type: boolean
-    writable: false
-    hidden: true
-    confidence: hypothesis
-    physical_confirmation: none
+    confidence: device_read
+    physical_confirmation: read

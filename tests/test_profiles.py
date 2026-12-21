@@ -318,6 +318,8 @@ def test_teta_profile_follows_capture_t1() -> None:
         "swing",
         "features.eco",
         "features.quiet",
+        "features.anti_mould",
+        "features.gentle_wind",
     }
     assert capabilities["target_temperature"] == {
         "access": "writable",
@@ -339,8 +341,18 @@ def test_teta_profile_follows_capture_t1() -> None:
         assert capabilities[f"features.{name}"]["local_only"] is True, name
         assert capabilities[f"features.{name}"]["unconfirmed"] is True, name
     assert capabilities["features.filter_dirty"]["unconfirmed"] is True
-    for name in ("fan_auto", "anti_mould", "gentle_wind", "sleep"):
-        assert capabilities[f"features.{name}"]["access"] == "hidden", name
+    assert capabilities["features.fan_auto"]["access"] == "hidden"
+    # the capture session of 2026-12-21: panel switches, no SUPLA channel
+    assert capabilities["features.anti_mould"] == {
+        "access": "writable",
+        "type": "boolean",
+        "local_only": True,
+    }
+    assert capabilities["features.gentle_wind"]["access"] == "writable"
+    assert capabilities["features.gentle_wind"]["values"] == ["off", "on"]
+    assert capabilities["features.gentle_wind"]["local_only"] is True
+    # Smart Life's sleep mode is DP 126; the author keeps the name quiet
+    assert "features.sleep" not in capabilities
 
 
 def test_teta_maps_the_values_seen_in_capture_t1() -> None:

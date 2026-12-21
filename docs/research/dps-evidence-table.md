@@ -334,6 +334,16 @@ eco”). To nie są pomiary na urządzeniu autora: wszystko poniżej to
   potwierdzić.
 - `HYPOTHESIS`: DP 31 i 34 mają też położenia (`2`–`17`), DP 26 to jonizator
   albo UV (`features.health`), DP 27 samoczyszczenie.
+- Sesja capture 2026-12-21 (discover, Smart Life, chłodzenie): łagodny
+  nawiew zmienił tylko DP 123 (`"0"` → `"1"` → `"0"`), ochrona przed
+  pleśnią DP 9 (`false` → `true` → `false`; przy włączeniu też DP 3 i
+  znaczniki czasu DP 128/129, które rosną co 120 s), tryb snu ze Smart Life
+  DP 126 (`"0"` → `"1"` → `"0"`). `FACT`: DP 9 i 123 to te funkcje
+  (`device_read`); DP 126 to tryb snu, nazwa `features.quiet` zostaje
+  (decyzja autora, kanał SUPLA 5 bez zmian). W tej sesji DP 110 = `true`
+  (jednostka pokazuje komunikat o filtrze), DP 116 = 800 (8 °C na
+  zewnątrz), DP 119 = 33 także przy wyłączonym klimatyzatorze i DP 117 = 0
+  (sprężarka nie pracowała): DP 110, 116, 117 i 119 zostają `HYPOTHESIS`.
 - Częstotliwość sprężarki (DP 119) pozwoli pokazać, czy klimatyzator
   faktycznie chłodzi, czy czeka; najpierw musi ją potwierdzić odczyt przy
   pracującej sprężarce.

@@ -75,10 +75,11 @@ def test_the_plans_of_the_shipped_profiles() -> None:
         ("features.heat_cool", "132"),
     )
     teta = hypothesis_plan(library.get("AC-like-Teta"))
-    assert teta.steps == ("gentle_wind", "sleep", "anti_mould")
+    # gentle wind, anti-mould and sleep: the capture session of 2026-12-21
+    assert teta.steps == ()
     # the sensors are read-only tiles since 2026-12-21 (author's choice)
     assert {name for name, _ in teta.watch} == {"features.fan_auto"}
-    assert all(step in STEPS for step in (*fresh.steps, *teta.steps))
+    assert all(step in STEPS for step in fresh.steps)
 
 
 def test_only_hidden_hypotheses_count() -> None:

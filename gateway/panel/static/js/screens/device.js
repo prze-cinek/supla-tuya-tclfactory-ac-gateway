@@ -57,6 +57,7 @@ export const FEATURE_ICONS = Object.freeze({
   health: "stethoscope",
   cleaning: "refresh",
   gentle_wind: "wind",
+  anti_mould: "droplet",
   uv: "stethoscope",
   air_quality: "wind",
   pm25: "activity",

@@ -285,6 +285,7 @@ test("every feature has an icon; an unknown one gets the neutral icon", () => {
   assert.equal(featureIcon("humidity_current"), "droplet");
   assert.equal(featureIcon("uv"), "stethoscope");
   assert.equal(featureIcon("fault_code"), "alert-triangle");
+  assert.equal(featureIcon("anti_mould"), "droplet");
   assert.equal(featureRank({ access: "writable", type: "boolean" }), 0);
   assert.equal(featureRank({ access: "read_only", type: "integer" }), 1);
   assert.equal(featureRank({ access: "read_only", type: "integer", unconfirmed: true }), 2);

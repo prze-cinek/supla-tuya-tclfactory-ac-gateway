@@ -8,6 +8,14 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- Profile `AC-like-Teta`: anti-mould (DP 9) and gentle wind (DP 123) as
+  panel switches, from the capture session of 2026-12-21 (`device_read`,
+  `local_only`; no gateway write checked yet). The session also showed that
+  "quiet" (DP 126) is Smart Life's sleep mode; the name and SUPLA channel 5
+  stay. SUPLA channels do not change by themselves.
+
 ## [0.1.22] - 2026-12-21
 
 The device screen gets a separate "Readings" card. SUPLA channels and data

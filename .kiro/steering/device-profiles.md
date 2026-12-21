@@ -201,13 +201,17 @@ flags 7, 9, 12 from the cloud schema) was wrong.
 | `features.eco` | 8 | boolean | yes | `device_confirmed_change` |
 | `features.quiet` | 126 | enum off=`"0"`, on=`"1"` | yes | `device_confirmed_change` |
 | `features.light`, `beep`, `health`, `cleaning` | 13, 16, 26, 27 | boolean, `local_only` (panel only) | no | `device_read` |
+| `features.anti_mould` | 9 | boolean, `local_only` | yes | `device_read` (capture 2026-12-21) |
+| `features.gentle_wind` | 123 | enum off=`"0"`, on=`"1"`, `local_only`, seen in cooling | yes | `device_read` (capture 2026-12-21) |
 
 - DP 111 copies eco, DP 137/138 copy the swings, DP 24 is the target in °F:
   none is written. DP 39 (not in the local read) is left out. Read-only
   hypotheses shown in the panel ("not confirmed", author's choice of
   2026-12-21): DP 110 filter, 116 outdoor temperature (x 100), 117 outdoor
-  fan, 119 compressor frequency (Hz). Hidden hypotheses from tuya-local:
-  DP 7 fan auto, 9 anti-mould, 123 gentle wind. tuya-local also says DP 126 is the sleep mode and DP 16 is inverted:
+  fan, 119 compressor frequency (Hz). Hidden hypothesis from tuya-local:
+  DP 7 fan auto. The capture session of 2026-12-21 saw Smart Life's sleep
+  mode change DP 126: `features.quiet` is the sleep mode, and the author
+  keeps the name (SUPLA channel 5 unchanged). tuya-local also says DP 126 is the sleep mode and DP 16 is inverted:
   the capture steps `sleep` and `beep` must decide before a change.
 - The author's write check of 2026-12-19 confirmed every writable
   function (`device_confirmed_change`, `physical_confirmation: write`).
