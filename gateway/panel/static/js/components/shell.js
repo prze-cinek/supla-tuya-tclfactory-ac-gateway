@@ -26,6 +26,19 @@ export function warningText(i18n, code) {
 }
 
 /**
+ * The short version shown next to the name in the header: "v0.1.20"; empty
+ * when the gateway has not said it or does not know it (a raw checkout).
+ * @param {unknown} version
+ * @returns {string}
+ */
+export function versionText(version) {
+  if (typeof version !== "string" || version === "" || version.startsWith("0.0.0+")) {
+    return "";
+  }
+  return `v${version}`;
+}
+
+/**
  * @param {AppContext} ctx
  * @param {string} label
  * @param {string} testid
@@ -240,11 +253,14 @@ export function createShell(ctx) {
     h("span", { text: i18n.t("nav.more") }),
   );
   const banners = createBanners(ctx);
+  // The gateway version from `GET /status`; hidden until it is known (before
+  // the login of a protected panel).
+  const version = h("span", { class: "brand-version", hidden: true, "data-testid": "brand-version" });
   const brand = h(
     "a",
     { href: "#/", class: "brand", "data-testid": "brand-link" },
     icon("air-conditioning"),
-    h("span", { text: i18n.t("app.short_name") }),
+    h("span", { class: "brand-text" }, h("span", { text: i18n.t("app.short_name") }), version),
   );
   const header = h(
     "header",
@@ -269,6 +285,12 @@ export function createShell(ctx) {
       unit.update(state.prefs.unit);
       theme.update(state.prefs.theme);
       toggleAttr(logout, "hidden", !(state.mode === "protected" && state.loggedIn));
+      const text = versionText(state.status?.version);
+      if (version.textContent !== text) {
+        version.textContent = text;
+        version.setAttribute("title", text ? i18n.t("status.version", { version: text.slice(1) }) : "");
+      }
+      toggleAttr(version, "hidden", text === "");
       banners.update(state);
     },
   };

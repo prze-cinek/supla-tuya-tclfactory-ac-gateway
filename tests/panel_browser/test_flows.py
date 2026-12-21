@@ -22,6 +22,7 @@ from panel.test_supla_channels import PROFILE as EXTRAS
 from panel.test_supla_channels import PROFILE_ID as EXTRAS_ID
 from playwright.async_api import Browser, FilePayload, Request, Route, expect
 
+from gateway import __version__
 from gateway.core import NewDevice
 from gateway.dp_watch import BASELINE_READS, MISSING_READS
 from panel_browser.conftest import (
@@ -56,6 +57,8 @@ async def test_login_wrong_then_right_password_and_logout(
         await page.get_by_test_id("login-submit").click()
         await expect(page.get_by_role("heading", level=1)).to_have_text("Status bramki")
         await wait_live(page)
+        # the version is in the header only after the login (GET /status)
+        await expect(page.get_by_test_id("brand-version")).to_have_text(f"v{__version__}")
         cookies = await context.cookies()
         assert [cookie["name"] for cookie in cookies] == ["gw_session"]
         assert cookies[0]["httpOnly"] and cookies[0]["sameSite"] == "Strict"

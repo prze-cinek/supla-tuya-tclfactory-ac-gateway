@@ -8,6 +8,11 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- Panel: the gateway version in the header, next to the name (under it below
+  1100 px); a password-protected panel shows it after the login.
+
 ## [0.1.20] - 2026-12-21
 
 tuya-local's sensors of the Teta profile as read-only panel tiles. SUPLA

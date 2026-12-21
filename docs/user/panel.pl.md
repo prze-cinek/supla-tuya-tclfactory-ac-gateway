@@ -72,7 +72,9 @@ WSL: zob. punkt 8 w `docs/user/install.pl.md`.
 Paski na górze informują o braku hasła, utracie połączenia z bramką albo o
 ostrzeżeniu. Panel ma strony pomocy (hasło, klucze, YAML, rejestracja w
 SUPLI), które działają bez internetu, przełącznik polski/angielski, °C/°F
-oraz motyw jasny i ciemny (w nagłówku; na telefonie pod „Więcej”).
+oraz motyw jasny i ciemny (w nagłówku; na telefonie pod „Więcej”). Wersja
+bramki (np. `v0.1.20`) jest w nagłówku obok jej nazwy, na wąskim ekranie pod
+nią; panel z hasłem pokazuje ją po zalogowaniu.
 
 Warto wiedzieć:
 

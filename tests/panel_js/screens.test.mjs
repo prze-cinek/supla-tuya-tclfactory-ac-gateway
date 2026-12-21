@@ -27,6 +27,7 @@ import {
 } from "../../gateway/panel/static/js/screens/capture.js";
 import { optionText, valueGroup, valueLabel } from "../../gateway/panel/static/js/components/controls.js";
 import { featureIcon, featureRank } from "../../gateway/panel/static/js/screens/device.js";
+import { versionText } from "../../gateway/panel/static/js/components/shell.js";
 import {
   clampView,
   durationText,
@@ -591,4 +592,11 @@ test("DP change: protocol, lost functions, missing and new DPs; empty parts left
   assert.deepEqual(dpChangeLines(unknownProtocol, String), [
     { key: "dp_change.protocol", params: { before: "?", now: "3.5" } },
   ]);
+});
+
+test("the header shows the gateway version only when it is known", () => {
+  assert.equal(versionText("0.1.20"), "v0.1.20");
+  assert.equal(versionText(undefined), "");
+  assert.equal(versionText(""), "");
+  assert.equal(versionText("0.0.0+unknown"), "");
 });

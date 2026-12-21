@@ -73,7 +73,9 @@ of the gateway keeps running. On Windows with WSL see section 8 of
 Bars at the top tell you about a missing password, a lost connection to the
 gateway or a warning. The panel has help pages (password, keys, YAML, SUPLA
 registration) that work without internet, a Polish/English switch, °C/°F and
-light and dark themes (in the header; on a phone under "More").
+light and dark themes (in the header; on a phone under "More"). The gateway
+version (for example `v0.1.20`) is next to its name in the header, under it on
+a narrow screen; a password-protected panel shows it after the login.
 
 Good to know:
 
