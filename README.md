@@ -165,7 +165,9 @@ use it at your own risk (see the disclaimer below).
   1.15–1.4 s.
 - Only two models (Fresh and Teta) have a working profile so far. Others
   start with the `diagnostic-only` profile and need a capture session first.
-- The image is built for amd64 (x86_64) only.
+- The image is built for amd64 (x86_64) and arm64 (64-bit ARM, for example a
+  Raspberry Pi 4 or 5 with a 64-bit system). arm64 is tested on a GitHub
+  server only, not yet on such a board. 32-bit systems are not supported.
 
 <!-- section: disclaimer -->
 ## Disclaimer

@@ -164,10 +164,11 @@ Bramka łączy się z klimatyzatorem po adresie IP w sieci domowej.
 Bramka działa w kontenerze Docker, cały czas, na komputerze w Twojej sieci
 domowej. Potrzebujesz:
 
-- **NAS z obsługą Dockera** (np. UGREEN, Synology, QNAP z procesorem Intel
-  lub AMD) albo **komputer / mini-PC z Linuksem** (np. Ubuntu);
-- procesor **x86_64 (Intel lub AMD)**. Raspberry Pi i inne komputery ARM
-  nie są jeszcze obsługiwane;
+- **NAS z obsługą Dockera** (np. UGREEN, Synology, QNAP z procesorem Intel,
+  AMD albo 64-bitowym ARM) albo **komputer / mini-PC z Linuksem** (np. Ubuntu);
+- procesor **x86_64 (Intel lub AMD)** albo **64-bitowy ARM**, np. Raspberry
+  Pi 4 lub 5 z systemem **64-bitowym** (`uname -m` wypisuje `x86_64` lub
+  `aarch64`). ARM działa od pierwszej wersji po 0.1.26;
 - komputer w **tej samej sieci** co klimatyzator (ta sama sieć domowa, nie
   sieć gości);
 - około 300 MB miejsca na obraz i kilkadziesiąt MB na dane.

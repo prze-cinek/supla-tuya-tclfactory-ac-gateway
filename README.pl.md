@@ -171,7 +171,10 @@ używasz go na własną odpowiedzialność (zob. zastrzeżenie niżej).
   1,15–1,4 s.
 - Na razie działający profil mają tylko dwa modele (Fresh i Teta). Inne
   startują z profilem `diagnostic-only` i najpierw potrzebują sesji capture.
-- Obraz jest budowany tylko dla amd64 (x86_64).
+- Obraz jest budowany dla amd64 (x86_64) i arm64 (64-bitowy ARM, np.
+  Raspberry Pi 4 lub 5 z systemem 64-bitowym). Wersja arm64 jest testowana
+  tylko na serwerze GitHuba, jeszcze nie na takiej płytce. Systemy 32-bitowe
+  nie są obsługiwane.
 
 <!-- section: disclaimer -->
 ## Zastrzeżenie

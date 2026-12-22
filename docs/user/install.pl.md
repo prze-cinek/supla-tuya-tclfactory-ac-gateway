@@ -14,7 +14,8 @@ utworzy te ścieżki z właścicielem root i bramka nie wystartuje.
 
 Na hoście, na którym działa bramka:
 
-- komputer x86_64 (amd64); obrazu arm64 jeszcze nie ma;
+- komputer x86_64 (amd64) albo 64-bitowy ARM (arm64); `uname -m` wypisuje
+  `x86_64` lub `aarch64`. Obraz arm64 jest od pierwszej wersji po 0.1.26;
 - Docker Engine z wtyczką Compose (działa `docker compose version`);
 - host w tej samej sieci co klimatyzatory (kontener używa
   `network_mode: host`);
@@ -74,8 +75,9 @@ wiadomo, która wersja działa. Zachowaj co najmniej bieżący i poprzedni plik
 
 ### 2c. Pobranie opublikowanej wersji (najprościej)
 
-Wydane wersje są w GitHub Container Registry (tylko linux/amd64). Na NAS
-ustaw w `.env` (krok 5) wybraną wersję:
+Wydane wersje są w GitHub Container Registry (linux/amd64 i linux/arm64;
+Docker sam wybiera właściwy obraz). Na NAS ustaw w `.env` (krok 5) wybraną
+wersję:
 
 ```bash
 GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0

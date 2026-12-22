@@ -166,10 +166,11 @@ network.
 The gateway runs in a Docker container, all the time, on a computer in your
 home network. You need:
 
-- a **NAS with Docker** (e.g. UGREEN, Synology, QNAP with an Intel or AMD
-  processor) or a **computer / mini PC with Linux** (e.g. Ubuntu);
-- an **x86_64 (Intel or AMD)** processor. Raspberry Pi and other ARM
-  computers are not supported yet;
+- a **NAS with Docker** (e.g. UGREEN, Synology, QNAP with an Intel, AMD
+  or 64-bit ARM processor) or a **computer / mini PC with Linux** (e.g. Ubuntu);
+- an **x86_64 (Intel or AMD)** or **64-bit ARM** processor, for example a
+  Raspberry Pi 4 or 5 with a **64-bit** system (`uname -m` prints `x86_64`
+  or `aarch64`). ARM works from the first version after 0.1.26;
 - the computer in the **same network** as the air conditioner (the same
   home network, not a guest network);
 - about 300 MB for the image and some tens of MB for the data.

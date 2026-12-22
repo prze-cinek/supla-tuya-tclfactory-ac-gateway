@@ -515,5 +515,4 @@ zabiłoby też proces SUPLA.
   (`UNVERIFIED`); stan widać w `docker compose ps`.
 - Compose nie ma polityki `restart:` (decyzja w U8). Po restarcie NAS uruchom
   `docker compose up -d` ręcznie.
-- Obraz jest zbudowany dla amd64 (DXP2800 to x86_64). Obraz arm64 powstanie
-  później.
+- Obraz jest zbudowany dla amd64 (DXP2800 to x86_64) i arm64.

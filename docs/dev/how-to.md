@@ -210,12 +210,14 @@ version; a breaking change would need ADR 0004 to be revisited.
 
 4. `.github/workflows/release.yml` first runs the checks and browser tests
    of `ci.yml`, then checks that the tag matches the version,
-   is on `main` and has a changelog section, builds the image without cache,
-   runs `make e2e` and pushes `ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0` and `:latest`.
+   is on `main` and has a changelog section. amd64 and arm64 are each built
+   without cache on a runner of that architecture, tested with `make e2e`
+   and pushed as `:0.1.0-amd64` and `:0.1.0-arm64`. When both passed,
+   `ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0` and `:latest` join them.
    The job summary shows the digest.
 5. The first time only: on GitHub, package settings, set the package
    visibility to public (a new package is private).
 
 Without publishing, `make image-export` still writes
-`dist/gateway-<sha>.tar.gz` for a manual copy to the NAS. The image is amd64
-only.
+`dist/gateway-<sha>.tar.gz` for a manual copy to the NAS. It has only
+the architecture of the machine that built it.

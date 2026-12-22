@@ -485,17 +485,21 @@ def test_release_workflow_permissions_are_minimal() -> None:
     workflow = _release_workflow()
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
-    assert set(jobs) == {"checks", "publish"}
+    assert set(jobs) == {"checks", "version", "image", "publish"}
     assert jobs["checks"]["permissions"] == {"contents": "read", "actions": "write"}
-    assert jobs["publish"]["permissions"] == {"contents": "read", "packages": "write"}
-    checkout = jobs["publish"]["steps"][0]
-    assert checkout["uses"].startswith("actions/checkout@")
-    assert checkout["with"]["persist-credentials"] is False
+    assert "permissions" not in jobs["version"]
+    for name in ("image", "publish"):
+        assert jobs[name]["permissions"] == {"contents": "read", "packages": "write"}
+    for name in ("version", "image"):
+        checkout = jobs[name]["steps"][0]
+        assert checkout["uses"].startswith("actions/checkout@")
+        assert checkout["with"]["persist-credentials"] is False
 
 
 def test_release_workflow_publishes_only_after_the_checks_of_ci() -> None:
     jobs = _release_workflow()["jobs"]
-    assert jobs["publish"]["needs"] == "checks"
+    assert jobs["image"]["needs"] == ["checks", "version"]
+    assert jobs["publish"]["needs"] == ["version", "image"]
     assert jobs["checks"]["uses"] == "./.github/workflows/ci.yml"
     assert jobs["checks"]["with"] == {"skip_image": True}
     path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml"
@@ -505,20 +509,40 @@ def test_release_workflow_publishes_only_after_the_checks_of_ci() -> None:
     assert left_out == ["image-e2e"]
 
 
+def _run_scripts(job: dict[str, Any]) -> str:
+    return "\n".join(step.get("run", "") for step in job["steps"])
+
+
 def test_release_workflow_tests_before_it_pushes() -> None:
-    """The version check, the image check and e2e all run before the login and the push."""
-    steps = [step.get("run", "") for step in _release_workflow()["jobs"]["publish"]["steps"]]
-    joined = "\n".join(steps)
+    """The image check and e2e run before the login and the push of an architecture."""
+    jobs = _release_workflow()["jobs"]
+    joined = _run_scripts(jobs["image"])
     order = [
-        joined.index('"$TAG" != "v$version"'),
         joined.index("make image"),
         joined.index("make e2e"),
         joined.index("docker login ghcr.io"),
-        joined.index('docker push "$IMAGE:$VERSION"'),
+        joined.index('docker push "$IMAGE:$VERSION-$ARCH"'),
     ]
     assert order == sorted(order)
-    assert "--password-stdin" in joined
-    assert "${{" not in joined, "context values reach run scripts only through env"
+    assert '"$TAG" != "v$version"' in _run_scripts(jobs["version"])
+    for name in ("version", "image", "publish"):
+        scripts = _run_scripts(jobs[name])
+        assert "${{" not in scripts, "context values reach run scripts only through env"
+        assert ("docker login" in scripts) == ("--password-stdin" in scripts)
+
+
+def test_images_are_built_and_tested_on_both_architectures() -> None:
+    """Each architecture has its own runner; the public tags join exactly those two."""
+    runners = {"amd64": "ubuntu-24.04", "arm64": "ubuntu-24.04-arm"}
+    path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml"
+    ci = yaml.safe_load(path.read_text(encoding="utf-8"))
+    release = _release_workflow()["jobs"]
+    for job in (ci["jobs"]["image-e2e"], release["image"]):
+        assert {i["arch"]: i["runner"] for i in job["strategy"]["matrix"]["include"]} == runners
+        assert job["runs-on"] == "${{ matrix.runner }}"
+    publish = _run_scripts(release["publish"])
+    assert set(re.findall(r'"\$IMAGE:\$VERSION-(\w+)"', publish)) == set(runners)
+    assert '--tag "$IMAGE:$VERSION" --tag "$IMAGE:latest"' in publish
 
 
 def test_version_file_parsing() -> None:

@@ -10,6 +10,9 @@ SUPLA channels change and how to roll back.
 
 ### Added
 
+- The image is published for arm64 too (64-bit ARM, for example a Raspberry
+  Pi 4 or 5 with a 64-bit system); Docker picks the right one. Both
+  architectures are built and tested on their own runner before a release.
 - Pictures of the panel in `README.md` and `README.pl.md` (`docs/img/`),
   taken on simulated devices with made-up data.
 

@@ -14,7 +14,9 @@ itself, owned by root, and the gateway does not start.
 
 On the host that runs the gateway:
 
-- an x86_64 (amd64) machine; there is no arm64 image yet;
+- an x86_64 (amd64) or 64-bit ARM (arm64) machine; `uname -m` prints
+  `x86_64` or `aarch64`. The arm64 image comes with the first version after
+  0.1.26;
 - Docker Engine with the Compose plugin (`docker compose version` works);
 - the host in the same network as the air conditioners (the container uses
   `network_mode: host`);
@@ -74,8 +76,8 @@ know which version runs. Keep at least the current and the previous
 
 ### 2c. Download a published version (simplest)
 
-Released versions are on GitHub Container Registry (linux/amd64 only). On
-the NAS, set in `.env` (step 5) the version you want:
+Released versions are on GitHub Container Registry (linux/amd64 and
+linux/arm64; Docker picks the right one). On the NAS, set in `.env` (step 5) the version you want:
 
 ```bash
 GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0
