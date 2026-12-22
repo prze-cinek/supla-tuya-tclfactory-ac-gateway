@@ -460,6 +460,9 @@ void GatewayApp::BuildDevice(const DeviceEntry& entry, const std::vector<Planned
 
 void GatewayApp::FinishDevice(Device device) {
   const auto& entry = device.entry;
+  if (device.port) {
+    device.port->SetRange(RulesFrom(entry.capabilities));
+  }
   ApplyConfirmed(&device);
   ShowTemperature(&device);
   SetDeviceOnline(&device, DeviceOnline(device));
@@ -681,6 +684,9 @@ void GatewayApp::UpdateInPlace(Device* device, const DeviceEntry& entry) {
   device->entry.name = entry.name;
   device->entry.capabilities = entry.capabilities;
   device->entry.extra_channels = entry.extra_channels;
+  if (device->port) {
+    device->port->SetRange(RulesFrom(entry.capabilities));
+  }
   for (auto& extra : device->extras) {
     const auto spec = std::find_if(
         entry.extra_channels.begin(), entry.extra_channels.end(),

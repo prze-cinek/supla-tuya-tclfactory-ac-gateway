@@ -23,6 +23,7 @@
 namespace gateway::testing {
 
 struct PortState {
+  SetpointRules range;
   HvacSettings settings;
   std::string caption;
   bool online = false;
@@ -87,6 +88,7 @@ class FakePort : public HvacPort {
   HvacSettings Read() override { return state_->settings; }
   void SetOnline(bool online) override { state_->online = online; }
   void SetCaption(const std::string& caption) override { state_->caption = caption; }
+  void SetRange(const SetpointRules& rules) override { state_->range = rules; }
   bool ScheduleEnabled() override { return state_->schedule; }
   std::optional<ProgramPoint> CurrentProgram() override {
     return state_->schedule ? state_->program : std::nullopt;

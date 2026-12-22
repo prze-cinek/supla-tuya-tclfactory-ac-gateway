@@ -25,13 +25,15 @@ such results; the third in a row is reported as an authentication error
 with ``SUSPECTED_HINT``. A ``NETWORK`` result breaks the series.
 
 ``decode_broadcast`` decodes one UDP discovery packet for
-``gateway.transport.discovery``. Nothing here keeps or prints the key or
+``gateway.transport.discovery`` and ``discovery_request`` builds the question
+protocol 3.5 devices wait for. Nothing here keeps or prints the key or
 the device_id; ``Payload`` of a TinyTuya error is never used.
 """
 
 from __future__ import annotations
 
 import contextlib
+import json
 import socket
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -262,6 +264,19 @@ class SuspicionCounter:
         if kind in (ResultKind.AUTH_SUSPECTED, ResultKind.TIMEOUT):
             return self.add()
         return False
+
+
+def discovery_request(address: str) -> bytes:
+    """The broadcast to port 7000 that makes protocol 3.5 devices announce themselves.
+
+    ``address`` is this host's address on the network it is sent to. The packet
+    asks who is there; it is no command and holds no key of a device.
+    """
+    body = json.dumps({"from": "app", "ip": address}).encode()
+    message = tinytuya.TuyaMessage(
+        0, tinytuya.REQ_DEVINFO, None, body, 0, True, tinytuya.PREFIX_6699_VALUE, True
+    )
+    return bytes(tinytuya.pack_message(message, hmac_key=tinytuya.udpkey))
 
 
 def decode_broadcast(data: bytes) -> str | None:

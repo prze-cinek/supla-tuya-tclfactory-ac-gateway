@@ -44,6 +44,7 @@ class PortProxy : public HvacPort {
   HvacSettings Read() override { return hvac_->Read(); }
   void SetOnline(bool online) override { hvac_->SetOnline(online); }
   void SetCaption(const std::string& caption) override { hvac_->SetCaption(caption); }
+  void SetRange(const SetpointRules& rules) override { hvac_->SetRange(rules); }
   bool ScheduleEnabled() override { return hvac_->ScheduleEnabled(); }
   std::optional<ProgramPoint> CurrentProgram() override { return hvac_->CurrentProgram(); }
   std::optional<ScheduleView> Schedule() override { return hvac_->Schedule(); }
@@ -90,10 +91,16 @@ constexpr const char* kCapabilities =
     R"("mode":{"access":"writable","type":"enum","values":["cool","heat","auto"]},)"
     R"("target_temperature":{"access":"writable","type":"integer","minimum":16,"maximum":31,"step":1})";
 
+constexpr const char* kNoRange =
+    R"("power":{"access":"writable","type":"boolean"},)"
+    R"("mode":{"access":"writable","type":"enum","values":["cool","heat","auto"]},)"
+    R"("target_temperature":{"access":"writable","type":"integer","step":1})";
+
 // One start of the SUPLA process on the data directory of `config_dir`.
 class SuplaProcess {
  public:
-  explicit SuplaProcess(const std::string& config_dir) {
+  explicit SuplaProcess(const std::string& config_dir, const char* capabilities = kCapabilities)
+      : capabilities_(capabilities) {
     Prepare(&harness_, true);
     Identity identity;
     identity.guid.fill(1);
@@ -106,7 +113,7 @@ class SuplaProcess {
   }
   bool Start(const std::string& state) {
     return Connect(&harness_, app_.get(),
-                   SnapshotOf({DeviceJson("test-ac-a", 0, 16, 1, kCapabilities, "", state)}),
+                   SnapshotOf({DeviceJson("test-ac-a", 0, 16, 1, capabilities_, "", state)}),
                    Welcome(0.5, 600));
   }
   void Run(int steps) {
@@ -138,6 +145,7 @@ class SuplaProcess {
   [[nodiscard]] GatewayHvac& Hvac() const { return platform_.Hvac(); }
 
  private:
+  const char* capabilities_;
   Harness harness_;
   RealHvacPlatform platform_{&harness_.record};
   std::unique_ptr<GatewayConfig> config_;
@@ -145,7 +153,7 @@ class SuplaProcess {
 };
 
 // The whole week is program 1: COOL, 22 C.
-void SetScheduleFromCloud(GatewayHvac* hvac) {
+void SetScheduleFromCloud(GatewayHvac* hvac, std::int16_t cool = 2200) {
   TSD_ChannelConfig config = {};
   config.Func = SUPLA_CHANNELFNC_HVAC_THERMOSTAT_HEAT_COOL;
   config.ConfigType = SUPLA_CONFIG_TYPE_WEEKLY_SCHEDULE;
@@ -153,7 +161,7 @@ void SetScheduleFromCloud(GatewayHvac* hvac) {
   TChannelConfig_WeeklySchedule week = {};
   week.Program[0].Mode = SUPLA_HVAC_MODE_COOL;
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
-  week.Program[0].SetpointTemperatureCool = 2200;
+  week.Program[0].SetpointTemperatureCool = cool;
   std::memset(&week.Quarters, 0x11, sizeof(week.Quarters));
   std::memcpy(&config.Config, &week, sizeof(week));
   hvac->handleWeeklySchedule(&config, false, false);
@@ -262,6 +270,59 @@ TEST(HvacRestart, WeeklyScheduleTurnedOffStaysOff) {
   ASSERT_TRUE(process.Start(kFollowsProgram));
   process.Run(5);
   EXPECT_FALSE(process.Hvac().ScheduleEnabled());
+}
+
+void ExpectRange(const GatewayHvac& hvac, int minimum, int maximum) {
+  EXPECT_EQ(hvac.getTemperatureRoomMin(), minimum);
+  EXPECT_EQ(hvac.getTemperatureRoomMax(), maximum);
+}
+
+// The app offers the range of the profile, not the library's 5-40 C.
+TEST(HvacRange, ComesFromTheProfileAlsoAfterARestart) {
+  const std::string config_dir = MakeTempDir();
+  for (int start = 0; start < 2; ++start) {
+    SuplaProcess process(config_dir);
+    ASSERT_TRUE(process.Start(kFollowsProgram));
+    process.Run(5);
+    ExpectRange(process.Hvac(), 1600, 3100);
+    SetModeFromCloud(&process.Hvac(), SUPLA_HVAC_MODE_COOL, 1000);
+    EXPECT_EQ(process.Hvac().Read().cool, 1600);
+    ASSERT_TRUE(process.Save());
+  }
+}
+
+// An installation from before the range: 5-40 C and a program of 10 C are stored.
+TEST(HvacRange, ReplacesTheStoredOneAndKeepsTheSchedule) {
+  const Supla::LinuxClock clock;
+  const std::string config_dir = MakeTempDir();
+  {
+    SuplaProcess old(config_dir, kNoRange);
+    ASSERT_TRUE(old.Start(kFollowsProgram));
+    ExpectRange(old.Hvac(), 500, 4000);
+    SetScheduleFromCloud(&old.Hvac(), 1000);
+    SetModeFromCloud(&old.Hvac(), SUPLA_HVAC_MODE_CMD_WEEKLY_SCHEDULE);
+    ASSERT_EQ(old.Hvac().Read().cool, 1000);
+    old.Hvac().saveConfig();
+    old.Run(5);
+    ASSERT_TRUE(old.Save());
+  }
+  SuplaProcess process(config_dir);
+  ASSERT_TRUE(process.Start(kFollowsProgram));
+  process.Run(5);
+  ExpectRange(process.Hvac(), 1600, 3100);
+  EXPECT_TRUE(process.Hvac().ScheduleEnabled());
+  EXPECT_EQ(process.Hvac().getProgramById(1).Mode, SUPLA_HVAC_MODE_COOL);
+  EXPECT_EQ(process.Hvac().Read().cool, 1600);
+}
+
+TEST(HvacRange, AScheduleFromCloudOutsideItIsKept) {
+  const Supla::LinuxClock clock;
+  SuplaProcess process(MakeTempDir());
+  ASSERT_TRUE(process.Start(kFollowsProgram));
+  SetScheduleFromCloud(&process.Hvac(), 3500);
+  SetModeFromCloud(&process.Hvac(), SUPLA_HVAC_MODE_CMD_WEEKLY_SCHEDULE);
+  EXPECT_TRUE(process.Hvac().ScheduleEnabled());
+  EXPECT_EQ(process.Hvac().Read().cool, 3100);
 }
 
 // A clock the test moves forward.

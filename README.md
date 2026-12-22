@@ -149,9 +149,6 @@ use it at your own risk (see the disclaimer below).
 - **Eco, light, UV and gentle wind on Fresh** are panel switches (bits of
   DP 123); their writes through the gateway are not checked on a unit yet.
   Gentle wind works in cooling only.
-- **Temperature range in the SUPLA app.** The app offers the library
-  default range (5–40 °C); the gateway rounds a setpoint to 0.5 °C and keeps
-  it within 16–31 °C, so a value outside jumps back to 16 or 31 °C.
 - **Fan slider at 0 %.** Fan speed has no `off` value; moving the slider to
   0 % picks the nearest step, `auto`.
 - **How many air conditioners.** One SUPLA device has at most 128 channels.

@@ -93,9 +93,9 @@ patrz na klimatyzator.
 
 - **Termostat.** Włącz/wyłącz, tryb chłodzenie (`COOL`), grzanie (`HEAT`)
   albo auto (widoczny jako `HEAT_COOL` z dwiema nastawami; bramka wysyła ich
-  środek) i temperatura zadana 16–31 °C co 0,5 °C. Sama aplikacja pokazuje
-  5–40 °C (domyślny zakres biblioteki); wartość spoza 16–31 °C wraca do 16
-  albo 31 °C. Tryby osuszania i wentylatora są pokazywane jako `OFF` (zob.
+  środek) i temperatura zadana 16–31 °C co 0,5 °C. Aplikacja
+  dostaje ten zakres z profilu. Program harmonogramu spoza zakresu (np.
+  10 °C) działa z najbliższą granicą. Tryby osuszania i wentylatora są pokazywane jako `OFF` (zob.
   punkt 7).
 - **Termometr.** Temperatura w pomieszczeniu z klimatyzatora. To główny
   termometr termostatu.

@@ -45,11 +45,32 @@ TEST(U6HvacMapping, HeatCoolShowsTwoSetpointsAroundTheTarget) {
   EXPECT_EQ(ViewFromSettings(settings, State(true, "auto", 22)).target_temperature, 22.0);
   const auto halves = SettingsFromState(State(true, "auto", 22.3), kOff, Rules(16, 31, 0.5));
   EXPECT_EQ(halves, (HvacSettings{SUPLA_HVAC_MODE_HEAT_COOL, 2150, 2350}));
+  // At the ends of the range both set points stay in it.
+  EXPECT_EQ(SettingsFromState(State(true, "auto", 16), kOff, Rules(16, 31, 1)),
+            (HvacSettings{SUPLA_HVAC_MODE_HEAT_COOL, 1600, 1800}));
+  EXPECT_EQ(SettingsFromState(State(true, "auto", 31), kOff, Rules(16, 31, 1)),
+            (HvacSettings{SUPLA_HVAC_MODE_HEAT_COOL, 2900, 3100}));
   // The mean of the two set points is the target_temperature of a change.
   const HvacSettings moved{SUPLA_HVAC_MODE_HEAT_COOL, 2000, 2400};
   EXPECT_EQ(ViewFromSettings(moved, State(true, "auto", 22)).target_temperature, 22.0);
   const HvacSettings warmer{SUPLA_HVAC_MODE_HEAT_COOL, 2200, 2400};
   EXPECT_EQ(ViewFromSettings(warmer, State(true, "auto", 22)).target_temperature, 23.0);
+}
+
+TEST(U6HvacMapping, ProgramsAreMovedIntoTheRange) {
+  const auto moved = [](int mode, std::int16_t heat, std::int16_t cool) {
+    TWeeklyScheduleProgram program = {static_cast<unsigned char>(mode), {heat}, {cool}};
+    KeepInRange(&program, 1600, 3100);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
+    return HvacSettings{mode, program.SetpointTemperatureHeat, program.SetpointTemperatureCool};
+  };
+  EXPECT_EQ(moved(SUPLA_HVAC_MODE_HEAT, 500, 0), (HvacSettings{SUPLA_HVAC_MODE_HEAT, 1600, 0}));
+  EXPECT_EQ(moved(SUPLA_HVAC_MODE_COOL, 0, 3500), (HvacSettings{SUPLA_HVAC_MODE_COOL, 0, 3100}));
+  EXPECT_EQ(moved(SUPLA_HVAC_MODE_HEAT_COOL, 1000, 1700),
+            (HvacSettings{SUPLA_HVAC_MODE_HEAT_COOL, 1600, 1800}));
+  EXPECT_EQ(moved(SUPLA_HVAC_MODE_HEAT_COOL, 3050, 3800),
+            (HvacSettings{SUPLA_HVAC_MODE_HEAT_COOL, 2900, 3100}));
+  EXPECT_EQ(moved(SUPLA_HVAC_MODE_NOT_SET, 0, 0), (HvacSettings{SUPLA_HVAC_MODE_NOT_SET, 0, 0}));
 }
 
 TEST(U6HvacMapping, TargetIsRoundedToStepAndKeptInRange) {

@@ -17,8 +17,16 @@ from typing import Any, cast
 import pytest
 import tinytuya
 
+from gateway.transport import discovery
 from gateway.transport.base import DiscoveredDevice, TransportError, device_hash
-from gateway.transport.discovery import collect, open_listeners, parse_broadcast
+from gateway.transport.discovery import (
+    ask,
+    broadcast_networks,
+    collect,
+    open_listeners,
+    parse_broadcast,
+)
+from gateway.transport.tinytuya_adapter import decode_broadcast
 
 FAKE_ID = "test-discovery-device-1"
 
@@ -87,6 +95,49 @@ def test_no_answer_gives_an_empty_list_in_time(listeners: list[socket.socket]) -
     started = time.monotonic()
     assert collect(listeners, 0.3) == []
     assert 0.25 <= time.monotonic() - started <= 0.8
+
+
+def test_a_35_device_that_waits_for_the_question_is_found(
+    listeners: list[socket.socket],
+) -> None:
+    """The device answers the question only; the question itself is not a device."""
+    asked = {**ANNOUNCEMENT, "version": "3.5"}
+
+    def question() -> None:
+        port = listeners[2].getsockname()[1]
+        ask([("127.0.0.1", "127.0.0.1")], port)
+        data, _ = listeners[2].recvfrom(4096)
+        listeners[2].sendto(data, listeners[1].getsockname())  # our own broadcast comes back
+        assert json.loads(decode_broadcast(data) or "") == {"from": "app", "ip": "127.0.0.1"}
+        send(listeners[2], broadcast(asked))
+
+    devices = collect(listeners, 0.3, question=question)
+    assert [(device.address, device.protocol_version) for device in devices] == [
+        ("192.0.2.20", "3.5")
+    ]
+
+
+def test_the_question_is_repeated(
+    listeners: list[socket.socket], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(discovery, "ASK_INTERVAL_S", 0.1)
+    asked: list[float] = []
+    collect(listeners, 0.35, question=lambda: asked.append(time.monotonic()))
+    assert 2 <= len(asked) <= 4
+
+
+def test_a_network_that_refuses_the_question_is_skipped(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ask([("192.0.2.1", "192.0.2.255")])  # not an address of this host
+    assert "discovery question not sent" in caplog.text
+    assert "192.0.2" not in caplog.text
+
+
+def test_the_networks_of_this_host_have_a_broadcast_address() -> None:
+    for own, broadcast_address in broadcast_networks():
+        assert not own.startswith("127.")
+        assert own != broadcast_address
 
 
 def test_no_port_at_all_is_a_transport_error() -> None:

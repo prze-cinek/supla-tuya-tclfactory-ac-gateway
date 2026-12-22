@@ -91,6 +91,9 @@ constexpr int kScheduleDays = 7;
 // One program of the weekly schedule for the bridge: mode name ("off" for
 // off and not set), set points in C (kNoSetpoint: none).
 ScheduleProgramView ProgramView(int id, int mode, std::int16_t heat, std::int16_t cool);
+// Set points of a program moved into minimum-maximum (0.01 C); HEAT_COOL keeps
+// at least kHeatCoolOffset between them. True when something changed.
+bool KeepInRange(TWeeklyScheduleProgram* program, std::int16_t minimum, std::int16_t maximum);
 // The days of the schedule, Monday first, from SUPLA's program id per quarter
 // (index (day * 24 + hour) * 4 + quarter, day 0 is Sunday). An id outside 0-4 is shown as 0.
 std::vector<std::string> DaysFromQuarters(const std::function<int(int)>& program_id_at);
@@ -117,6 +120,8 @@ class HvacPort {
   virtual void SetOnline(bool online) = 0;
   // Name SUPLA Cloud gives the channel when it has none yet (initial caption).
   virtual void SetCaption(const std::string& caption) = 0;
+  // The set points the SUPLA app offers; rules without both limits change nothing.
+  virtual void SetRange(const SetpointRules& rules) = 0;
   virtual bool ScheduleEnabled() = 0;
   // nullopt unless the schedule is on and the clock is ready.
   virtual std::optional<ProgramPoint> CurrentProgram() = 0;
@@ -150,6 +155,9 @@ class GatewayHvac : public Supla::Control::HvacBase, public HvacPort {
   HvacSettings Read() override;
   void SetOnline(bool online) override;
   void SetCaption(const std::string& caption) override;
+  // A read-only parameter of the channel: the library corrects SUPLA Cloud after
+  // registration, also for a channel registered with the library's 5-40 C.
+  void SetRange(const SetpointRules& rules) override;
   bool ScheduleEnabled() override;
   std::optional<ProgramPoint> CurrentProgram() override;
   std::optional<ScheduleView> Schedule() override;
@@ -161,8 +169,14 @@ class GatewayHvac : public Supla::Control::HvacBase, public HvacPort {
   void onLoadConfig(SuplaDeviceClass* device) override;
   void iterateAlways() override;
 
+ protected:
+  // The library rejects a whole weekly schedule for one program out of range;
+  // its set points are moved into the range first.
+  Supla::ApplyConfigResult applyChannelConfig(TSD_ChannelConfig* config, bool local) override;
+
  private:
   bool CountdownResumesSchedule();
+  void KeepStoredScheduleInRange();
 
   bool schedule_saved_ = false;
   Supla::Control::RemoteOutputInterface heat_output_{true};

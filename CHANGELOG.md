@@ -8,6 +8,14 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Fixed
+
+- The SUPLA thermostat has the temperature range of the profile (16–31 °C)
+  instead of the library's 5–40 °C, also on channels registered before.
+  Weekly schedule programs outside the range are moved to its nearest limit.
+- "Search" in the panel and `gateway discover` find units with protocol 3.5:
+  these announce themselves only when asked, so the gateway now asks.
+
 ### Changed
 
 - Only the four newest versions of the image stay on ghcr.io; a release

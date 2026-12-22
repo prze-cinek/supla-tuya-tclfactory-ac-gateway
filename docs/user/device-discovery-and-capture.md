@@ -29,7 +29,9 @@ docker exec supla-tuya-gateway gateway discover --lang pl
 
 The command listens 10 seconds (`--timeout 20` listens longer) for the
 broadcasts Tuya devices send in the local network, and prints their addresses
-and protocol versions. Put the address into `connection.address` and the
+and protocol versions. Units with protocol 3.5 answer only when asked, so the
+command also sends a short question to the network; it is no command and
+changes nothing in the units. Put the address into `connection.address` and the
 version into `connection.protocol_version` (in quotes, for example `"3.3"`)
 in `config/gateway.yaml`, then `docker compose restart`.
 

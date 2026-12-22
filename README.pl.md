@@ -154,10 +154,6 @@ używasz go na własną odpowiedzialność (zob. zastrzeżenie niżej).
 - **Eco, podświetlenie, UV i łagodny nawiew na Freshu** to przełączniki w
   panelu (bity DP 123); ich zapisu przez bramkę nie sprawdzono jeszcze na
   urządzeniu. Łagodny nawiew działa tylko w chłodzeniu.
-- **Zakres temperatury w aplikacji SUPLA.** Aplikacja pokazuje domyślny
-  zakres biblioteki (5–40 °C); bramka zaokrągla temperaturę zadaną do
-  0,5 °C i trzyma ją w 16–31 °C, więc wartość spoza zakresu wraca do 16 albo
-  31 °C.
 - **Suwak wentylatora na 0 %.** Prędkość wentylatora nie ma wartości `off`;
   suwak ustawiony na 0 % wybiera najbliższy krok, czyli `auto`.
 - **Ile klimatyzatorów.** Jedno urządzenie SUPLA ma najwyżej 128 kanałów.

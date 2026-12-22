@@ -29,7 +29,9 @@ docker exec supla-tuya-gateway gateway discover --lang pl
 
 Polecenie przez 10 sekund (`--timeout 20` dłużej) nasłuchuje komunikatów,
 które urządzenia Tuya wysyłają w sieci lokalnej, i wypisuje ich adresy oraz
-wersje protokołu. Wpisz adres do `connection.address`, a wersję do
+wersje protokołu. Urządzenia z protokołem 3.5 odpowiadają dopiero na pytanie,
+dlatego polecenie wysyła też do sieci krótkie zapytanie; nie jest to polecenie
+i niczego w klimatyzatorach nie zmienia. Wpisz adres do `connection.address`, a wersję do
 `connection.protocol_version` (w cudzysłowie, np. `"3.3"`) w
 `config/gateway.yaml`, potem `docker compose restart`.
 

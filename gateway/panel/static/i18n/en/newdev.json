@@ -10,7 +10,7 @@
   "newdev.step.functions": "Functions",
   "newdev.step.profile": "Profile",
   "newdev.step.share": "Share",
-  "newdev.find_hint": "The air conditioner must be on the same network as the gateway. The search listens for Tuya announcements; it sends nothing to devices.",
+  "newdev.find_hint": "The air conditioner must be on the same network as the gateway. The search asks the network which Tuya devices are there; it sends them no commands.",
   "newdev.scan": "Search the network ({s} s)",
   "newdev.scanning_short": "Searching…",
   "newdev.scanning": "Searching the network for {s} s.",

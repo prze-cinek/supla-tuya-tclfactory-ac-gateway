@@ -4,11 +4,14 @@
 #include <supla/channels/channel.h>
 #include <supla/clock/clock.h>
 #include <supla/storage/config.h>
+#include <supla/storage/config_tags.h>
 #include <supla/storage/storage.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <string>
@@ -33,6 +36,14 @@ double RoundToStep(double celsius, const SetpointRules& rules) {
     return celsius;
   }
   return std::round(celsius / *rules.step) * *rules.step;
+}
+
+bool KeepInRange(TChannelConfig_WeeklySchedule* week, std::int16_t minimum, std::int16_t maximum) {
+  bool changed = false;
+  std::for_each(std::begin(week->Program), std::end(week->Program), [&](auto& program) {
+    changed = gateway::KeepInRange(&program, minimum, maximum) || changed;
+  });
+  return changed;
 }
 
 }  // namespace
@@ -92,9 +103,17 @@ HvacSettings SettingsFromState(const HvacState& state, const HvacSettings& curre
     if (working == SUPLA_HVAC_MODE_HEAT) {
       result.heat = ToCentidegrees(target);
     } else if (working == SUPLA_HVAC_MODE_HEAT_COOL) {
-      const double half = kHeatCoolOffset / kCentidegrees / 2.0;
-      result.heat = ToCentidegrees(RoundToStep(target - half, rules));
-      result.cool = ToCentidegrees(RoundToStep(target + half, rules));
+      // At the ends of the range the pair moves inside it: SUPLA has the same range.
+      const double offset = kHeatCoolOffset / kCentidegrees;
+      double heat = RoundToStep(target - offset / 2.0, rules);
+      if (rules.maximum) {
+        heat = std::min(heat, *rules.maximum - offset);
+      }
+      if (rules.minimum) {
+        heat = std::max(heat, *rules.minimum);
+      }
+      result.heat = ToCentidegrees(heat);
+      result.cool = ToCentidegrees(heat + offset);
     } else {
       result.cool = ToCentidegrees(target);
     }
@@ -190,6 +209,27 @@ std::vector<std::string> DaysFromQuarters(const std::function<int(int)>& program
   return days;
 }
 
+bool KeepInRange(TWeeklyScheduleProgram* program, std::int16_t minimum, std::int16_t maximum) {
+  // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access): the SUPLA protocol structure
+  const bool both = program->Mode == SUPLA_HVAC_MODE_HEAT_COOL;
+  const std::int16_t before_heat = program->SetpointTemperatureHeat;
+  const std::int16_t before_cool = program->SetpointTemperatureCool;
+  std::int16_t heat = before_heat;
+  std::int16_t cool = before_cool;
+  if (both || program->Mode == SUPLA_HVAC_MODE_HEAT) {
+    const int top = both ? maximum - kHeatCoolOffset : maximum;
+    heat = static_cast<std::int16_t>(std::clamp<int>(heat, minimum, top));
+  }
+  if (both || program->Mode == SUPLA_HVAC_MODE_COOL) {
+    const int bottom = both ? heat + kHeatCoolOffset : minimum;
+    cool = static_cast<std::int16_t>(std::clamp<int>(cool, bottom, maximum));
+  }
+  program->SetpointTemperatureHeat = heat;
+  program->SetpointTemperatureCool = cool;
+  // NOLINTEND(cppcoreguidelines-pro-type-union-access)
+  return heat != before_heat || cool != before_cool;
+}
+
 GatewayHvac::GatewayHvac(int channel_number, std::uint8_t subdevice_id,
                          int main_thermometer_channel) {
   addPrimaryOutput(&heat_output_);
@@ -257,8 +297,64 @@ void GatewayHvac::SetCaption(const std::string& caption) {
   getChannel()->setInitialCaption(caption.c_str());
 }
 
+void GatewayHvac::SetRange(const SetpointRules& rules) {
+  if (!rules.minimum || !rules.maximum) {
+    return;
+  }
+  const std::int16_t minimum = ToCentidegrees(*rules.minimum);
+  const std::int16_t maximum = ToCentidegrees(*rules.maximum);
+  if (maximum - minimum < kHeatCoolOffset ||
+      (minimum == getTemperatureRoomMin() && maximum == getTemperatureRoomMax())) {
+    return;
+  }
+  // The defaults win over a stored configuration in onLoadConfig.
+  setDefaultTemperatureRoomMin(SUPLA_CHANNELFNC_HVAC_THERMOSTAT_HEAT_COOL, minimum);
+  setDefaultTemperatureRoomMax(SUPLA_CHANNELFNC_HVAC_THERMOSTAT_HEAT_COOL, maximum);
+  setTemperatureRoomMin(minimum);
+  setTemperatureRoomMax(maximum);
+  if (isInitDone()) {  // a device that came back or got another profile
+    KeepStoredScheduleInRange();
+    triggerSetChannelConfig(SUPLA_CONFIG_TYPE_DEFAULT);
+  }
+}
+
+Supla::ApplyConfigResult GatewayHvac::applyChannelConfig(TSD_ChannelConfig* config, bool local) {
+  if (config != nullptr && config->ConfigType == SUPLA_CONFIG_TYPE_WEEKLY_SCHEDULE &&
+      config->ConfigSize >= sizeof(TChannelConfig_WeeklySchedule)) {
+    TChannelConfig_WeeklySchedule week = {};
+    std::memcpy(&week, &config->Config, sizeof(week));
+    if (KeepInRange(&week, getTemperatureRoomMin(), getTemperatureRoomMax())) {
+      std::memcpy(&config->Config, &week, sizeof(week));
+    }
+  }
+  return HvacBase::applyChannelConfig(config, local);
+}
+
+void GatewayHvac::KeepStoredScheduleInRange() {
+  auto* config = Supla::Storage::ConfigInstance();
+  if (config == nullptr) {
+    return;
+  }
+  std::array<char, SUPLA_CONFIG_MAX_KEY_SIZE> key{};
+  generateKey(key.data(), static_cast<const char*>(Supla::ConfigTag::HvacWeeklyCfgTag));
+  TChannelConfig_WeeklySchedule week = {};
+  std::array<char, sizeof(week)> blob{};
+  if (config->getBlobSize(key.data()) != static_cast<int>(blob.size()) ||
+      !config->getBlob(key.data(), blob.data(), blob.size())) {
+    return;
+  }
+  std::memcpy(&week, blob.data(), blob.size());
+  if (KeepInRange(&week, getTemperatureRoomMin(), getTemperatureRoomMax())) {
+    std::memcpy(blob.data(), &week, blob.size());
+    if (config->setBlob(key.data(), blob.data(), blob.size())) {
+      config->saveWithDelay(kScheduleSaveDelayMs);
+    }
+  }
+}
+
 void GatewayHvac::onLoadConfig(SuplaDeviceClass* device) {
   HvacBase::onLoadConfig(device);
+  KeepStoredScheduleInRange();  // the library reads the schedule later, when it needs it
   auto* config = Supla::Storage::ConfigInstance();
   if (config == nullptr) {
     return;

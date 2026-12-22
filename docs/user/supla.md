@@ -94,9 +94,9 @@ once and watch the air conditioner.
 
 - **Thermostat.** On/off, mode cool (`COOL`), heat (`HEAT`) or auto (shown
   as `HEAT_COOL` with two set points; the gateway sends their middle), and
-  the target temperature 16–31 °C in 0.5 °C steps. The app itself offers
-  5–40 °C (the library default); a value outside 16–31 °C goes back to 16 or
-  31 °C. Dry and fan-only modes show as `OFF` (see section 7).
+  the target temperature 16–31 °C in 0.5 °C steps. The app gets
+  this range from the profile. A weekly schedule program outside it (for
+  example 10 °C) runs at the nearest limit. Dry and fan-only modes show as `OFF` (see section 7).
 - **Thermometer.** Room temperature from the air conditioner. It is the main
   thermometer of the thermostat.
 - **Fan speed.** Eight positions of the slider, from left to right: auto,

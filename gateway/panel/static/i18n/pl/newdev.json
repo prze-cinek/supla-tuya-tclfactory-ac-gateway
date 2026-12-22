@@ -10,7 +10,7 @@
   "newdev.step.functions": "Funkcje",
   "newdev.step.profile": "Profil",
   "newdev.step.share": "Udostępnij",
-  "newdev.find_hint": "Klimatyzator musi być w tej samej sieci co bramka. Szukanie nasłuchuje komunikatów Tuya; nic nie wysyła do urządzeń.",
+  "newdev.find_hint": "Klimatyzator musi być w tej samej sieci co bramka. Szukanie pyta sieć, jakie są w niej urządzenia Tuya; nie wysyła im żadnych poleceń.",
   "newdev.scan": "Szukaj w sieci ({s} s)",
   "newdev.scanning_short": "Szukam…",
   "newdev.scanning": "Szukam urządzeń w sieci przez {s} s.",
