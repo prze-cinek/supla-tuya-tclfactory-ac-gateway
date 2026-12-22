@@ -55,6 +55,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Osobna karta „Odczyty” na ekranie urządzenia (poza workflow AI-DLC) | ukończone; testy zielone (panel JS 95; przeglądarka 32) | wydanie 0.1.22 (v0.1.22) |
 | Ochrona przed pleśnią i łagodny nawiew Tety z sesji capture 2026-12-21 (poza workflow AI-DLC) | ukończone; testy zielone (Python 1201; C++ 166/166; panel JS 95; przeglądarka 32) | wydanie 0.1.23 (v0.1.23) |
 | Poprawki po przeglądzie projektu: restart SUPLI, harmonogram, odliczanie, połączenie, healthcheck; stałe miejsca funkcji w panelu (poza workflow AI-DLC) | ukończone; testy zielone (Python 1214; C++ 176/176; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.24 (v0.1.24) |
+| Dalsze poprawki po przeglądzie: jednoczesne zmiany urządzeń, historia przy pełnym dysku, długie logi SUPLI, DNS rebinding (poza workflow AI-DLC) | ukończone; testy zielone (Python 1239; C++ 176/176; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.25 (v0.1.25) |
 
 ---
 
@@ -1892,6 +1893,18 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - Panel S3: stałe miejsce każdej funkcji (`FEATURES` w `device.js`).
 - `UNVERIFIED`: restart, harmonogram i odliczanie na prawdziwym
   klimatyzatorze.
+
+### Dalsze poprawki po przeglądzie (2026-12-22, wydanie 0.1.25)
+
+- Zmiany urządzeń i ich plików idą kolejno (`_one_change_at_a_time` w
+  `gateway/core.py`; `tests/core/test_concurrent_changes.py`).
+- Historia: pełny dysk lub błąd wolumenu nie odkłada pliku; próbki czekają w
+  pamięci (do 20 000), otwarcie jest ponawiane co 5 minut. Wynik
+  `quick_check` jest sprawdzany.
+- Linia logu procesu SUPLA powyżej 64 KiB jest pomijana z ostrzeżeniem i nie
+  przerywa nadzoru.
+- Panel bez hasła obsługuje tylko adresy lokalne i hosty z
+  `GATEWAY_PANEL_PUBLIC_ORIGIN` (DNS rebinding).
 
 ## Dokumentacja (poza AI-DLC)
 

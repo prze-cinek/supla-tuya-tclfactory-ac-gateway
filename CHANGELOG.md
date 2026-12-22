@@ -8,6 +8,8 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.25] - 2026-12-22
+
 SUPLA channels and data files do not change. Roll back: the image of 0.1.24.
 
 ### Fixed
