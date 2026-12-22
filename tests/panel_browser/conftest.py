@@ -28,6 +28,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from gateway.clock import SystemClock
 from gateway.core import CorePaths, CoreRuntime
+from gateway.history import JournalEvent
 from gateway.observability.errors import ErrorLog
 from gateway.observability.redaction import RedactionList
 from gateway.panel.assets import STATIC_DIR
@@ -40,6 +41,21 @@ NO_SERVER = "start the browser server with make panel-browser"
 AXE_PATH = Path(__file__).parent / "vendor" / "axe.min.js"
 VENDORED = Path(__file__).parent / "vendor" / "VENDORED.json"
 XSS_NAME = "<img src=x onerror=alert(1)>"
+
+
+def _old_journal_entries(core: CoreRuntime) -> None:
+    """A journal entry from half an hour ago for every device.
+
+    The entries of the start are only seconds old. When the system clock
+    steps back (WSL does it), they lie in the future, the window up to now
+    does not hold them and the journal is empty.
+    """
+    assert core.history is not None
+    half_hour_ago = int(core.clock.now().timestamp() * 1000) - 1_800_000
+    for device_id in core.connection_states():
+        core.history.add_event(
+            JournalEvent(device_id, half_hour_ago, "connection", {"state": "online"})
+        )
 
 
 @pytest.fixture
@@ -149,6 +165,7 @@ async def panel_server(tmp_path: Path) -> AsyncIterator[PanelServerFactory]:
             ),
             timeout=10.0,
         )
+        _old_journal_entries(core)
         context = build_context(setup, core, mode=mode, static_dir=STATIC_DIR)
         server = TestServer(build_app(context), host="127.0.0.1", port=0)
         await server.start_server()
