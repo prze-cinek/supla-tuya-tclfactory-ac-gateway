@@ -54,6 +54,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Wersja bramki w nagłówku panelu (poza workflow AI-DLC) | ukończone; testy zielone (panel JS 94; przeglądarka 32) | wydanie 0.1.21 (v0.1.21) |
 | Osobna karta „Odczyty” na ekranie urządzenia (poza workflow AI-DLC) | ukończone; testy zielone (panel JS 95; przeglądarka 32) | wydanie 0.1.22 (v0.1.22) |
 | Ochrona przed pleśnią i łagodny nawiew Tety z sesji capture 2026-12-21 (poza workflow AI-DLC) | ukończone; testy zielone (Python 1201; C++ 166/166; panel JS 95; przeglądarka 32) | wydanie 0.1.23 (v0.1.23) |
+| Poprawki po przeglądzie projektu: restart SUPLI, harmonogram, odliczanie, połączenie, healthcheck; stałe miejsca funkcji w panelu (poza workflow AI-DLC) | ukończone; testy zielone (Python 1214; C++ 176/176; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.24 (v0.1.24) |
 
 ---
 
@@ -1875,6 +1876,22 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   hipoteza `features.sleep` usunięta.
 - `UNVERIFIED`: zapis DP 9 i 123 przez bramkę; DP 110, 116, 117 i 119
   dalej hipotezy.
+
+### Poprawki po przeglądzie projektu (2026-12-22, wydanie 0.1.24)
+
+- Start procesu SUPLA nie wysyła komendy: `StartCloud` po `Begin` ponownie
+  stosuje stan potwierdzony (`supla/tests/hvac_restart_test.cc`).
+- Harmonogram zostaje włączony po restarcie (`<kanał>_gw_sched_on` w
+  `data/supla/config.json`); odliczanie przeżywa potwierdzenie komendy, ale
+  nie restart bramki.
+- Wykładnik odstępu ponownych prób jest ograniczony (klimatyzator wraca po
+  dowolnie długiej przerwie). Zerwanie połączenia zgłasza `on_lost`; zapis
+  jest powtarzany raz i tylko po `TransportNotSentError`.
+- `gateway health` ładuje tylko `gateway/healthcheck.py`; obraz ma
+  skompilowane moduły Pythona.
+- Panel S3: stałe miejsce każdej funkcji (`FEATURES` w `device.js`).
+- `UNVERIFIED`: restart, harmonogram i odliczanie na prawdziwym
+  klimatyzatorze.
 
 ## Dokumentacja (poza AI-DLC)
 

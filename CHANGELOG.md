@@ -8,6 +8,8 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-22
+
 SUPLA channels do not change. `data/supla/config.json` gets one new key per
 thermostat (`<channel>_gw_sched_on`), which older versions ignore. After this
 update check the weekly schedule in the SUPLA app once: 0.1.23 did not save
