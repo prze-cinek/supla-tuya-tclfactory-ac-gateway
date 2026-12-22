@@ -439,7 +439,7 @@ function createDeviceSettings(ctx, deviceId) {
     channelRoom,
     channelList,
   );
-  // Quiet commands: every write also clears the profile's beep bit (profile.quiet_command).
+  // Quiet commands: every write also turns the profile's beep off (profile.quiet_command).
   const quietHintId = uid("settings-quiet");
   const quietBox = /** @type {HTMLInputElement} */ (h("input", { type: "checkbox", "data-testid": "settings-quiet-box" }));
   quietBox.addEventListener("change", () => void saveQuiet(quietBox.checked));

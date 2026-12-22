@@ -148,12 +148,13 @@ Warto wiedzieć:
   kanałem, a dla której zabrakło miejsca, trafia do „Ostatnich błędów” w S1
   (`extra_channel_range_full`).
 - **Ciche komendy** (S7 „Ustawienia”, wymaga hasła panelu; tylko dla
-  profilu z `quiet_command`, np. `AC-like-Fresh`). „Wysyłaj komendy bez
-  sygnału dźwiękowego” sprawia, że każdy zapis bramki (panel i SUPLA)
-  czyści też bit sygnału w DP 123, w tym samym pakiecie. Domyślnie
+  profilu z `quiet_command`: `AC-like-Fresh` i `AC-like-Teta`). „Wysyłaj
+  komendy bez sygnału dźwiękowego” sprawia, że każdy zapis bramki (panel i
+  SUPLA) wyłącza też sygnał, w tym samym pakiecie (Fresh: bit w DP 123,
+  Teta: DP 16). Domyślnie
   wyłączone; wybór jest zapisany w `data/device-settings.json`, a
-  urządzenie raz łączy się ponownie. Nie sprawdzono jeszcze, czy
-  klimatyzator wtedy milknie: jeśli dalej piszczy, wyłącz opcję. API: `POST
+  urządzenie raz łączy się ponownie. Sprawdzone na Freshu,
+  jeszcze nie na Tecie: jeśli klimatyzator dalej piszczy, wyłącz opcję. API: `POST
   /api/v1/devices/{id}/quiet-commands` z `{"enabled": true}` albo `false`.
 - **Wstrzymanie połączenia** (S7 „Ustawienia”, wymaga hasła panelu).
   Klimatyzator Tuya przyjmuje jedno połączenie lokalne naraz; „Wstrzymaj

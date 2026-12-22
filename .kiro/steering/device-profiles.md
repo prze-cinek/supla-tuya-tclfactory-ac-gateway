@@ -217,9 +217,9 @@ flags 7, 9, 12 from the cloud schema) was wrong.
   fan, 119 compressor frequency (Hz). Hidden hypothesis from tuya-local:
   DP 7 fan auto. The capture session of 2026-12-21 saw Smart Life's sleep
   mode change DP 126: `features.quiet` is the sleep mode, and the author
-  keeps the name (SUPLA channel 5 unchanged). tuya-local also says DP 126 is the sleep mode and DP 16 is inverted:
-  the capture steps `sleep` and `beep` must decide before a change.
+  keeps the name (SUPLA channel 5 unchanged). tuya-local also says DP 126 is the sleep mode.
 - The author's write check of 2026-12-19 confirmed every writable
   function (`device_confirmed_change`, `physical_confirmation: write`).
-  Teta has no `quiet_command` yet: the beep DP 16 (maybe inverted) must be
-  decided by a capture first.
+  `quiet_command` is DP 16 = `false` (panel setting, off by default),
+  `UNVERIFIED` on the unit: one tuya-local device says DP 16 is inverted. If
+  the author still hears the beep, try `value: true`.

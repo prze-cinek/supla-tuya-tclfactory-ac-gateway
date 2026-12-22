@@ -41,11 +41,11 @@ access are those of the whole set. A set with other DPs than ``dps``, or
 two equal sets, reject the profile.
 
 ``profile.quiet_command`` (``{function, value}``, optional) names a
-boolean function (a bit of DP 123, the beep) and the value that silences
+boolean function (the beep: a bit of DP 123 or a DP of its own) and the value that silences
 the device. Only when the panel setting "quiet commands" of the device is
 on (``DeviceProfile.quiet``, ``with_quiet_commands``), every write also
-carries that value; the bit is put into the DP value this write sends or
-into the last known one. Without a known DP value nothing extra is sent.
+carries that value; a bit is put into the DP value this write sends or
+into the last known one. A bit without a known DP value is not sent.
 
 ``profile.diagnostic_only`` (U3, BR8.3) marks a profile without functions
 that only connects the device for diagnostics; the bridge creates no SUPLA

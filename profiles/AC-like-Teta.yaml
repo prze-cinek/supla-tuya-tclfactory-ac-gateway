@@ -52,13 +52,21 @@
 # choice of 2026-12-21: the read-only sensors (DP 110 filter, DP 116 outdoor
 # temperature x 100, DP 117 outdoor fan, DP 119 compressor frequency) are
 # visible panel tiles marked "not confirmed" (local_only, still hypothesis,
-# never a SUPLA channel). tuya-local also says DP 16 is inverted (true =
-# beep off): the capture step beep decides it before anything changes here.
+# never a SUPLA channel).
+# quiet_command (panel setting "quiet commands", off by default): every write
+# also carries DP 16 = false. The cloud schema calls DP 16 "beep", and three of
+# the four closest tuya-local devices (one with the same product id) read true
+# as sound on; the fourth says it is inverted. The local reads saw both values
+# (true on 2026-12-18, false on 2026-12-21). UNVERIFIED until the author hears
+# it: if the unit still beeps with the setting on, try value: true.
 schema_version: 1
 profile:
   id: AC-like-Teta
   display_name: Air conditioner family A (mode as digit enum)
   model_family: family-a
+  quiet_command:
+    function: features.beep
+    value: false
 datapoints:
   power:
     dp: "1"

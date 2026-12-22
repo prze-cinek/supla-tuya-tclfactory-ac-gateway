@@ -8,6 +8,12 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- Quiet commands for `AC-like-Teta` (panel S7 "Settings", off by default):
+  with the setting on, every write also turns the beep off (DP 16). Not yet
+  checked on a unit.
+
 ## [0.1.29] - 2026-12-22
 
 SUPLA channels and data files do not change. New: one request a day to

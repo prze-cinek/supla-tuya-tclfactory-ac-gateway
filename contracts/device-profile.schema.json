@@ -31,7 +31,7 @@
             "function": {"type": "string", "pattern": "^features\\.[a-z0-9_]+$"},
             "value": {"type": "boolean"}
           },
-          "description": "A boolean function of this profile (a bit of a flags DP, the beep) and the value that silences the device. Used only when the panel setting quiet commands of the device is on: every write of the gateway then carries this value. Optional."
+          "description": "A boolean function of this profile (the beep: a bit of a flags DP or a DP of its own) and the value that silences the device. Used only when the panel setting quiet commands of the device is on: every write of the gateway then carries this value. Optional."
         },
         "diagnostic_only": {
           "type": "boolean",

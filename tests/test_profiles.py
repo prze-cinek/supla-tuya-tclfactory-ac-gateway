@@ -384,6 +384,20 @@ def test_teta_takes_whole_degrees_only(value: float, fits: bool) -> None:
     assert value_fits(mapping, value) is fits
 
 
+def test_teta_quiet_commands_add_the_beep_dp_to_every_write() -> None:
+    """DP 16 is a DP of its own, not a bit: no known value is needed."""
+    profile = ProfileLibrary().get("AC-like-Teta")
+    assert profile.quiet_command == ("features.beep", False)
+    assert profile.dps_from_changes({"power": True}) == {"1": True}  # off by default
+    quiet = with_quiet_commands(profile, True)
+    assert quiet.dps_from_changes({"power": True}) == {"1": True, "16": False}
+    assert quiet.dps_from_changes({"features.quiet": "on"}, {"16": True}) == {
+        "126": "1",
+        "16": False,
+    }
+    assert quiet.dps_from_changes({}) == {}
+
+
 def test_teta_ignores_values_it_does_not_know() -> None:
     profile = ProfileLibrary().get("AC-like-Teta")
     # mode 9 and fan 8 were never seen; swing "1"/"1" (both) is not in the profile

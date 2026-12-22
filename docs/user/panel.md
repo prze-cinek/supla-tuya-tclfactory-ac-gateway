@@ -147,11 +147,12 @@ Good to know:
   function that the profile wants on a channel but that finds no place is
   in "Recent errors" of S1 (`extra_channel_range_full`).
 - **Quiet commands** (S7 "Settings", needs a panel password; only for a
-  profile with `quiet_command`, such as `AC-like-Fresh`). "Send commands
-  without the beep" makes every write of the gateway (panel and SUPLA) also
-  clear the beep bit of DP 123, in the same packet. Off by default; the
+  profile with `quiet_command`: `AC-like-Fresh` and `AC-like-Teta`). "Send
+  commands without the beep" makes every write of the gateway (panel and
+  SUPLA) also turn the beep off, in the same packet (Fresh: a bit of DP 123,
+  Teta: DP 16). Off by default; the
   choice is kept in `data/device-settings.json` and the device reconnects
-  once. Whether the unit then stays silent is not checked yet: if it still
+  once. Checked on a Fresh unit, not yet on a Teta: if the unit still
   beeps, turn the option off. API: `POST /api/v1/devices/{id}/quiet-commands`
   with `{"enabled": true}` or `false`.
 - **Pause the connection** (S7 "Settings", needs a panel password). A Tuya
