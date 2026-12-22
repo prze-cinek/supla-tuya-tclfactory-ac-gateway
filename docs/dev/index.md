@@ -40,6 +40,7 @@ sections.
 | `third_party/` | pinned submodules (`supla-device`, `nlohmann-json`, `cxxopts`, `mqtt-c`, `googletest`) with `<name>.version` files |
 | `docs/adr/` | architecture decisions 0001–0007 |
 | `docs/research/` | research notes, including `dps-evidence-table.md` |
+| `docs/next-steps/` | plans and notes for later (in Polish), e.g. a room thermometer and SupLAN |
 | `docs/user/` | user guides |
 | `aidlc/` | local AI-DLC workflow record, ignored by git and not in the repository; never commit |
 | `helpers/` | the author's private research files with real keys; never read, never commit |

@@ -1964,6 +1964,12 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - Niesprawdzone na żywo: przyciski na stronie bramki w SUPLA Cloud.
 - Etap 2 (aktualizacja przyciskiem przez pomocnika na NAS-ie): niezaczęty.
 
+### Plan na później: termometr z pokoju i SupLAN (2026-12-22)
+
+- `docs/next-steps/suplan-and-room-sensor.md`: termometr spoza
+  klimatyzatora mówi mu „grzej” albo „nie grzej” (dwa progi), źródła
+  temperatury, stan SupLAN i etapy. Niezaczęte; wersja bez kodu to reakcje w SUPLA Cloud.
+
 ## Dokumentacja (poza AI-DLC)
 
 Nowe dokumenty (EN i PL): `README.md`, `docs/user/` (index, install, tuya-keys, device-discovery-and-capture, supla, panel, operations, troubleshooting), `docs/dev/` (index, development, how-to, rules) i pliki steering Kiro `.kiro/steering/{project-rules,architecture-map,testing-and-checks,device-profiles,panel-ui}.md`.

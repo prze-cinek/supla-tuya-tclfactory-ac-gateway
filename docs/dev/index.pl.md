@@ -41,6 +41,7 @@ same sekcje.
 | `third_party/` | przypięte submoduły (`supla-device`, `nlohmann-json`, `cxxopts`, `mqtt-c`, `googletest`) z plikami `<nazwa>.version` |
 | `docs/adr/` | decyzje architektury 0001–0007 |
 | `docs/research/` | notatki badawcze, w tym `dps-evidence-table.md` |
+| `docs/next-steps/` | plany i notatki na później, np. termometr z pokoju i SupLAN |
 | `docs/user/` | instrukcje dla użytkownika |
 | `aidlc/` | lokalny zapis przebiegu AI-DLC, ignorowany przez git i poza repozytorium; nigdy nie commituj |
 | `helpers/` | prywatne pliki badawcze autora z prawdziwymi kluczami; nigdy nie czytaj, nigdy nie commituj |
