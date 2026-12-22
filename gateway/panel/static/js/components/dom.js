@@ -1,7 +1,7 @@
 // DOM helpers: every value goes in through textContent and setAttribute only
 // (security-design.md S12); there is no HTML parsing anywhere in the panel.
 
-const SVG_NS = "http://www.w3.org/2000/svg";
+export const SVG_NS = "http://www.w3.org/2000/svg";
 export const SPRITE = "/icons/sprite.svg";
 
 /**

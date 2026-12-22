@@ -59,6 +59,15 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
   (finding `hypothesis_confirmed`): a SUPLA channel is the user's choice
   in S7, because every slot of a range is kept for good (12 for
   `features.*` at `range_size: 16`).
+- A control on values from another project needs the author's explicit
+  decision for that function, a DP seen in a local read, `local_only: true`
+  and `UNVERIFIED` in the header comment and the evidence table until the
+  author sees the unit do it. So far: the louver positions of both profiles
+  (2026-12-22).
+- `read_as` (optional, `enum` and `composite`): DP value -> the DP value it
+  counts as, for two functions on one DP (family A, DP 31/34: swing and
+  louver positions). Reads only; both functions then always have a value,
+  so neither shows an old one.
 - `mask` (optional, a hex string such as `"0001"`, `boolean` only) makes
   the function one bit of a DP that holds a hex string of flags (DP 123
   of family B). The state is `flags & mask == mask`; a write changes only
@@ -152,6 +161,7 @@ channels are added in its range). A useful saved profile still goes into
 | `features.beep` | 123 bit `0x0010` | boolean, `mask`, `local_only` | no | `device_read` |
 | `features.uv` | 123 bit `0x0020` | boolean, `mask`, `local_only` (UV sterilisation, "health") | yes | `device_read` |
 | `features.gentle_wind` | 123 bit `0x8000` | boolean, `mask`, `local_only`, cooling only | yes | `device_read` |
+| `features.louver_vertical`, `louver_horizontal` | 126, 127 | enum off=`"0"`, `"1"`–`"5"` (values from tuya-local), `local_only` | yes | `device_read`, `UNVERIFIED` |
 
 `quiet_command`: `features.beep` = false (bit `0x0010` of DP 123, read
 only, because the quiet commands set it in every write). The author checked on 2026-12-21 that with "Quiet commands"
@@ -173,7 +183,7 @@ on the unit no longer beeps at a command from the panel.
 - Read-only hypotheses shown in the panel ("not confirmed"): DP 20 fault
   code, DP 131 and DP 103 dirty filters, DP 125 air quality, DP 101 PM2.5,
   DP 130 eco temperature. Hidden hypotheses with capture steps: the DP 123
-  bits above, DP 126/127 louver positions. Names only: DP 119, 120, 129,
+  bits above. Names only: DP 119, 120, 129,
   132. Other hidden hypotheses: DP 20 fault code,
   DP 103 and 131 dirty filters. I Feel: remote only, not visible locally;
   not supported.
@@ -209,6 +219,7 @@ flags 7, 9, 12 from the cloud schema) was wrong.
 | `features.light`, `beep`, `health`, `cleaning` | 13, 16, 26, 27 | boolean, `local_only` (panel only) | no | `device_read` |
 | `features.anti_mould` | 9 | boolean, `local_only` | yes | `device_read` (capture 2026-12-21) |
 | `features.gentle_wind` | 123 | enum off=`"0"`, on=`"1"`, `local_only`, seen in cooling | yes | `device_read` (capture 2026-12-21) |
+| `features.louver_vertical`, `louver_horizontal` | 31, 34 (shared with `swing`) | enum off=`"8"`, `"9"`–`"13"` (values from tuya-local), `local_only`, `read_as` | yes | `device_read`, `UNVERIFIED` |
 
 - DP 111 copies eco, DP 137/138 copy the swings, DP 24 is the target in °F:
   none is written. DP 39 (not in the local read) is left out. Read-only

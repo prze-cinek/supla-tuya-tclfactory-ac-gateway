@@ -26,6 +26,7 @@ import {
   uncheckedFunctions,
 } from "../../gateway/panel/static/js/screens/capture.js";
 import { optionText, valueGroup, valueLabel } from "../../gateway/panel/static/js/components/controls.js";
+import { optionShapes } from "../../gateway/panel/static/js/components/option-picture.js";
 import { compareFeatures, FEATURES, featureIcon, featurePlace, isSwitch } from "../../gateway/panel/static/js/screens/device.js";
 import { versionText } from "../../gateway/panel/static/js/components/shell.js";
 import {
@@ -273,6 +274,7 @@ test("a profile value has a text in both languages, or a readable form of the ra
   assert.equal(optionText(pl, "fan", "__"), "__");
   assert.equal(valueGroup("fan_speed"), "fan");
   assert.equal(valueGroup("features.fresh_fan"), "fan");
+  assert.equal(valueGroup("features.louver_vertical"), "louver");
   assert.equal(valueGroup("features.eco"), "value");
   assert.equal(valueLabel(pl, "features.humidity_current", 45, { unit: "C" }), "45 %");
   assert.equal(valueLabel(pl, "features.pm25", 12, { unit: "C" }), "12 µg/m³");
@@ -620,6 +622,34 @@ test("a feature has one place, whatever its type, access or evidence", () => {
   assert.equal(featurePlace("new_one", { access: "writable", type: "enum", values: ["a", "b"] }), "settings");
   assert.equal(featurePlace("new_one", { access: "read_only", type: "integer" }), "readings");
   assert.deepEqual(["zz", "beep", "aa", "eco"].sort(compareFeatures), ["eco", "beep", "aa", "zz"]);
+});
+
+test("every choice of the settings has its own drawing", () => {
+  const fan = ["auto", "silent", "low", "medium_low", "medium", "medium_high", "high", "turbo"];
+  const fresh = ["off", "low", "medium", "high", "auto"];
+  const vertical = ["off", "top", "upper", "middle", "lower", "bottom"];
+  const horizontal = ["off", "left", "left_centre", "centre", "right_centre", "right"];
+  const shapes = (/** @type {[string, string, string, string[]]} */ ...args) =>
+    optionShapes(...args).map((shape) => shape.join(" "));
+  const strong = (/** @type {string[]} */ list) => list.filter((shape) => shape.startsWith("pic-strong")).length;
+  for (const [group, field, values] of /** @type {[string, string, string[]][]} */ ([
+    ["fan", "fan_speed", fan],
+    ["fan", "features.fresh_fan", fresh],
+    ["swing", "swing", ["off", "horizontal", "vertical"]],
+    ["louver", "features.louver_vertical", vertical],
+    ["louver", "features.louver_horizontal", horizontal],
+  ])) {
+    const drawn = values.map((value) => shapes(group, field, value, values));
+    assert.equal(new Set(drawn.map((list) => list.join())).size, values.length, field);
+    assert.ok(drawn.every((list) => list.length > 0), field);
+  }
+  const arcs = (/** @type {string[]} */ list) => list.filter((shape) => shape.startsWith("pic-arc")).length;
+  assert.equal(arcs(shapes("fan", "fan_speed", "silent", fan)), 1);
+  assert.equal(arcs(shapes("fan", "features.fresh_fan", "off", fresh)), 0);
+  const ring = shapes("fan", "fan_speed", "turbo", fan);
+  assert.equal(ring[1].replace("pic-arc", "pic-ring"), ring[0]); // the top speed fills the ring
+  assert.equal(strong(shapes("louver", "features.louver_vertical", "off", vertical)), 0);
+  assert.deepEqual(shapes("value", "features.other", "a", ["a", "b"]), []);
 });
 
 test("an on/off function is a switch, as a boolean or as a choice", () => {

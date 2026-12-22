@@ -50,8 +50,8 @@ przypuszczenie.
 | B | 120 | — | string (inferred) | — | `"off"` | inna funkcja (HYPOTHESIS) | `device_read` |
 | B | 123 | — | string (inferred) | — | `"0089"` | maska bitów opcji (w profilu jako `mask`): `0x0001` eco (sesje P1 i 2026-12-20), `0x0008` podświetlenie, `0x0010` sygnał dźwiękowy (`quiet_command`), `0x0020` sterylizacja UV, `0x8000` łagodny nawiew (sesja 2026-12-21); pozostałe bity z tuya-local | `device_read` |
 | B | 125 | — | string (inferred) | — | `"great"` | inna funkcja, np. jakość powietrza (HYPOTHESIS) | `device_read` |
-| B | 126 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
-| B | 127 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
+| B | 126 | — | string (inferred) | — | `"0"` | położenie żaluzji góra–dół (`1`–`5`, z tuya-local), UNVERIFIED | `device_read` |
+| B | 127 | — | string (inferred) | — | `"0"` | położenie żaluzji lewo–prawo (`1`–`5`, z tuya-local), UNVERIFIED | `device_read` |
 | B | 128 | — | string (inferred) | — | `"0"` | UNVERIFIED | `device_read` |
 | B | 129 | — | string (inferred) | — | `"1"` | HYPOTHESIS (tuya-local): limit kWh 1–5 | `device_read` |
 | B | 130 | — | int (inferred) | — | `26` | HYPOTHESIS (tuya-local): nastawa trybu oszczędzania energii, 26–31 °C | `device_read` |
@@ -172,7 +172,14 @@ urządzeniu autora: wszystko poniżej to `HYPOTHESIS`.
   tabeli surowych DP (S5).
 - `HYPOTHESIS`: DP 126 i 127 to położenie żaluzji pionowej i poziomej
   (`0` brak, `1`–`5`); DP 113 i 114 przyjmują też `2`–`4` (góra/dół,
-  lewo/środek/prawo), nie tylko `0`/`1`.
+  lewo/środek/prawo), nie tylko `0`/`1`. Mapa funkcji DP 110 = 21107327 ma
+  ustawione bity 4 i 5, czyli oba położenia są w tym modelu. Decyzja autora
+  (2026-12-22): położenia są w panelu do ustawiania (`local_only`, bez
+  kanału SUPLA), choć ruchu żaluzji nikt jeszcze nie sprawdził:
+  `REQUIRES_PHYSICAL_DEVICE`.
+- `UNVERIFIED`: tuya-local nazywa DP 113 wachlowaniem pionowym, a DP 114
+  poziomym, odwrotnie niż sprawdzenie autora. Nazwy położeń DP 126 i 127
+  też mogą być zamienione.
 - `HYPOTHESIS` (sprzeczna z sesją energii): tuya-local opisuje DP 116 jako
   moc w W ze współczynnikiem 30; sesja energii wskazuje raczej 0,1 W.
   Rozstrzygnie druga sesja energii z odczytami gniazdka.
@@ -335,7 +342,12 @@ eco”). To nie są pomiary na urządzeniu autora: wszystko poniżej to
   2026-12-18, `false` 2026-12-21. Od 2026-12-22 profil ma `quiet_command` z
   DP 16 = `false` (ustawienie „ciche komendy”, domyślnie wyłączone);
   `UNVERIFIED`, dopóki autor nie sprawdzi, czy Teta milknie.
-- `HYPOTHESIS`: DP 31 i 34 mają też położenia (`2`–`17`), DP 26 to jonizator
+- `UNVERIFIED`: DP 31 i 34 mają też położenia: `9`–`13` od góry do dołu i od
+  lewej do prawej, `2`–`4` wachlowanie w części zakresu (trzy pliki
+  tuya-local tej rodziny zgodnie). Decyzja autora (2026-12-22): `9`–`13` są
+  w panelu do ustawiania (`features.louver_vertical`, `louver_horizontal`,
+  `local_only`); ruch żaluzji: `REQUIRES_PHYSICAL_DEVICE`.
+- `HYPOTHESIS`: DP 26 to jonizator
   albo UV (`features.health`), DP 27 samoczyszczenie.
 - Sesja capture 2026-12-21 (discover, Smart Life, chłodzenie): łagodny
   nawiew zmienił tylko DP 123 (`"0"` → `"1"` → `"0"`), ochrona przed

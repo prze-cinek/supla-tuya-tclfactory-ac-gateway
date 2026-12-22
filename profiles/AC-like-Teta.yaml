@@ -37,6 +37,13 @@
 #   what T1 called quiet is the sleep mode (tuya-local agrees). The author
 #   keeps the name features.quiet (2026-12-21), so SUPLA channel 5 stays as
 #   it is; the sleep values 2 and 3 of tuya-local are not used.
+# - features.louver_vertical (DP 31) and features.louver_horizontal (DP 34),
+#   local_only: fixed louver positions "9"-"13" on the DPs of swing ("8" none).
+#   A position stops the swing of that louver and a swing command clears the
+#   positions, so read_as reads a position as swing off and a swing as no
+#   position. The DPs are confirmed by T1, the values "9"-"13" come from three
+#   tuya-local devices of this family. Panel controls by the author's decision
+#   of 2026-12-22, UNVERIFIED until the author sees the louvers move.
 # The author's write check of 2026-12-19: the gateway wrote power,
 # target_temperature, mode, fan_speed, swing, features.eco and
 # features.quiet and the air conditioner changed, so these are
@@ -126,6 +133,8 @@ datapoints:
       "off": {"31": "8", "34": "8"}
       horizontal: {"31": "8", "34": "1"}
       vertical: {"31": "1", "34": "8"}
+    # "2"-"4" is a swing over a part of the range, "9"-"13" a fixed position
+    read_as: {"2": "1", "3": "1", "4": "1", "9": "8", "10": "8", "11": "8", "12": "8", "13": "8"}
     confidence: device_confirmed_change
     physical_confirmation: write
   features.eco:
@@ -222,5 +231,35 @@ datapoints:
     values:
       "off": "0"
       "on": "1"
+    confidence: device_read
+    physical_confirmation: read
+  features.louver_vertical:
+    dp: "31"
+    type: enum
+    writable: true
+    local_only: true
+    values:
+      "off": "8"
+      top: "9"
+      upper: "10"
+      middle: "11"
+      lower: "12"
+      bottom: "13"
+    read_as: {"1": "8", "2": "8", "3": "8", "4": "8"}
+    confidence: device_read
+    physical_confirmation: read
+  features.louver_horizontal:
+    dp: "34"
+    type: enum
+    writable: true
+    local_only: true
+    values:
+      "off": "8"
+      left: "9"
+      left_centre: "10"
+      centre: "11"
+      right_centre: "12"
+      right: "13"
+    read_as: {"1": "8", "2": "8", "3": "8", "4": "8"}
     confidence: device_read
     physical_confirmation: read

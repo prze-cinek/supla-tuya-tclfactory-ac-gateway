@@ -98,7 +98,7 @@ def _check_single(mapping: DatapointMapping, value: Any) -> tuple[str, str]:
         return (MATCH, "") if isinstance(value, str) else (DIFFERENT, "expected text")
     if kind == "enum":
         known = list(mapping.values.values())
-        if value in known:
+        if mapping.canonical(value) in known:
             return MATCH, ""
         return DIFFERENT, f"value {value!r} is not one of the profile's values"
     if kind == "integer":
@@ -118,7 +118,7 @@ def _check_composite(mapping: DatapointMapping, dps: Mapping[str, Any]) -> tuple
         return MISSING, ""
     if len(present) < len(mapping.dps):
         return MISSING, "only some DPs of the set are reported"
-    current = {dp: dps[dp] for dp in mapping.dps}
+    current = {dp: mapping.canonical(dps[dp]) for dp in mapping.dps}
     if any(dict(item) == current for item in mapping.values.values()):
         return MATCH, ""
     return DIFFERENT, "the DPs are there, their values are not one of the profile's sets"

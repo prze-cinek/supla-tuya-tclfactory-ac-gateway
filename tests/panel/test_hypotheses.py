@@ -58,15 +58,13 @@ def test_the_plans_of_the_shipped_profiles() -> None:
     library = ProfileLibrary()
     fresh = hypothesis_plan(library.get("AC-like-Fresh"))
     # sleep and eco are functions since 2026-12-20, light, beep, uv and gentle
-    # wind since 2026-12-21; the other bits of DP 123 and the louvers are
-    # hypotheses with a step; the read-only tiles are not in the plan
+    # wind since 2026-12-21; the louver positions since 2026-12-22;
+    # the other bits of DP 123 are hypotheses with a step; the read-only tiles are not in the plan
     assert fresh.steps == (
         "cleaning",
         "auto_brightness",
         "anti_mould",
         "anti_frost",
-        "louver_vertical",
-        "louver_horizontal",
     )
     assert fresh.watch == (
         ("features.power_management", "119"),

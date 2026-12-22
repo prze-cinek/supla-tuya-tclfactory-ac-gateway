@@ -81,6 +81,12 @@
         "type": {"enum": ["boolean", "integer", "enum", "string", "composite"]},
         "writable": {"type": "boolean"},
         "values": {"type": "object", "description": "enum: model value to DP value. composite: model value to the full set of DP values (DP number to value), the same DPs as dps in every set."},
+        "read_as": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {"type": "string"},
+          "description": "enum and composite only: how to read DP values this function does not use, as DP value to the DP value it counts as. For two functions that share a DP (family A, DP 31: \"1\" swing, \"9\"-\"13\" fixed positions): a fixed position reads as swing off. Never changes a write. Optional."
+        },
         "scale": {"type": ["number", "null"]},
         "minimum": {"type": ["number", "null"]},
         "maximum": {"type": ["number", "null"]},

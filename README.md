@@ -93,6 +93,8 @@ the device's own schema, read only.
 | `features.beep` | `device_read` | `read` |
 | `features.uv` | `device_read` | `read` |
 | `features.gentle_wind` | `device_read` | `read` |
+| `features.louver_vertical` | `device_read` | `read` |
+| `features.louver_horizontal` | `device_read` | `read` |
 | `features.fault_code` | `hypothesis` | `none` |
 | `features.filter_dirty` | `hypothesis` | `none` |
 | `features.fresh_filter_dirty` | `hypothesis` | `none` |
@@ -100,8 +102,8 @@ the device's own schema, read only.
 | `features.pm25` | `hypothesis` | `none` |
 | `features.eco_temperature` | `hypothesis` | `none` |
 
-Every writable function of `AC-like-Fresh` except the bits of DP 123 was
-written by the gateway and checked on the unit (2026-12-19). Eco, light, UV
+Every writable function of `AC-like-Fresh` except the bits of DP 123 and
+the louver positions was written by the gateway and checked on the unit (2026-12-19). Eco, light, UV
 and gentle wind (bits of DP 123, seen in capture sessions) wait for that
 check; gentle wind works in cooling only. The same check was done for
 `AC-like-Teta`: power, target temperature, mode, fan speed, swing, eco and
@@ -149,6 +151,10 @@ use it at your own risk (see the disclaimer below).
 - **Eco, light, UV and gentle wind on Fresh** are panel switches (bits of
   DP 123); their writes through the gateway are not checked on a unit yet.
   Gentle wind works in cooling only.
+- **Louver positions** (Fresh and Teta) are in the panel only. Their values
+  come from tuya-local and are not checked on a unit yet. On Teta the swing
+  and the positions share one setting: turning the swing on or off clears
+  the chosen positions.
 - **Fan slider at 0 %.** Fan speed has no `off` value; moving the slider to
   0 % picks the nearest step, `auto`.
 - **How many air conditioners.** One SUPLA device has at most 128 channels.

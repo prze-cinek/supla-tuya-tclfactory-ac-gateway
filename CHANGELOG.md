@@ -8,6 +8,21 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+SUPLA channels and data files do not change.
+
+### Added
+
+- Louver positions for `AC-like-Fresh` (DP 126 and 127) and `AC-like-Teta`
+  (DP 31 and 34) in the panel, card "Settings": five up-down and five
+  left-right positions, each with a small drawing. Panel only, no SUPLA
+  channel. The values come from tuya-local and are not yet checked on a unit.
+- Panel, device page: drawings on all choices of "Settings" (fan speed,
+  swing, fresh air fan, louvers) and larger mode icons. "Readings" now sits
+  under "Functions" on a wide screen.
+- Profiles: `read_as` says how a function reads a DP value of another
+  function on the same DP. On Teta a fixed louver position reads as swing
+  off.
+
 ## [0.1.30] - 2026-12-22
 
 SUPLA channels and data files do not change. Roll back: the image of 0.1.29.

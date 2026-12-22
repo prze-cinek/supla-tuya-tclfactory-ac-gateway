@@ -60,6 +60,15 @@ Tests and axe do not see a hole in a layout. After every change to a screen:
   author. When "Functions" grows past "Settings", change how the tiles are
   laid out (read-only states go two in a row from 1240 px), never where a
   function is.
+- **A choice in "Settings" is drawn, not only named:** every tile of a
+  selector has a drawing above its text (`components/option-picture.js`: a
+  propeller in a ring that fills for a speed, the stream of air in the room for swing and louvers) or the
+  large icon of a mode. Pale is the range, `--accent-cool` the choice; light
+  shapes that still read at 60 px wide (thin rays and heavy bars were both
+  rejected by the author). The text stays. A new choice function gets a
+  drawing there.
+- **S3 columns:** "Settings" on the left; "Functions" and under it "Readings"
+  on the right (`.detail-side`), so the right column is not left empty.
 - **Heading levels follow the nesting:** `h1` screen, `h2` card, `h3`
   section inside a card, `h4` below that. A component that sits inside a
   card uses `h3`.

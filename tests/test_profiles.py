@@ -270,17 +270,20 @@ def test_fresh_profile_capabilities_are_pinned() -> None:
                 ("eco_temperature", "integer"),
             )
         },
-        # hidden hypotheses from tuya-local: no tile, no channel
+        # fixed louver positions (the author's decision of 2026-12-22): panel only
         "features.louver_vertical": {
-            "access": "hidden",
+            "access": "writable",
             "type": "enum",
             "values": ["off", "top", "upper", "middle", "lower", "bottom"],
+            "local_only": True,
         },
         "features.louver_horizontal": {
-            "access": "hidden",
+            "access": "writable",
             "type": "enum",
             "values": ["off", "left", "left_centre", "centre", "right_centre", "right"],
+            "local_only": True,
         },
+        # hidden hypotheses from tuya-local: no tile, no channel
         "features.power_management": {"access": "hidden", "type": "string"},
         "features.generator_mode": {"access": "hidden", "type": "string"},
         "features.energy_limit": {"access": "hidden", "type": "string"},
@@ -320,6 +323,8 @@ def test_teta_profile_follows_capture_t1() -> None:
         "features.quiet",
         "features.anti_mould",
         "features.gentle_wind",
+        "features.louver_vertical",
+        "features.louver_horizontal",
     }
     assert capabilities["target_temperature"] == {
         "access": "writable",
@@ -367,6 +372,8 @@ def test_teta_maps_the_values_seen_in_capture_t1() -> None:
         "mode": "heat",
         "fan_speed": "turbo",
         "swing": "vertical",
+        "features.louver_vertical": "off",
+        "features.louver_horizontal": "off",
         "features.quiet": "on",
     }
     assert profile.dps_from_changes(
@@ -398,10 +405,74 @@ def test_teta_quiet_commands_add_the_beep_dp_to_every_write() -> None:
     assert quiet.dps_from_changes({}) == {}
 
 
+@pytest.mark.parametrize(
+    ("dp31", "dp34", "swing", "vertical", "horizontal"),
+    [
+        ("8", "8", "off", "off", "off"),
+        ("9", "8", "off", "top", "off"),
+        ("13", "9", "off", "bottom", "left"),
+        ("1", "11", "vertical", "off", "centre"),
+        ("12", "1", "horizontal", "lower", "off"),
+        ("2", "8", "vertical", "off", "off"),  # a swing over the upper half
+    ],
+)
+def test_teta_swing_and_louver_positions_share_their_dps(
+    dp31: str, dp34: str, swing: str, vertical: str, horizontal: str
+) -> None:
+    """One DP holds the swing or a position: both functions always have a value."""
+    state = ProfileLibrary().get("AC-like-Teta").state_from_dps({"31": dp31, "34": dp34})
+    assert state == {
+        "swing": swing,
+        "features.louver_vertical": vertical,
+        "features.louver_horizontal": horizontal,
+    }
+
+
+def test_louver_positions_write_one_dp() -> None:
+    teta = ProfileLibrary().get("AC-like-Teta")
+    assert teta.dps_from_changes({"features.louver_vertical": "top"}) == {"31": "9"}
+    assert teta.dps_from_changes({"features.louver_horizontal": "off"}) == {"34": "8"}
+    fresh = ProfileLibrary().get("AC-like-Fresh")
+    assert fresh.dps_from_changes({"features.louver_vertical": "bottom"}) == {"126": "5"}
+    assert fresh.dps_from_changes({"features.louver_horizontal": "left"}) == {"127": "1"}
+    assert fresh.state_from_dps({"113": "0", "114": "3"}) == {"swing": "vertical"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "read_as"),
+    [
+        ("enum", {"1": "2"}),  # "1" is a value of the function itself
+        ("enum", {"7": "9"}),  # "9" is not
+        ("string", {"7": "1"}),
+    ],
+)
+def test_read_as_maps_only_foreign_values(kind: str, read_as: dict[str, str]) -> None:
+    entry = {
+        "dp": "5",
+        "type": kind,
+        "writable": False,
+        "confidence": "device_read",
+        "values": {"low": "1", "high": "2"},
+        "read_as": read_as,
+    }
+    document = {
+        "schema_version": 1,
+        "profile": {"id": "test-read-as"},
+        "datapoints": {"fan_speed": entry},
+    }
+    with pytest.raises(ProfileError, match="read_as"):
+        parse_profile(document, "test-read-as")
+    entry.update(type="enum", read_as={"7": "1"})
+    assert parse_profile(document, "test-read-as").state_from_dps({"5": "7"}) == {
+        "fan_speed": "low"
+    }
+
+
 def test_teta_ignores_values_it_does_not_know() -> None:
     profile = ProfileLibrary().get("AC-like-Teta")
     # mode 9 and fan 8 were never seen; swing "1"/"1" (both) is not in the profile
-    assert profile.state_from_dps({"4": "9", "5": "8", "31": "1", "34": "1"}) == {}
+    assert profile.state_from_dps({"4": "9", "5": "8"}) == {}
+    assert "swing" not in profile.state_from_dps({"31": "1", "34": "1"})
     # DP 7 (old mode_auto flag) and DP 39 (not in the local read) are left out
     assert "7" not in profile.dps_from_changes({"mode": "auto"})
     assert profile.state_from_dps({"7": True, "39": True}) == {}

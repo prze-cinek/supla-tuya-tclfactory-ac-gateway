@@ -126,7 +126,14 @@ __all__ = [
 
 MIN_WINDOW_S = 5.0
 MIN_ENERGY_S = 60.0
-VALUE_GROUPS = {"mode": "mode", "fan_speed": "fan", "features.fresh_fan": "fan", "swing": "swing"}
+VALUE_GROUPS = {
+    "mode": "mode",
+    "fan_speed": "fan",
+    "features.fresh_fan": "fan",
+    "swing": "swing",
+    "features.louver_vertical": "louver",
+    "features.louver_horizontal": "louver",
+}
 YES, NO = ("y", "t", "yes", "tak"), ("n", "no", "nie")
 EVENT_WAIT_S = 1.0
 SKIP, FINISH, QUIT = "s", "f", "q"

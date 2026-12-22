@@ -95,6 +95,8 @@ nie sprawdzono na urządzeniu. `device_schema`: ze schematu samego urządzenia, 
 | `features.beep` | `device_read` | `read` |
 | `features.uv` | `device_read` | `read` |
 | `features.gentle_wind` | `device_read` | `read` |
+| `features.louver_vertical` | `device_read` | `read` |
+| `features.louver_horizontal` | `device_read` | `read` |
 | `features.fault_code` | `hypothesis` | `none` |
 | `features.filter_dirty` | `hypothesis` | `none` |
 | `features.fresh_filter_dirty` | `hypothesis` | `none` |
@@ -102,8 +104,8 @@ nie sprawdzono na urządzeniu. `device_schema`: ze schematu samego urządzenia, 
 | `features.pm25` | `hypothesis` | `none` |
 | `features.eco_temperature` | `hypothesis` | `none` |
 
-Każdą zapisywalną funkcję `AC-like-Fresh` poza bitami DP 123 bramka
-zapisała i sprawdzono ją na urządzeniu (2026-12-19). Eco, podświetlenie, UV
+Każdą zapisywalną funkcję `AC-like-Fresh` poza bitami DP 123 i położeniem
+żaluzji bramka zapisała i sprawdzono ją na urządzeniu (2026-12-19). Eco, podświetlenie, UV
 i łagodny nawiew (bity DP 123 widziane w sesjach capture) czekają na takie
 sprawdzenie; łagodny nawiew działa tylko w chłodzeniu. To samo sprawdzono dla `AC-like-Teta`:
 zasilanie, temperaturę zadaną, tryb, wentylator, wachlowanie, eco i tryb
@@ -154,6 +156,10 @@ używasz go na własną odpowiedzialność (zob. zastrzeżenie niżej).
 - **Eco, podświetlenie, UV i łagodny nawiew na Freshu** to przełączniki w
   panelu (bity DP 123); ich zapisu przez bramkę nie sprawdzono jeszcze na
   urządzeniu. Łagodny nawiew działa tylko w chłodzeniu.
+- **Położenie żaluzji** (Fresh i Teta) ustawisz tylko w panelu. Wartości
+  pochodzą z tuya-local i nie sprawdzono ich jeszcze na urządzeniu. Na Tecie
+  wachlowanie i położenie to jedno ustawienie: włączenie albo wyłączenie
+  wachlowania kasuje wybrane położenia.
 - **Suwak wentylatora na 0 %.** Prędkość wentylatora nie ma wartości `off`;
   suwak ustawiony na 0 % wybiera najbliższy krok, czyli `auto`.
 - **Ile klimatyzatorów.** Jedno urządzenie SUPLA ma najwyżej 128 kanałów.

@@ -53,9 +53,9 @@ const SELECTOR_FIELDS = Object.freeze([
  * @type {Readonly<Record<string, { place: Place, icon: string }>>}
  */
 export const FEATURES = Object.freeze({
-  fresh_fan: { place: "settings", icon: "propeller" },
   louver_vertical: { place: "settings", icon: "wind" },
   louver_horizontal: { place: "settings", icon: "wind" },
+  fresh_fan: { place: "settings", icon: "propeller" },
   generator_mode: { place: "settings", icon: "activity" },
   energy_limit: { place: "settings", icon: "activity" },
   eco: { place: "functions", icon: "activity" },
@@ -378,8 +378,7 @@ export function createDeviceScreen(ctx, params) {
     configPanel,
     dpChange.el,
     top,
-    h("div", { class: "detail-grid" }, settings, extras),
-    readings,
+    h("div", { class: "detail-grid" }, settings, h("div", { class: "detail-side" }, extras, readings)),
     history.el,
     schedule.el,
     lastLine,

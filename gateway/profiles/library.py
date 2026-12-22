@@ -40,6 +40,12 @@ set. A write sends the whole set (``write_dps``). The confidence and the
 access are those of the whole set. A set with other DPs than ``dps``, or
 two equal sets, reject the profile.
 
+``read_as`` (``enum`` and ``composite`` only, optional) says which DP value
+a value of another function counts as, for two functions on one DP: on
+family A DP 31 holds the swing (``"1"``) or a fixed louver position
+(``"9"`` to ``"13"``), so the swing reads a position as ``"8"`` (off). It
+only changes reads; a write sends the values of the function itself.
+
 ``profile.quiet_command`` (``{function, value}``, optional) names a
 boolean function (the beep: a bit of DP 123 or a DP of its own) and the value that silences
 the device. Only when the panel setting "quiet commands" of the device is
@@ -132,6 +138,7 @@ class DatapointMapping:
     physical_confirmation: str = "none"
     dps: tuple[str, ...] = ()
     mask: int | None = None
+    read_as: Mapping[str, str] = field(default_factory=dict)
     _warned: set[str] = field(default_factory=set, compare=False, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, compare=False, repr=False)
 
@@ -167,6 +174,10 @@ class DatapointMapping:
         """BR3.4: blocked only when the mode is known and not on the list."""
         return not self.mode_dependency or mode is None or mode in self.mode_dependency
 
+    def canonical(self, raw: Any) -> Any:
+        """The DP value ``raw`` counts as for this function (``read_as``)."""
+        return self.read_as.get(raw, raw) if isinstance(raw, str) else raw
+
     def _factor(self) -> float:
         return float(10 ** (self.scale or 0))
 
@@ -184,7 +195,7 @@ class DatapointMapping:
             return int(value) if float(value).is_integer() else value
         if self.type == "enum":
             for model_value, dp_value in self.values.items():
-                if dp_value == raw:
+                if dp_value == self.canonical(raw):
                     return model_value
             self._warn_unknown(raw)
             return None
@@ -207,7 +218,10 @@ class DatapointMapping:
     def composite_to_model(self, dps: Mapping[str, Any]) -> Any:
         """The first model value whose set matches ``dps``; ``None`` (one warning) otherwise."""
         for model_value, combination in self.values.items():
-            if all(dp in dps and same_value(dps[dp], v) for dp, v in combination.items()):
+            if all(
+                dp in dps and same_value(self.canonical(dps[dp]), v)
+                for dp, v in combination.items()
+            ):
                 return model_value
         self._warn_unknown(tuple(dps.get(dp) for dp in self.dps))
         return None
@@ -347,6 +361,7 @@ def _mapping(name: str, entry: Mapping[str, Any]) -> DatapointMapping:
         physical_confirmation=entry.get("physical_confirmation", "none"),
         dps=tuple(str(dp) for dp in entry.get("dps", ())),
         mask=int(entry["mask"], 16) if entry.get("mask") else None,
+        read_as=dict(entry.get("read_as", {})),
     )
 
 
@@ -379,6 +394,25 @@ def composite_issues(name: str, mapping: DatapointMapping) -> list[ValidationIss
     return issues
 
 
+def read_as_issues(name: str, mapping: DatapointMapping) -> list[ValidationIssue]:
+    """``read_as`` only maps values the function does not use to values it does."""
+    if not mapping.read_as:
+        return []
+    path = f"datapoints.{name}.read_as"
+    if mapping.type not in ("enum", COMPOSITE):
+        return [ValidationIssue(path, "read_as only on an enum or a composite")]
+    own = (
+        [value for item in mapping.values.values() for value in item.values()]
+        if mapping.composite
+        else list(mapping.values.values())
+    )
+    return [
+        ValidationIssue(f"{path}.{raw}", "a DP value not in values, read as one that is")
+        for raw, counts_as in mapping.read_as.items()
+        if raw in own or counts_as not in own
+    ]
+
+
 def parse_profile(
     document: object,
     profile_id: str,
@@ -409,6 +443,9 @@ def parse_profile(
         for name, mapping in datapoints.items()
         if mapping.composite
         for issue in composite_issues(name, mapping)
+    ]
+    issues += [
+        issue for name, mapping in datapoints.items() for issue in read_as_issues(name, mapping)
     ]
     issues += [
         ValidationIssue(f"datapoints.{name}.local_only", "local_only only on features.*")

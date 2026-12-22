@@ -6,6 +6,7 @@
 
 import { formatTemperature, stepTemperature, temperatureText, unitSymbol } from "../services/units.js";
 import { h, icon, timeText, toggleAttr, uid } from "./dom.js";
+import { optionPicture } from "./option-picture.js";
 
 /** @typedef {import("../services/i18n.js").I18n} I18n */
 /** @typedef {import("../types.js").Unit} Unit */
@@ -74,6 +75,9 @@ export function valueGroup(field) {
   }
   if (field === "fan_speed" || field.endsWith("_fan")) {
     return "fan";
+  }
+  if (field.startsWith("features.louver_")) {
+    return "louver";
   }
   return "value";
 }
@@ -334,10 +338,12 @@ export function createSelector(i18n, options) {
         options.group === "mode" && value in MODE_ICONS
           ? icon(MODE_ICONS[/** @type {keyof typeof MODE_ICONS} */ (value)])
           : null,
+        optionPicture(options.group, options.testid, value, values),
         h("span", { class: "option-text", text: optionText(i18n, options.group, value) }),
         h("span", { class: "check" }, icon("circle-check")),
       ),
     );
+    group.dataset.count = String(values.length);
     group.replaceChildren(...buttons);
   }
 

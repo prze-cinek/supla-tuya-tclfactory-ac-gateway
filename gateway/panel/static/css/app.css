@@ -1247,17 +1247,24 @@ button:disabled,
   gap: var(--space-2);
 }
 
-/* The readings card spans the width under the settings; its tiles flow in
-   columns and keep "not confirmed" under the value, so a narrow tile keeps
-   the label and the value whole. */
-.detail-readings {
-  margin-top: var(--space-4);
+/* "Functions" and "Readings" share the column next to the taller settings. */
+.detail-side {
+  display: grid;
+  gap: var(--space-4);
 }
 
 .reading-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
   gap: var(--space-2);
+}
+
+.reading-grid .readonly {
+  grid-template-columns: auto 1fr;
+}
+
+.reading-grid .readonly .badge {
+  white-space: nowrap;
 }
 
 .feature-grid .readonly-icon,
@@ -1563,6 +1570,15 @@ button:disabled,
   gap: var(--space-2);
 }
 
+/* Fixed columns by the number of choices, so none is left alone in a row. */
+.selector[data-count="6"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.selector[data-count="8"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .option {
   position: relative;
   display: inline-flex;
@@ -1582,6 +1598,75 @@ button:disabled,
   width: 22px;
   height: 22px;
   color: var(--text-muted);
+}
+
+/* The tiles of a selector: a drawing (components/option-picture.js) or the
+   large icon of a mode, then the text. The drawings stay in one line when a
+   text wraps. */
+.selector .option {
+  justify-content: flex-start;
+  padding-inline: var(--space-1);
+  gap: var(--space-1);
+}
+
+.selector .option > .icon {
+  width: 32px;
+  height: 32px;
+  margin: var(--space-1) 0;
+  color: var(--accent, var(--accent-cool));
+}
+
+.option-picture {
+  width: min(80px, 100%);
+  aspect-ratio: 4 / 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.pic-line,
+.pic-arrow,
+.pic-ring,
+.pic-arc {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+}
+
+.pic-arrow {
+  stroke: var(--surface);
+  stroke-width: 3;
+}
+
+.pic-ring {
+  stroke-width: 3;
+  opacity: 0.25;
+}
+
+.pic-arc {
+  stroke: var(--accent-cool);
+  stroke-width: 3;
+}
+
+.pic-blades {
+  fill: var(--text);
+}
+
+.pic-blades.is-pale {
+  fill: var(--text-muted);
+  opacity: 0.4;
+}
+
+.pic-unit {
+  fill: var(--text);
+}
+
+.pic-pale {
+  fill: var(--text-muted);
+  opacity: 0.2;
+}
+
+.pic-strong {
+  fill: var(--accent-cool);
 }
 
 .option:hover:not([aria-disabled]) {
@@ -2355,6 +2440,27 @@ button:disabled,
   .feature-grid > .readonly {
     grid-column: auto;
     grid-template-columns: auto 1fr;
+  }
+
+  .selector[data-count="6"] {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .selector[data-count="8"] {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .selector[data-count="5"] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 599px) {
+  .selector[data-count="3"],
+  .selector[data-count="5"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

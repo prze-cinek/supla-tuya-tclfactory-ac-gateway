@@ -76,12 +76,19 @@
 # bits of DP 123 (Royal Clima Fresh, same DP set): 0x0004 evaporator
 # cleaning, 0x0080 adaptive display brightness, 0x0100 anti-mould, 0x1000
 # frost protection; "0089" fits eco, display and adaptive brightness on.
-# DP 126 and DP 127 fixed louver positions ("0" none, "1"-"5" top to bottom
-# and left to right). DP 119 electricity management, DP 120 generator mode,
+# DP 119 electricity management, DP 120 generator mode,
 # DP 129 energy limit (1-5) and DP 132 heat/cool flag: names only, their
 # meaning is not described even in tuya-local. tuya-local also gives DP 113
-# and DP 114 the values "2"-"4" (swing ranges); swing keeps "0"/"1" until a
-# session sees them.
+# and DP 114 the values "2"-"4" (swing ranges): swing never writes them and
+# reads them as swinging (read_as).
+# - louver_vertical (DP 126) and louver_horizontal (DP 127), local_only: fixed
+#   louver positions, "0" none (tuya-local: "freeze the current position") and
+#   "1"-"5" top to bottom and left to right. The local reads saw both DPs only
+#   at "0"; the meaning and the values "1"-"5" come from tuya-local and the
+#   feature map DP 110 (bits 4 and 5 set). Panel controls by the author's
+#   decision of 2026-12-22, UNVERIFIED until the author sees the louvers move.
+#   tuya-local calls DP 113 the vertical swing, the author's check called it
+#   horizontal: the two louver names may be the other way round too.
 # quiet_command: with the panel setting "quiet commands" on, every write of
 # the gateway also clears the sound bit (features.beep = false), so the unit
 # does not beep. The author checked it on 2026-12-21: with the setting on, a
@@ -154,6 +161,8 @@ datapoints:
       "off": {"113": "0", "114": "0"}
       horizontal: {"113": "1", "114": "0"}
       vertical: {"113": "0", "114": "1"}
+    # a swing over a part of the range (set in the app) is a swing
+    read_as: {"2": "1", "3": "1", "4": "1"}
     confidence: device_confirmed_change
     physical_confirmation: write
   features.fresh_fan:
@@ -220,8 +229,8 @@ datapoints:
   features.louver_vertical:
     dp: "126"
     type: enum
-    writable: false
-    hidden: true
+    writable: true
+    local_only: true
     values:
       "off": "0"
       top: "1"
@@ -229,13 +238,13 @@ datapoints:
       middle: "3"
       lower: "4"
       bottom: "5"
-    confidence: hypothesis
-    physical_confirmation: none
+    confidence: device_read
+    physical_confirmation: read
   features.louver_horizontal:
     dp: "127"
     type: enum
-    writable: false
-    hidden: true
+    writable: true
+    local_only: true
     values:
       "off": "0"
       left: "1"
@@ -243,8 +252,8 @@ datapoints:
       centre: "3"
       right_centre: "4"
       right: "5"
-    confidence: hypothesis
-    physical_confirmation: none
+    confidence: device_read
+    physical_confirmation: read
   features.power_management:
     dp: "119"
     type: string

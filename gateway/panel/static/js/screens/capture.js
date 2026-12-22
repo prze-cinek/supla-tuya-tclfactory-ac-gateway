@@ -49,7 +49,14 @@ export const SOURCE_CHOICES = ["smart_life", "remote", "both"];
 /** The modes of the start view; verify_write is verify with the gateway's own writes. */
 export const MODES = ["discover", "verify", "verify_write", "energy"];
 export const CONFIRM_ANSWERS = ["yes", "no", "unsure"];
-const VALUE_GROUPS = { mode: "mode", fan_speed: "fan", "features.fresh_fan": "fan", swing: "swing" };
+const VALUE_GROUPS = {
+  mode: "mode",
+  fan_speed: "fan",
+  "features.fresh_fan": "fan",
+  swing: "swing",
+  "features.louver_vertical": "louver",
+  "features.louver_horizontal": "louver",
+};
 export const BASE_STATE = ["base_power", "base_mode", "base_temperature", "base_fan", "base_swing", "base_extras", "base_fresh"];
 const FINISHED = new Set(["completed", "aborted"]);
 /** @type {Record<string, string>} */
