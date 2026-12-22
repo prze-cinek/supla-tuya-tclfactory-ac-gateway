@@ -413,6 +413,43 @@ async def test_quiet_commands_and_a_bit_switch(
         await context.close()
 
 
+@pytest.mark.parametrize(
+    ("profile", "dps", "sent"),
+    [
+        ("AC-like-Fresh", {"1": True, "4": "cold", "123": "0098"}, {"123": "8098"}),
+        ("AC-like-Teta", {"1": True, "4": "1", "123": "0"}, {"123": "1"}),
+    ],
+)
+async def test_the_same_function_is_the_same_switch_in_every_profile(
+    browser: Browser,
+    panel_server: PanelServerFactory,
+    profile: str,
+    dps: dict[str, object],
+    sent: dict[str, str],
+) -> None:
+    """Gentle wind is a bit of one family and a "0"/"1" text of the other: one place, one look."""
+    server = await panel_server(mode="protected", profile=profile)
+    context, page = await new_page(browser)
+    posts: list[str] = []
+    page.on("request", lambda r: posts.append(r.post_data or "") if r.method == "POST" else None)
+    try:
+        await login(page, server)
+        assert server.core.transports is not None
+        server.core.transports.fakes["ac-1"].inject_external_change(dps)
+        await page.goto(server.url + "#/device/ac-1")
+        wind = page.locator(".detail-extras").get_by_test_id("detail-features-gentle-wind")
+        await expect(wind).to_have_attribute("aria-pressed", "false", timeout=10_000)
+        await wind.click()
+        await expect(wind).to_have_attribute("aria-pressed", "true")
+        await expect(wind).not_to_have_class(re.compile("is-pending"), timeout=10_000)
+        await expect(wind).to_have_attribute("aria-pressed", "true")
+        assert any("features.gentle_wind" in post for post in posts), posts
+        raw = server.core.transports.fakes["ac-1"].read_status()
+        assert {dp: raw[dp] for dp in sent} == sent
+    finally:
+        await context.close()
+
+
 async def test_the_quiet_section_is_hidden_without_a_quiet_command(
     browser: Browser, panel_server: PanelServerFactory
 ) -> None:

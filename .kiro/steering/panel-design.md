@@ -37,6 +37,29 @@ Tests and axe do not see a hole in a layout. After every change to a screen:
   (support bundle, backup) sits in its own card above what acts on one chosen
   device (picker, tools, DPS). A user must see at a glance what a button
   affects.
+- **One function, one place, one look (S3).** The same function sits in the
+  same card, in the same order, with the same icon, name and control for
+  every profile. The place is a decision about the function, written once in
+  the `FEATURES` table of `js/screens/device.js`; it never depends on how a
+  unit stores the value (a bit, a text `"0"`/`"1"`, a boolean), on
+  `writable` or on the evidence level, and it is never chosen again while a
+  profile is edited. The cards:
+  - "Settings" (`settings`): mode, fan speed, swing and features with a
+    choice of several values (fresh air fan, louver positions);
+  - "Functions" (`functions`): what is turned on or off (eco, quiet, gentle
+    wind, anti-mould, light, UV, health, cleaning, sleep, beep), also when a
+    profile can only read it;
+  - "Readings" (`readings`): what the unit measures or reports (humidity,
+    temperatures, filters, fault code), never a control.
+  A plain on/off is always a switch (`isSwitch`: a boolean or exactly the
+  values `off` and `on`), never two choice buttons. A new feature in a
+  profile: first look whether the other profile already has it under the
+  same name, then add one line to `FEATURES` and the `feature.<name>` texts;
+  a test in `tests/panel_js/screens.test.mjs` fails without them. Moving a
+  function to another card is a layout change for all profiles: ask the
+  author. When "Functions" grows past "Settings", change how the tiles are
+  laid out (read-only states go two in a row from 1240 px), never where a
+  function is.
 - **Heading levels follow the nesting:** `h1` screen, `h2` card, `h3`
   section inside a card, `h4` below that. A component that sits inside a
   card uses `h3`.

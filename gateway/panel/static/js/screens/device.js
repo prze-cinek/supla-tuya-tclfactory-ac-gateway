@@ -41,41 +41,62 @@ const SELECTOR_FIELDS = Object.freeze([
   { field: "swing", group: "swing", key: "field.swing", iconName: "wind" },
 ]);
 
-/** The icon of a feature (`features.<name>`); a feature without one gets "dots". */
-export const FEATURE_ICONS = Object.freeze({
-  eco: "activity",
-  turbo: "wind",
-  quiet: "moon",
-  sleep: "moon",
-  display: "eye",
-  i_feel: "info-circle",
-  fresh: "wind",
-  fresh_fan: "propeller",
-  humidity_current: "droplet",
-  light: "sun",
-  beep: "info-circle",
-  health: "stethoscope",
-  cleaning: "refresh",
-  gentle_wind: "wind",
-  anti_mould: "droplet",
-  uv: "stethoscope",
-  air_quality: "wind",
-  pm25: "activity",
-  eco_temperature: "activity",
-  fault_code: "alert-triangle",
-  filter_dirty: "alert-triangle",
-  fresh_filter_dirty: "alert-triangle",
-  outdoor_temperature: "sun",
-  outdoor_fan_speed: "propeller",
-  compressor_frequency: "activity",
+/** @typedef {"settings" | "functions" | "readings"} Place */
+
+/**
+ * The fixed place of every feature (`features.<name>`) on S3: its card, its
+ * order in the card (the order of this table) and its icon. The place belongs
+ * to the function, never to how one air conditioner stores it (a bit, a text
+ * "0"/"1"), whether it is writable or how well it is confirmed, so the same
+ * function is in the same place for every profile. A new feature of a shipped
+ * profile gets a line here (tests/panel_js/screens.test.mjs).
+ * @type {Readonly<Record<string, { place: Place, icon: string }>>}
+ */
+export const FEATURES = Object.freeze({
+  fresh_fan: { place: "settings", icon: "propeller" },
+  louver_vertical: { place: "settings", icon: "wind" },
+  louver_horizontal: { place: "settings", icon: "wind" },
+  generator_mode: { place: "settings", icon: "activity" },
+  energy_limit: { place: "settings", icon: "activity" },
+  eco: { place: "functions", icon: "activity" },
+  turbo: { place: "functions", icon: "wind" },
+  quiet: { place: "functions", icon: "moon" },
+  gentle_wind: { place: "functions", icon: "wind" },
+  fresh: { place: "functions", icon: "wind" },
+  i_feel: { place: "functions", icon: "info-circle" },
+  anti_mould: { place: "functions", icon: "droplet" },
+  anti_frost: { place: "functions", icon: "snowflake" },
+  light: { place: "functions", icon: "sun" },
+  display: { place: "functions", icon: "eye" },
+  auto_brightness: { place: "functions", icon: "eye" },
+  uv: { place: "functions", icon: "stethoscope" },
+  health: { place: "functions", icon: "stethoscope" },
+  cleaning: { place: "functions", icon: "refresh" },
+  sleep: { place: "functions", icon: "moon" },
+  beep: { place: "functions", icon: "info-circle" },
+  humidity_current: { place: "readings", icon: "droplet" },
+  outdoor_temperature: { place: "readings", icon: "sun" },
+  eco_temperature: { place: "readings", icon: "activity" },
+  air_quality: { place: "readings", icon: "wind" },
+  pm25: { place: "readings", icon: "activity" },
+  filter_dirty: { place: "readings", icon: "alert-triangle" },
+  fresh_filter_dirty: { place: "readings", icon: "alert-triangle" },
+  fault_code: { place: "readings", icon: "alert-triangle" },
+  compressor_frequency: { place: "readings", icon: "activity" },
+  outdoor_fan_speed: { place: "readings", icon: "propeller" },
+  fan_auto: { place: "readings", icon: "propeller" },
+  heat_cool: { place: "readings", icon: "activity" },
+  power_management: { place: "readings", icon: "activity" },
 });
+
+const FEATURE_ORDER = Object.keys(FEATURES);
 
 /**
  * @param {string} name
  * @returns {string}
  */
 export function featureIcon(name) {
-  return FEATURE_ICONS[/** @type {keyof typeof FEATURE_ICONS} */ (name)] ?? "dots";
+  return FEATURES[name]?.icon ?? "dots";
 }
 
 /**
@@ -90,31 +111,48 @@ export function accessOf(cap) {
 }
 
 /**
- * The order of the extras: switches first, then readings, then readings
- * that are not confirmed yet.
- * @param {Capability | undefined} cap
- * @returns {number}
- */
-export function featureRank(cap) {
-  if (accessOf(cap) === "writable") {
-    return 0;
-  }
-  return cap?.unconfirmed === true ? 2 : 1;
-}
-
-/**
- * Whether an extra is a reading (the "Readings" card under the settings): a
- * read-only number or text, or any read-only value that is not confirmed
- * yet. A switch or the read-only state of a function (beep, sleep mode)
- * stays in the "Functions" card.
+ * Whether a function is a plain on/off, however the device stores it: a
+ * boolean or a choice of exactly "off" and "on". It is always a switch.
  * @param {Capability | undefined} cap
  * @returns {boolean}
  */
-export function isReading(cap) {
-  if (accessOf(cap) !== "read_only") {
-    return false;
+export function isSwitch(cap) {
+  const values = cap?.values ?? [];
+  return cap?.type === "boolean" || (values.length === 2 && values.includes("off") && values.includes("on"));
+}
+
+/**
+ * The card of a feature. Only a name that is not in `FEATURES` (a profile the
+ * user made) is placed by its kind: on/off in "Functions", another choice in
+ * "Settings", a number or a text in "Readings".
+ * @param {string} name
+ * @param {Capability | undefined} cap
+ * @returns {Place}
+ */
+export function featurePlace(name, cap) {
+  const known = FEATURES[name]?.place;
+  if (known) {
+    return known;
   }
-  return cap?.unconfirmed === true || cap?.type === "integer" || cap?.type === "string";
+  if (isSwitch(cap)) {
+    return "functions";
+  }
+  return cap?.values?.length ? "settings" : "readings";
+}
+
+/**
+ * Compare two feature names: the order of `FEATURES`, then the unknown ones
+ * by name.
+ * @param {string} a
+ * @param {string} b
+ * @returns {number}
+ */
+export function compareFeatures(a, b) {
+  const rank = (/** @type {string} */ name) => {
+    const index = FEATURE_ORDER.indexOf(name);
+    return index === -1 ? FEATURE_ORDER.length : index;
+  };
+  return rank(a) - rank(b) || a.localeCompare(b);
 }
 
 /**
@@ -144,7 +182,8 @@ function createFieldPart(ctx, device, field, label, group, look = {}) {
         part.update(valueLabel(i18n, field, shownValue(state, next, field).value, { unit: state.prefs.unit })),
     };
   }
-  if (cap?.type === "boolean") {
+  if (isSwitch(cap)) {
+    const asBoolean = cap?.type === "boolean";
     const toggle = createToggleButton(i18n, {
       label,
       deviceName: device.name,
@@ -152,14 +191,14 @@ function createFieldPart(ctx, device, field, label, group, look = {}) {
       iconName: look.iconName,
       round: look.round,
       card: look.card,
-      onToggle: (pressed) => void commands.sendNow(device.id, field, pressed),
+      onToggle: (pressed) => void commands.sendNow(device.id, field, asBoolean ? pressed : pressed ? "on" : "off"),
     });
     return {
       el: toggle.el,
       update: (state, next, enabled) => {
         const shown = shownValue(state, next, field);
         toggle.update({
-          pressed: shown.value === true,
+          pressed: shown.value === (asBoolean ? true : "on"),
           pending: shown.pending,
           disabled: !enabled,
           accent: accentFor(shownValue(state, next, "mode").value),
@@ -253,23 +292,21 @@ function buildParts(ctx, device) {
     power,
   );
   for (const item of SELECTOR_FIELDS) {
-    const into = accessOf(caps[item.field]) === "writable" ? settings : extras;
-    add(createFieldPart(ctx, device, item.field, i18n.t(item.key), item.group, { iconName: item.iconName }), into);
+    add(createFieldPart(ctx, device, item.field, i18n.t(item.key), item.group, { iconName: item.iconName }), settings);
   }
+  const cards = { settings, functions: extras, readings };
   const features = Object.keys(caps)
-    .filter((name) => name.startsWith("features."))
-    .sort((a, b) => featureRank(caps[a]) - featureRank(caps[b]) || a.localeCompare(b));
-  for (const field of features) {
-    const name = field.slice("features.".length);
-    const cap = caps[field];
-    const access = accessOf(cap);
-    const isChoice = access === "writable" && cap?.type !== "boolean";
+    .filter((field) => field.startsWith("features."))
+    .map((field) => field.slice("features.".length))
+    .sort(compareFeatures);
+  for (const name of features) {
+    const field = `features.${name}`;
     add(
       createFieldPart(ctx, device, field, i18n.value("feature", name), valueGroup(field), {
         iconName: featureIcon(name),
-        card: !isChoice,
+        card: true,
       }),
-      isChoice ? settings : isReading(cap) ? readings : extras,
+      cards[featurePlace(name, caps[field])],
     );
   }
   return { parts, left, power, settings, extras, readings };

@@ -1248,10 +1248,12 @@ button:disabled,
   gap: var(--space-2);
 }
 
+.feature-grid .readonly-icon,
 .reading-grid .readonly-icon {
   grid-row: 1 / span 3;
 }
 
+.feature-grid .readonly .badge,
 .reading-grid .readonly .badge {
   grid-column: 2;
   grid-row: auto;
@@ -2317,6 +2319,24 @@ button:disabled,
 @media (min-width: 1024px) {
   .detail-grid {
     grid-template-columns: 3fr 2fr;
+  }
+}
+
+@media (min-width: 1240px) {
+  /* Next to the settings the read-only states go two in a row, so a profile
+     with many functions does not grow far past the settings card. In a
+     narrower window such tiles would break words. */
+  .feature-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .feature-grid > * {
+    grid-column: 1 / -1;
+  }
+
+  .feature-grid > .readonly {
+    grid-column: auto;
+    grid-template-columns: auto 1fr;
   }
 }
 

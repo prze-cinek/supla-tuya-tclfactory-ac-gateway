@@ -24,6 +24,12 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
   profile (session, source: remote or Smart Life).
 - No brand names in the profile id or keys; no device ids, keys, IP or MAC
   addresses (`make research-check` scans `profiles/`).
+- One meaning, one name: a function that another shipped profile already has
+  gets the same `features.<name>` and, where it can, the same value names
+  (`off`/`on`). Its place, icon and control on S3 come from that name
+  (`FEATURES` in `gateway/panel/static/js/screens/device.js`, rule in
+  `panel-design.md`), so a profile never decides where a function is shown.
+  A new name needs a line there and the `feature.<name>` texts.
 - `local_only: true` (optional, `features.*` only): state, panel tile and
   panel setting, but no SUPLA channel (`channel_kind` leaves it out; an old
   slot stays inactive). Teta uses it for light, beep, health, cleaning.

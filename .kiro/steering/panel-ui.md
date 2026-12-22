@@ -38,6 +38,9 @@ How a screen is laid out and how to check its look (screenshots at 1280 and
   text, never a colour alone (`.badge-ok`, `-warn`, `-danger`, `-info`,
   `-muted`). One primary button per view; a destructive action is
   `.btn-outline-danger`, kept apart.
+- S3 places a feature by its name, from the `FEATURES` table in
+  `js/screens/device.js`, never by its type, access or evidence level (rule
+  and cards: `panel-design.md`, "One function, one place, one look").
 - Texts: sentence case (no all-caps states), Polish texts fully Polish
   (English only for proper names and Tuya terms in brackets, e.g. "Klucz
   lokalny (local key)"); a new key in both dictionaries; a profile value

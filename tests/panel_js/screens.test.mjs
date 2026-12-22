@@ -26,7 +26,7 @@ import {
   uncheckedFunctions,
 } from "../../gateway/panel/static/js/screens/capture.js";
 import { optionText, valueGroup, valueLabel } from "../../gateway/panel/static/js/components/controls.js";
-import { featureIcon, featureRank, isReading } from "../../gateway/panel/static/js/screens/device.js";
+import { compareFeatures, FEATURES, featureIcon, featurePlace, isSwitch } from "../../gateway/panel/static/js/screens/device.js";
 import { versionText } from "../../gateway/panel/static/js/components/shell.js";
 import {
   clampView,
@@ -286,9 +286,6 @@ test("every feature has an icon; an unknown one gets the neutral icon", () => {
   assert.equal(featureIcon("uv"), "stethoscope");
   assert.equal(featureIcon("fault_code"), "alert-triangle");
   assert.equal(featureIcon("anti_mould"), "droplet");
-  assert.equal(featureRank({ access: "writable", type: "boolean" }), 0);
-  assert.equal(featureRank({ access: "read_only", type: "integer" }), 1);
-  assert.equal(featureRank({ access: "read_only", type: "integer", unconfirmed: true }), 2);
   assert.equal(featureIcon("quiet"), "moon");
   assert.equal(featureIcon("something_new"), "dots");
 });
@@ -602,13 +599,59 @@ test("the header shows the gateway version only when it is known", () => {
   assert.equal(versionText("0.0.0+unknown"), "");
 });
 
-test("readings go to their own card, switches and function states stay in Functions", () => {
-  assert.equal(isReading({ access: "writable", type: "boolean" }), false);
-  assert.equal(isReading({ access: "read_only", type: "boolean" }), false);
-  assert.equal(isReading({ access: "read_only", type: "enum", values: ["off", "normal"] }), false);
-  assert.equal(isReading({ access: "read_only", type: "integer" }), true);
-  assert.equal(isReading({ access: "read_only", type: "string" }), true);
-  assert.equal(isReading({ access: "read_only", type: "boolean", unconfirmed: true }), true);
-  assert.equal(isReading({ access: "hidden", type: "integer" }), false);
-  assert.equal(isReading(undefined), false);
+test("a feature has one place, whatever its type, access or evidence", () => {
+  const kinds = [
+    { access: "writable", type: "boolean" },
+    { access: "writable", type: "enum", values: ["off", "on"] },
+    { access: "read_only", type: "boolean" },
+    { access: "read_only", type: "enum", values: ["off", "standard", "child"], unconfirmed: true },
+  ];
+  for (const name of Object.keys(FEATURES)) {
+    for (const cap of kinds) {
+      assert.equal(featurePlace(name, cap), FEATURES[name].place, name);
+    }
+  }
+  assert.equal(FEATURES.gentle_wind.place, "functions");
+  assert.equal(FEATURES.quiet.place, "functions");
+  assert.equal(FEATURES.filter_dirty.place, "readings");
+  // a feature of a user's profile that the table does not know
+  assert.equal(featurePlace("new_one", kinds[0]), "functions");
+  assert.equal(featurePlace("new_one", kinds[1]), "functions");
+  assert.equal(featurePlace("new_one", { access: "writable", type: "enum", values: ["a", "b"] }), "settings");
+  assert.equal(featurePlace("new_one", { access: "read_only", type: "integer" }), "readings");
+  assert.deepEqual(["zz", "beep", "aa", "eco"].sort(compareFeatures), ["eco", "beep", "aa", "zz"]);
+});
+
+test("an on/off function is a switch, as a boolean or as a choice", () => {
+  assert.equal(isSwitch({ access: "writable", type: "boolean" }), true);
+  assert.equal(isSwitch({ access: "writable", type: "enum", values: ["off", "on"] }), true);
+  assert.equal(isSwitch({ access: "writable", type: "enum", values: ["off", "standard"] }), false);
+  assert.equal(isSwitch({ access: "writable", type: "enum", values: ["off", "on", "auto"] }), false);
+  assert.equal(isSwitch(undefined), false);
+});
+
+test("every feature of the shipped profiles has a place, and a label when it is visible", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const dir = new URL("../../profiles/", import.meta.url);
+  const text = (/** @type {URL} */ url) => readFileSync(url, "utf8");
+  const dicts = ["pl", "en"].map((lang) =>
+    JSON.parse(text(new URL(`../../gateway/panel/static/i18n/${lang}.json`, import.meta.url))),
+  );
+  let seen = 0;
+  for (const file of readdirSync(dir).filter((name) => name.startsWith("AC-like-"))) {
+    for (const block of text(new URL(file, dir)).split(/\n(?=  [a-z])/)) {
+      const name = /^  features\.([a-z0-9_]+):/.exec(block)?.[1];
+      if (!name) {
+        continue;
+      }
+      seen += 1;
+      assert.ok(FEATURES[name], `${file}: add ${name} to FEATURES in device.js`);
+      if (!/^    hidden: true$/m.test(block)) {
+        for (const dict of dicts) {
+          assert.ok(dict[`feature.${name}`], `${file}: no feature.${name} text`);
+        }
+      }
+    }
+  }
+  assert.ok(seen > 20, `only ${seen} features read`);
 });
