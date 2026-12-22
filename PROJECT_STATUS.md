@@ -56,6 +56,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Ochrona przed pleśnią i łagodny nawiew Tety z sesji capture 2026-12-21 (poza workflow AI-DLC) | ukończone; testy zielone (Python 1201; C++ 166/166; panel JS 95; przeglądarka 32) | wydanie 0.1.23 (v0.1.23) |
 | Poprawki po przeglądzie projektu: restart SUPLI, harmonogram, odliczanie, połączenie, healthcheck; stałe miejsca funkcji w panelu (poza workflow AI-DLC) | ukończone; testy zielone (Python 1214; C++ 176/176; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.24 (v0.1.24) |
 | Dalsze poprawki po przeglądzie: jednoczesne zmiany urządzeń, historia przy pełnym dysku, długie logi SUPLI, DNS rebinding (poza workflow AI-DLC) | ukończone; testy zielone (Python 1239; C++ 176/176; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.25 (v0.1.25) |
+| Trzecia grupa poprawek po przeglądzie: kopie zapasowe, brak `identity`, zegar historii, DXF, podgląd na żywo, wydania po kontrolach (poza workflow AI-DLC) | ukończone; testy zielone (Python 1254; C++ 178/178; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.26 (v0.1.26) |
 
 ---
 
@@ -1905,6 +1906,22 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   przerywa nadzoru.
 - Panel bez hasła obsługuje tylko adresy lokalne i hosty z
   `GATEWAY_PANEL_PUBLIC_ORIGIN` (DNS rebinding).
+
+### Trzecia grupa poprawek po przeglądzie (2026-12-22, wydanie 0.1.26)
+
+- Przywracanie kopii odkłada stare pliki `history.sqlite3-wal`, `-shm` i
+  `-journal`; kopia ponad limity przywracania jest odrzucana przy tworzeniu;
+  rodzaj magazynu sekretów jest czytany z `store.enc`.
+- Brak `identity` przy zarejestrowanych kanałach zatrzymuje proces SUPLA
+  (`identity_missing`). Nowe urządzenie wymaga usunięcia także
+  `channels-registered.json`.
+- Częściowo wysłany komunikat do rdzenia kończy połączenie i proces łączy
+  się ponownie.
+- Historia: zły zegar usuwa najwyżej jeden dzień próbek na godzinę.
+- DXF: ogromny kąt łuku nie zawiesza konwersji.
+- Podgląd surowych wartości: ping liczony od ostatniego zapisu do klienta.
+- `release.yml` publikuje obraz dopiero po kontrolach z `ci.yml`
+  (`workflow_call`).
 
 ## Dokumentacja (poza AI-DLC)
 
