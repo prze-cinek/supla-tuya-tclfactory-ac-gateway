@@ -6,6 +6,8 @@ conditioners only in your home network, shows each one in the SUPLA app as a
 thermostat with extra channels, and has its own local web panel. The Polish
 version of this file is [README.pl.md](README.pl.md).
 
+![AC gateway panel: four air conditioners with room temperature, mode and target temperature](docs/img/control.en.png)
+
 <!-- section: what -->
 ## What it is
 
@@ -41,6 +43,28 @@ channels:
 The local panel (`http://<host>:9040`) shows a tile per air conditioner,
 lets you control it, add or remove devices, look at raw data and run the
 capture wizard that helps describe a new model.
+
+<!-- section: pictures -->
+## The panel in pictures
+
+Rooms, temperatures and history in the pictures are made up; the panel runs here
+on simulated devices. It has a dark and a light theme, Polish and English.
+
+**One air conditioner:** mode, fan, swing, fresh air and the switches the unit has.
+
+![Screen of one air conditioner with settings and functions](docs/img/device.en.png)
+
+**History and schedule:** temperature and working time of the last 24 hours up to
+90 days, and the weekly schedule set in the SUPLA app.
+
+![Temperature history chart and weekly SUPLA schedule](docs/img/history.en.png)
+
+**On a phone:**
+
+<p>
+  <img src="docs/img/phone-control.en.png" alt="Air conditioner tiles on a phone" width="300">
+  <img src="docs/img/phone-device.en.png" alt="One air conditioner on a phone" width="300">
+</p>
 
 <!-- section: verification -->
 ## Checked on a real device

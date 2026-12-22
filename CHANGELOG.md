@@ -8,6 +8,11 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- Pictures of the panel in `README.md` and `README.pl.md` (`docs/img/`),
+  taken on simulated devices with made-up data.
+
 ## [0.1.26] - 2026-12-22
 
 SUPLA channels and data files do not change. Roll back: the image of 0.1.25.

@@ -6,6 +6,8 @@ klimatyzatorami tylko w Twojej sieci domowej, pokazuje każdy z nich w
 aplikacji SUPLA jako termostat z kanałami dodatkowymi i ma własny lokalny
 panel webowy. Wersja angielska tego pliku to [README.md](README.md).
 
+![Panel bramki: cztery klimatyzatory z temperaturą w pokoju, trybem i temperaturą zadaną](docs/img/control.pl.png)
+
 <!-- section: what -->
 ## Co to jest
 
@@ -43,6 +45,29 @@ klimatyzator jest w SUPLI podurządzeniem z tymi kanałami:
 Lokalny panel (`http://<host>:9040`) pokazuje kafelek każdego klimatyzatora,
 pozwala nim sterować, dodawać i usuwać urządzenia, oglądać surowe dane i
 uruchomić kreator capture, który pomaga opisać nowy model.
+
+<!-- section: pictures -->
+## Panel na zrzutach ekranu
+
+Pokoje, temperatury i historia na zrzutach są wymyślone; panel działa tu na
+symulowanych urządzeniach. Ma motyw ciemny i jasny, po polsku i po angielsku.
+
+**Jeden klimatyzator:** tryb, wentylator, wachlowanie, świeże powietrze i
+przełączniki, które ma dane urządzenie.
+
+![Ekran jednego klimatyzatora z ustawieniami i funkcjami](docs/img/device.pl.png)
+
+**Historia i harmonogram:** temperatura i czas pracy z ostatnich 24 godzin do
+90 dni oraz harmonogram tygodniowy ustawiony w aplikacji SUPLA.
+
+![Wykres historii temperatury i tygodniowy harmonogram SUPLA](docs/img/history.pl.png)
+
+**Na telefonie:**
+
+<p>
+  <img src="docs/img/phone-control.pl.png" alt="Kafelki klimatyzatorów na telefonie" width="300">
+  <img src="docs/img/phone-device.pl.png" alt="Jeden klimatyzator na telefonie" width="300">
+</p>
 
 <!-- section: verification -->
 ## Sprawdzone na prawdziwym urządzeniu
