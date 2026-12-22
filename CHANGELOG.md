@@ -8,6 +8,13 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.28] - 2026-12-22
+
+The SUPLA channels stay the same; the thermostats get a new temperature range
+in SUPLA Cloud after the first connection. In `data/supla/`, set points of
+weekly schedule programs outside the range are moved to its limit. Other data
+files do not change. Roll back: the image of 0.1.27.
+
 ### Fixed
 
 - The SUPLA thermostat has the temperature range of the profile (16–31 °C)

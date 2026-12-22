@@ -58,6 +58,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Dalsze poprawki po przeglądzie: jednoczesne zmiany urządzeń, historia przy pełnym dysku, długie logi SUPLI, DNS rebinding (poza workflow AI-DLC) | ukończone; testy zielone (Python 1239; C++ 176/176; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.25 (v0.1.25) |
 | Trzecia grupa poprawek po przeglądzie: kopie zapasowe, brak `identity`, zegar historii, DXF, podgląd na żywo, wydania po kontrolach (poza workflow AI-DLC) | ukończone; testy zielone (Python 1254; C++ 178/178; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.26 (v0.1.26) |
 | Obraz arm64 i zrzuty panelu w README (poza workflow AI-DLC) | ukończone; testy zielone (Python 1255; C++ 178/178; panel JS 97; przeglądarka 34; kontener 23 na amd64 i 23 na arm64 w GitHub Actions) | wydanie 0.1.27 (v0.1.27) |
+| Zakres temperatur w SUPLI z profilu, szukanie urządzeń 3.5, sprzątanie obrazów na ghcr.io (poza workflow AI-DLC) | ukończone; testy zielone (Python 1270; C++ 182/182; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.28 (v0.1.28) |
 
 ---
 
@@ -1932,6 +1933,21 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - Na płytce ARM z prawdziwym klimatyzatorem nie sprawdzono
   (`REQUIRES_PHYSICAL_DEVICE`).
 - Zrzuty panelu (`docs/img/`) powstały na symulowanych urządzeniach.
+
+### Zakres temperatur i szukanie urządzeń 3.5 (2026-12-22, wydanie 0.1.28)
+
+- Kanał HVAC dostaje zakres z profilu (`GatewayHvac::SetRange`); to parametr
+  tylko do odczytu, więc biblioteka poprawia go w SUPLA Cloud po rejestracji.
+- Biblioteka odrzuca cały harmonogram z jednym programem spoza zakresu,
+  dlatego programy z chmury i z pliku są przesuwane do granicy.
+- W trybie auto obie nastawy mieszczą się w zakresie; z SUPLI da się ustawić
+  17–30 °C.
+- `discover` wysyła co 2 s zapytanie na port 7000 (`REQ_DEVINFO`), na które
+  czekają urządzenia z protokołem 3.5.
+- `release.yml` zostawia na ghcr.io cztery najnowsze wersje
+  (`tools/prune_images.py`).
+- `UNVERIFIED`: zakres i harmonogram w aplikacji SUPLA, szukanie urządzenia
+  3.5 w prawdziwej sieci, pierwsze sprzątanie obrazów.
 
 ## Dokumentacja (poza AI-DLC)
 
