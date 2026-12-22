@@ -195,11 +195,15 @@ class PanelCore(Protocol):
 
     def backup_file(self, name: str) -> Path | None: ...
 
-    async def set_device_image(self, device_id: str, fmt: str, data: bytes) -> DeviceConfigView: ...
+    async def set_device_image(
+        self, device_id: str, fmt: str, data: bytes, off: bool = False
+    ) -> DeviceConfigView: ...
 
-    async def remove_device_image(self, device_id: str) -> DeviceConfigView: ...
+    async def remove_device_image(self, device_id: str, off: bool = False) -> DeviceConfigView: ...
 
-    async def device_image(self, device_id: str) -> tuple[bytes, str, str] | None: ...
+    async def device_image(
+        self, device_id: str, off: bool = False
+    ) -> tuple[bytes, str, str] | None: ...
 
 
 # --- errors ------------------------------------------------------------------------
@@ -360,6 +364,7 @@ def device_dto(
         "last_change_source": view.last_change_source.value if view else "unknown",
         "last_change_at": view.last_change_at if view else None,
         "image": config.image if config else None,
+        "image_off": config.image_off if config else None,
         "file_name": config.file_name if config else None,
         "supla_channels": [dict(item) for item in config.supla_channels] if config else [],
         "supla_channel_room": config.supla_channel_room if config else None,

@@ -1030,11 +1030,20 @@ async def _read_upload(request: web.Request) -> bytes:
     return b"".join(chunks)
 
 
+def _for_power_off(request: web.Request) -> bool:
+    """``?power=off``: the picture for the unit turned off; without it the main one."""
+    power = request.query.get("power")
+    if power not in (None, "off"):
+        raise ApiError(422, "validation_error", "power")
+    return power == "off"
+
+
 async def upload_device_image(request: web.Request) -> web.StreamResponse:
     """The picture of a device: the raw file, ``?format=png|jpg|svg|dxf`` (DXF becomes SVG)."""
     context = _context(request)
     device_id = request.match_info["id"]
     _configured(context, device_id)
+    off = _for_power_off(request)
     fmt = request.query.get("format", "")
     if fmt not in FORMATS:
         raise ApiError(422, "invalid_image", "unsupported_format")
@@ -1042,7 +1051,7 @@ async def upload_device_image(request: web.Request) -> web.StreamResponse:
         raise ApiError(415, "validation_error")
     data = await _read_upload(request)
     try:
-        await context.core.set_device_image(device_id, fmt, data)
+        await context.core.set_device_image(device_id, fmt, data, off)
     except MediaError as error:
         raise ApiError(422, "invalid_image", error.code) from None
     return json_response(_device_dict(context, device_id), context.redaction)
@@ -1052,7 +1061,7 @@ async def remove_device_image(request: web.Request) -> web.StreamResponse:
     context = _context(request)
     device_id = request.match_info["id"]
     _configured(context, device_id)
-    await context.core.remove_device_image(device_id)
+    await context.core.remove_device_image(device_id, _for_power_off(request))
     return json_response(_device_dict(context, device_id), context.redaction)
 
 
@@ -1061,7 +1070,7 @@ async def get_device_image(request: web.Request) -> web.StreamResponse:
     context = _context(request)
     device_id = request.match_info["id"]
     _configured(context, device_id)
-    found = await context.core.device_image(device_id)
+    found = await context.core.device_image(device_id, _for_power_off(request))
     if found is None:
         raise ApiError(404, "not_found")
     data, content_type, version = found

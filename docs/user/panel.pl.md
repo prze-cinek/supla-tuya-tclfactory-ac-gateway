@@ -113,7 +113,9 @@ Warto wiedzieć:
   zamienia na jednokolorowy obrys SVG: linie, polilinie, okręgi, łuki,
   elipsy, splajny, bloki i zwykły tekst; kreskowania i rodzaje linii są
   pomijane. Plik DWG trzeba najpierw zapisać jako DXF (tekstowy, nie
-  binarny), np. w LibreCAD albo w darmowym ODA File Converter. Zdjęcie jest
+  binarny), np. w LibreCAD albo w darmowym ODA File Converter. Drugie,
+  niewymagane zdjęcie widać, gdy klimatyzator jest wyłączony; jeśli jest
+  tylko jedno, widać je zawsze. Zdjęcie jest
   widoczne w S3 jako kafel na lewo od głównej karty (na węższych ekranach nad
   nią) i w S5 obok „Narzędzia dla”; leży w
   `data/device-images/` i znika razem z urządzeniem.

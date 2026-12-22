@@ -50,7 +50,7 @@ import {
 import { journalText, seconds, shown } from "../../gateway/panel/static/js/screens/device-health.js";
 import { deviceTileLook, mergeRawDps } from "../../gateway/panel/static/js/screens/diagnostics.js";
 import { pictureError } from "../../gateway/panel/static/js/screens/devices.js";
-import { pictureFormat, pictureUrl } from "../../gateway/panel/static/js/components/picture.js";
+import { currentPictureUrl, pictureFormat, pictureUrl } from "../../gateway/panel/static/js/components/picture.js";
 import { backupPasswordProblem, sizeText } from "../../gateway/panel/static/js/components/backup.js";
 import { dpChangeLines } from "../../gateway/panel/static/js/components/dp-change.js";
 import {
@@ -537,6 +537,19 @@ test("picture: the address carries the version; no picture, no address", () => {
   assert.equal(pictureUrl({ id: "ac-1", image: null }), null);
   assert.equal(pictureUrl({ id: "ac-1" }), null);
   assert.equal(pictureUrl({ id: "ac-1", image: /** @type {any} */ ({ type: "png" }) }), null);
+});
+
+test("picture: the one for the power of the unit, the only one always", () => {
+  const image = { type: "png", version: "on1", source: "png" };
+  const imageOff = { type: "png", version: "off1", source: "png" };
+  const url = (/** @type {object} */ rest) =>
+    currentPictureUrl(/** @type {any} */ ({ id: "ac-1", ...rest }))?.split("/image?")[1] ?? null;
+  assert.equal(url({ image, image_off: imageOff, state: { power: true } }), "v=on1");
+  assert.equal(url({ image, image_off: imageOff, state: { power: false } }), "power=off&v=off1");
+  assert.equal(url({ image, image_off: imageOff, state: {} }), "v=on1"); // the power is not known yet
+  assert.equal(url({ image, image_off: null, state: { power: false } }), "v=on1");
+  assert.equal(url({ image: null, image_off: imageOff, state: { power: true } }), "power=off&v=off1");
+  assert.equal(url({ state: { power: true } }), null);
 });
 
 test("picture: a refused upload says why, from the field", () => {

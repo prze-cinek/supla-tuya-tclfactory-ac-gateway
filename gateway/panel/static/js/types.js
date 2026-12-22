@@ -40,6 +40,7 @@
  *   last_change_source?: string,
  *   last_change_at?: string | null,
  *   image?: DeviceImage | null,
+ *   image_off?: DeviceImage | null,
  *   file_name?: string | null,
  *   supla_channels?: SuplaChannelChoice[],
  *   supla_channel_room?: SuplaChannelRoom | null,

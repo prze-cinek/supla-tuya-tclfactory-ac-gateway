@@ -158,6 +158,31 @@ async def test_a_picture_is_uploaded_served_sandboxed_and_removed(
     assert (await harness.delete(f"{BASE}/image")).status == 200  # removing twice is fine
 
 
+async def test_the_picture_for_the_unit_turned_off(make_panel: PanelFactory) -> None:
+    harness = await _logged_in(make_panel)
+    headers = harness.csrf(**{"Content-Type": "application/octet-stream"})
+    main = (await (await _upload(harness, "svg", SVG)).json())["image"]
+    answer = await harness.client.post(
+        f"{BASE}/image?format=dxf&power=off", data=DXF, headers=headers
+    )
+    assert answer.status == 200, await answer.text()
+    device = await answer.json()
+    assert device["image"] == main
+    assert device["image_off"]["source"] == "dxf"
+    assert await (await harness.client.get(f"{BASE}/image")).read() == SVG
+    served = await harness.client.get(f"{BASE}/image?power=off")
+    assert served.headers["Content-Security-Policy"] == IMAGE_CSP
+    assert served.headers["ETag"] == f'"{device["image_off"]["version"]}"'
+    removed = await (await harness.delete(f"{BASE}/image?power=off")).json()
+    assert removed["image_off"] is None and removed["image"] == main
+    assert (await harness.client.get(f"{BASE}/image?power=off")).status == 404
+    assert await _error(await harness.client.get(f"{BASE}/image?power=on")) == (
+        422,
+        "validation_error",
+        "power",
+    )
+
+
 async def test_bad_uploads_are_refused(make_panel: PanelFactory) -> None:
     harness = await _logged_in(make_panel)
     unsafe = b'<svg xmlns="http://www.w3.org/2000/svg" onload="x"/>'

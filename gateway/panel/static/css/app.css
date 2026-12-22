@@ -3289,11 +3289,19 @@ button:disabled,
   max-width: 360px;
 }
 
-.settings-picture-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+/* The two pictures of a device side by side; on a phone one under the other. */
+.settings-pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: var(--space-4);
+}
+
+.settings-picture-item {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  justify-items: start;
+  min-width: 0;
 }
 
 .settings-picture-frame {
@@ -3306,6 +3314,8 @@ button:disabled,
   width: 200px;
   height: 150px;
   margin: 0;
+  padding: var(--space-3);
+  text-align: center;
   border: 1px dashed var(--border);
   border-radius: var(--radius-tile);
   color: var(--text-muted);
@@ -3316,17 +3326,6 @@ button:disabled,
   display: none;
 }
 
-.settings-picture-controls {
-  display: grid;
-  flex: 1 1 260px;
-  gap: var(--space-2);
-  justify-items: start;
-}
-
-.settings-picture-controls .field-hint {
-  max-width: 56ch;
-  margin: 0;
-}
 
 .file-input {
   min-height: 44px;

@@ -151,7 +151,7 @@ export function createDiagnosticsScreen(ctx) {
       tableArea,
     ),
   );
-  /** @type {{ id: string, name: string, connection_state: string, diagnostic_only?: boolean, image?: import("../types.js").DeviceImage | null }[]} */
+  /** @type {import("../types.js").Device[]} */
   let devices = [];
   /** @type {DpsRow[]} */
   let rows = [];
@@ -296,8 +296,10 @@ export function createDiagnosticsScreen(ctx) {
     el,
     title: i18n.t("diag.title"),
     update(state) {
+      // The picture follows the power, which changes without a new list of devices.
+      picture.update(state.devices.find((device) => device.id === selected));
       const signature = state.devices
-        .map((device) => `${device.id}:${device.name}:${device.connection_state}:${device.diagnostic_only ? 1 : 0}:${device.image?.version ?? ""}`)
+        .map((device) => `${device.id}:${device.name}:${device.connection_state}:${device.diagnostic_only ? 1 : 0}`)
         .join("|");
       if (signature === devicesSignature) {
         return;

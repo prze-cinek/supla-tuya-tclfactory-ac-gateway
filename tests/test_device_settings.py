@@ -67,6 +67,24 @@ def test_forget_drops_name_and_picture(tmp_path: Path) -> None:
     assert again.name("test-ac-2") == "Sypialnia"
 
 
+def test_the_picture_for_the_unit_turned_off_is_kept_apart(tmp_path: Path) -> None:
+    settings = store(tmp_path)
+    main = settings.set_image("test-ac-1", PNG)
+    off = settings.set_image("test-ac-1", JPG, off=True)
+    again = store(tmp_path)
+    assert (again.image("test-ac-1"), again.image("test-ac-1", off=True)) == (main, off)
+    assert again.image_bytes("test-ac-1", off=True) == (JPG.data, "image/jpeg", off.version)
+    again.set_image("test-ac-1", PNG, off=True)  # another kind: the old file goes, main stays
+    files = {path.name for path in (tmp_path / IMAGES_DIR).iterdir()}
+    assert files == {"test-ac-1.png", "test-ac-1.off.png"}
+    assert again.remove_image("test-ac-1", off=True) is True
+    assert again.remove_image("test-ac-1", off=True) is False
+    assert store(tmp_path).image("test-ac-1") == main
+    again.set_image("test-ac-1", JPG, off=True)
+    again.forget("test-ac-1")
+    assert not any((tmp_path / IMAGES_DIR).iterdir())
+
+
 def test_a_name_of_none_drops_the_override(tmp_path: Path) -> None:
     settings = store(tmp_path)
     settings.set_name("test-ac-1", "Biuro")

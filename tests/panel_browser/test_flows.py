@@ -310,14 +310,29 @@ async def test_device_settings_rename_and_picture(
         await expect(settings.get_by_test_id("settings-status")).to_have_text("Zapisano zdjęcie.")
         await expect(settings.get_by_test_id("settings-picture")).to_be_visible(timeout=10_000)
         await expect(settings.get_by_test_id("settings-remove-picture")).to_be_visible()
+        # The second picture, for the unit turned off, follows the power live.
+        await settings.get_by_test_id("settings-file-off").set_input_files(
+            files=_file("off.svg", "image/svg+xml", SVG_PICTURE.replace(b"<svg", b"<svg id='o'"))
+        )
+        await expect(settings.get_by_test_id("settings-picture-off")).to_be_visible(timeout=10_000)
 
         await page.goto(server.url + "#/device/ac-1")
         await expect(page.get_by_role("heading", level=1)).to_have_text("Salon")
         detail = page.get_by_test_id("detail-picture")
         await expect(detail).to_be_visible()
         assert await detail.evaluate("(img) => img.complete && img.naturalWidth > 0")
+        assert server.core.transports is not None
+        fake = server.core.transports.fakes["ac-1"]
+        for power, address in ((False, r"/image\?power=off&v="), (True, r"/image\?v=")):
+            fake.inject_external_change({"1": power})
+            await expect(detail).to_have_attribute("src", re.compile(address), timeout=10_000)
         await page.goto(server.url + "#/diagnostics")
-        await expect(page.get_by_test_id("diagnostics-picture")).to_be_visible(timeout=10_000)
+        tools_picture = page.get_by_test_id("diagnostics-picture")
+        await expect(tools_picture).to_be_visible(timeout=10_000)
+        fake.inject_external_change({"1": False})
+        await expect(tools_picture).to_have_attribute(
+            "src", re.compile(r"/image\?power=off&v="), timeout=10_000
+        )
 
         # The name from the file comes back; the picture is removed.
         await page.goto(server.url + "#/devices")
@@ -328,6 +343,8 @@ async def test_device_settings_rename_and_picture(
         await settings.get_by_test_id("settings-remove-picture").click()
         await expect(settings.get_by_test_id("settings-status")).to_have_text("Usunięto zdjęcie.")
         await expect(settings.get_by_test_id("settings-picture")).to_be_hidden()
+        await settings.get_by_test_id("settings-remove-picture-off").click()
+        await expect(settings.get_by_test_id("settings-picture-off")).to_be_hidden(timeout=10_000)
         assert server.core.device_settings.name("ac-1") is None
     finally:
         await context.close()

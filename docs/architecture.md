@@ -122,7 +122,7 @@ The volume `/data` (mode 0700, owner 10001) holds:
 | `logs/` | optional log file with rotation | Observability |
 | `profiles/` | profiles saved from the panel's new-device wizard (S8), read with the image profiles; an id may exist only once | Core (`save_profile`), DeviceProfiles |
 | `history.sqlite3` (with `-wal`, `-shm`) | history for the panel chart: one sample per device per minute (room and target temperature, humidity, power, mode), SQLite `WITHOUT ROWID` keyed by device and time; kept `GATEWAY_HISTORY_DAYS` days (90) and at most `GATEWAY_HISTORY_MAX_MB` (100); a broken file is moved to `history.sqlite3.broken`; the table `events` is the device journal (DP changes, state changes, commands, connection changes; 7 days) | Core (`gateway/history.py`, `gateway/journal.py`) |
-| `device-settings.json`, `device-images/<id>.<png\|jpg\|svg>` | names given in the panel to `gateway.yaml` devices (the file is read-only) and the device pictures; a broken file is moved to `device-settings.json.broken` and the settings start empty; a removed device loses its name and picture | Core (`gateway/device_settings.py`, `gateway/media.py`) |
+| `device-settings.json`, `device-images/<id>[.off].<png\|jpg\|svg>` | names given in the panel to `gateway.yaml` devices (the file is read-only) and the device pictures; a broken file is moved to `device-settings.json.broken` and the settings start empty; a removed device loses its name and picture | Core (`gateway/device_settings.py`, `gateway/media.py`) |
 
 Every file is written atomically (temporary file, `fsync`, `rename`) with
 mode 0600; `/data/supla` has mode 0700. `/config/gateway.yaml` is mounted

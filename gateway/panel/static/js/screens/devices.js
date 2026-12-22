@@ -21,6 +21,7 @@ import { openAddDeviceWizard } from "./add-device.js";
 const PAUSE_MINUTES = [15, 30, 60, 120];
 
 /** @typedef {import("../context.js").AppContext} AppContext */
+/** @typedef {import("../components/picture.js").PictureSlot} PictureSlot */
 /** @typedef {import("../context.js").Screen} Screen */
 /** @typedef {import("../types.js").AppState} AppState */
 /** @typedef {import("../types.js").Device} Device */
@@ -275,6 +276,7 @@ export function createDevicesScreen(ctx) {
           d.profile_id,
           d.origin,
           d.image?.version ?? "",
+          d.image_off?.version ?? "",
           d.file_name ?? "",
           (d.supla_channels ?? []).map((item) => `${item.function}:${item.enabled}:${item.has_channel}`).join(","),
           d.supla_channel_room?.free ?? "",
@@ -336,7 +338,116 @@ export function pictureError(i18n, result) {
 }
 
 /**
- * The settings of one device: the name, the picture, the SUPLA channels, quiet commands and the pause.
+ * One picture of a device in its settings: the main one, or the optional one
+ * for the unit turned off. A frame, the file to choose and "Remove".
+ * @param {AppContext} ctx
+ * @param {{ base: string, slot: PictureSlot, hintId: string, say: (text: string, error?: boolean) => void }} options
+ * @returns {{ el: HTMLElement, update: (device: Device) => void }}
+ */
+function createPictureEditor(ctx, options) {
+  const { i18n } = ctx;
+  const { slot, say } = options;
+  const off = slot === "image_off";
+  const suffix = off ? "-off" : "";
+  const fileId = uid("settings-file");
+  const picture = createDevicePicture({
+    className: "settings-picture",
+    testid: `settings-picture${suffix}`,
+    slot,
+  });
+  const noPicture = h("p", { class: "settings-no-picture" });
+  const source = h("p", { class: "field-hint", hidden: true, text: i18n.t("devices.picture_from_dxf") });
+  const fileInput = /** @type {HTMLInputElement} */ (
+    h("input", {
+      id: fileId,
+      class: "file-input",
+      type: "file",
+      accept: PICTURE_ACCEPT,
+      "aria-describedby": options.hintId,
+      "data-testid": `settings-file${suffix}`,
+      onchange: () => void send(),
+    })
+  );
+  const remove = h(
+    "button",
+    {
+      type: "button",
+      class: "btn btn-small btn-danger",
+      "data-testid": `settings-remove-picture${suffix}`,
+      hidden: true,
+      onclick: () => void drop(),
+    },
+    icon("trash"),
+    h("span", { text: i18n.t(off ? "devices.remove_picture_off" : "devices.remove_picture") }),
+  );
+  const el = h(
+    "div",
+    { class: "settings-picture-item" },
+    h("label", { for: fileId, class: "field-label", text: i18n.t(off ? "devices.picture_off" : "devices.picture_main") }),
+    h("div", { class: "settings-picture-frame" }, picture.el, noPicture),
+    source,
+    fileInput,
+    remove,
+  );
+
+  async function send() {
+    const file = fileInput.files?.[0];
+    if (!file) {
+      return;
+    }
+    const format = pictureFormat(file.name);
+    if (!format) {
+      say(i18n.t("devices.picture_error.unsupported_format"), true);
+      fileInput.value = "";
+      return;
+    }
+    say(i18n.t(format === "dxf" ? "devices.picture_converting" : "devices.picture_sending"));
+    let body = { blob: /** @type {Blob} */ (file), format };
+    if (format === "png" || format === "jpg") {
+      try {
+        body = await shrinkPhoto(file, format);
+      } catch {
+        // A photo the browser cannot read goes as it is; the gateway says what is wrong.
+      }
+    }
+    const power = off ? "&power=off" : "";
+    const result = await ctx.api.upload(`${options.base}/image?format=${body.format}${power}`, body.blob);
+    fileInput.value = "";
+    if (!result.ok) {
+      say(pictureError(i18n, result), true);
+      return;
+    }
+    say(i18n.t("devices.picture_saved"));
+    ctx.announce(i18n.t("devices.picture_saved"));
+  }
+
+  async function drop() {
+    const result = await ctx.api.del(`${options.base}/image${off ? "?power=off" : ""}`);
+    if (!result.ok) {
+      say(i18n.error(result.code), true);
+      return;
+    }
+    say(i18n.t("devices.picture_removed"));
+    ctx.announce(i18n.t("devices.picture_removed"));
+    fileInput.focus();
+  }
+
+  return {
+    el,
+    update(device) {
+      picture.update(device);
+      const image = device[slot] ?? null;
+      const other = device[off ? "image" : "image_off"] ?? null;
+      noPicture.hidden = image !== null;
+      noPicture.textContent = i18n.t(other ? "devices.picture_same" : "devices.no_picture");
+      remove.hidden = image === null;
+      source.hidden = image?.source !== "dxf";
+    },
+  };
+}
+
+/**
+ * The settings of one device: the name, the pictures, the SUPLA channels, quiet commands and the pause.
  * @param {AppContext} ctx
  * @param {string} deviceId
  * @returns {DeviceSettings}
@@ -350,8 +461,7 @@ function createDeviceSettings(ctx, deviceId) {
   const headingId = uid("settings-title");
   const nameId = uid("settings-name");
   const nameHintId = `${nameId}-hint`;
-  const fileId = uid("settings-file");
-  const fileHintId = `${fileId}-hint`;
+  const fileHintId = uid("settings-file-hint");
   const heading = h("h3", { id: headingId, tabindex: "-1" });
   const nameInput = /** @type {HTMLInputElement} */ (
     h("input", {
@@ -379,31 +489,10 @@ function createDeviceSettings(ctx, deviceId) {
     text: i18n.t("devices.save_name"),
   });
   const status = h("p", { class: "settings-status", role: "status", "data-testid": "settings-status" });
-  const picture = createDevicePicture({ className: "settings-picture", testid: "settings-picture" });
-  const noPicture = h("p", { class: "settings-no-picture", text: i18n.t("devices.no_picture") });
-  const source = h("p", { class: "field-hint", "data-testid": "settings-picture-source" });
-  const fileInput = /** @type {HTMLInputElement} */ (
-    h("input", {
-      id: fileId,
-      class: "file-input",
-      type: "file",
-      accept: PICTURE_ACCEPT,
-      "aria-describedby": fileHintId,
-      "data-testid": "settings-file",
-    })
-  );
-  const removePicture = h(
-    "button",
-    {
-      type: "button",
-      class: "btn btn-small btn-danger",
-      "data-testid": "settings-remove-picture",
-      hidden: true,
-      onclick: () => void dropPicture(),
-    },
-    icon("trash"),
-    h("span", { text: i18n.t("devices.remove_picture") }),
-  );
+  const pictures = [
+    createPictureEditor(ctx, { base, slot: "image", hintId: fileHintId, say: (text, error) => say(text, error) }),
+    createPictureEditor(ctx, { base, slot: "image_off", hintId: fileHintId, say: (text, error) => say(text, error) }),
+  ];
   const nameForm = h(
     "form",
     { class: "settings-section settings-name", novalidate: true },
@@ -418,7 +507,6 @@ function createDeviceSettings(ctx, deviceId) {
   nameInput.addEventListener("input", () => {
     dirty = true;
   });
-  fileInput.addEventListener("change", () => void sendPicture());
   const channelsHintId = uid("settings-channels");
   /** @type {Map<string, HTMLInputElement>} */
   const channelBoxes = new Map();
@@ -518,20 +606,8 @@ function createDeviceSettings(ctx, deviceId) {
       "div",
       { class: "settings-section settings-picture-box" },
       h("span", { class: "settings-section-title", text: i18n.t("devices.picture") }),
-      h(
-        "div",
-        { class: "settings-picture-row" },
-        h("div", { class: "settings-picture-frame" }, picture.el, noPicture),
-        h(
-          "div",
-          { class: "settings-picture-controls" },
-          source,
-          h("label", { for: fileId, class: "field-label", text: i18n.t("devices.choose_picture") }),
-          fileInput,
-          h("p", { class: "field-hint", id: fileHintId, text: i18n.t("devices.picture_hint") }),
-          removePicture,
-        ),
-      ),
+      h("div", { class: "settings-pictures" }, ...pictures.map((item) => item.el)),
+      h("p", { class: "field-hint", id: fileHintId, text: i18n.t("devices.picture_hint") }),
     ),
     channels,
     quiet,
@@ -567,47 +643,6 @@ function createDeviceSettings(ctx, deviceId) {
     nameInput.value = saved;
     say(i18n.t("devices.name_saved", { name: saved }));
     ctx.announce(i18n.t("devices.name_saved", { name: saved }));
-  }
-
-  async function sendPicture() {
-    const file = fileInput.files?.[0];
-    if (!file) {
-      return;
-    }
-    const format = pictureFormat(file.name);
-    if (!format) {
-      say(i18n.t("devices.picture_error.unsupported_format"), true);
-      fileInput.value = "";
-      return;
-    }
-    say(i18n.t(format === "dxf" ? "devices.picture_converting" : "devices.picture_sending"));
-    let body = { blob: /** @type {Blob} */ (file), format };
-    if (format === "png" || format === "jpg") {
-      try {
-        body = await shrinkPhoto(file, format);
-      } catch {
-        // A photo the browser cannot read goes as it is; the gateway says what is wrong.
-      }
-    }
-    const result = await ctx.api.upload(`${base}/image?format=${body.format}`, body.blob);
-    fileInput.value = "";
-    if (!result.ok) {
-      say(pictureError(i18n, result), true);
-      return;
-    }
-    say(i18n.t("devices.picture_saved"));
-    ctx.announce(i18n.t("devices.picture_saved"));
-  }
-
-  async function dropPicture() {
-    const result = await ctx.api.del(`${base}/image`);
-    if (!result.ok) {
-      say(i18n.error(result.code), true);
-      return;
-    }
-    say(i18n.t("devices.picture_removed"));
-    ctx.announce(i18n.t("devices.picture_removed"));
-    fileInput.focus();
   }
 
   /**
@@ -786,11 +821,9 @@ function createDeviceSettings(ctx, deviceId) {
         restore.setAttribute("hidden", "");
         nameHint.textContent = i18n.t(next.origin === "panel" ? "devices.name_hint" : "devices.name_hint_yaml");
       }
-      picture.update(next);
-      const image = next.image ?? null;
-      noPicture.hidden = image !== null;
-      removePicture.hidden = image === null;
-      source.textContent = image?.source === "dxf" ? i18n.t("devices.picture_from_dxf") : "";
+      for (const item of pictures) {
+        item.update(next);
+      }
       updateChannels(next.supla_channels ?? [], next.supla_channel_room ?? null);
       updateQuiet(next.quiet_commands ?? null);
       updatePause(next.paused_until ?? null);

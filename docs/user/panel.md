@@ -114,7 +114,8 @@ Good to know:
   outline: lines, polylines, circles, arcs, ellipses, splines, blocks and
   plain text; hatches and line types are left out. A DWG file must be saved
   as DXF (text, not binary) first, e.g. in LibreCAD or the free ODA File
-  Converter. The picture is shown in S3 as a card left of the main card
+  Converter. A second, optional picture is shown while the unit is turned
+  off; with only one picture, it is always shown. The picture is shown in S3 as a card left of the main card
   (above it on narrower screens) and in S5 next to "Tools for"; it is kept in `data/device-images/` and removed with the
   device.
 - **Changed data of an air conditioner** (S3). From its first ten reads

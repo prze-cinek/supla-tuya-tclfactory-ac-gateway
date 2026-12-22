@@ -302,6 +302,8 @@ class DeviceConfigView:
     protocol_version: str | None = None
     image: dict[str, str] | None = None
     """Kind, version and source of the device's picture (panel), ``None`` without one."""
+    image_off: dict[str, str] | None = None
+    """The optional second picture, for the unit turned off."""
     file_name: str | None = None
     """For a ``gateway.yaml`` device renamed in the panel: the name in the file."""
     dp_change: dict[str, Any] | None = None
@@ -332,6 +334,7 @@ class DeviceConfigView:
             "device_hash": self.device_hash,
             "protocol_version": self.protocol_version,
             "image": self.image,
+            "image_off": self.image_off,
             "file_name": self.file_name,
             "supla_channels": [dict(item) for item in self.supla_channels],
             "supla_channel_room": self.supla_channel_room,
@@ -1034,6 +1037,7 @@ class CoreRuntime:
                 device_hash=self._hashes.get(device.device_id),
                 protocol_version=self._protocol_version(device.device_id),
                 image=self._image_dict(device.device_id),
+                image_off=self._image_dict(device.device_id, off=True),
                 file_name=self._renamed_from(device),
                 supla_channels=self._channel_choices(device),
                 supla_channel_room=self._room_dict(device.device_id),
@@ -1469,8 +1473,8 @@ class CoreRuntime:
         )
         return replace(config, devices=devices)
 
-    def _image_dict(self, device_id: str) -> dict[str, str] | None:
-        info = self.device_settings.image(device_id)
+    def _image_dict(self, device_id: str, off: bool = False) -> dict[str, str] | None:
+        info = self.device_settings.image(device_id, off)
         return info.to_dict() if info is not None else None
 
     # --- SUPLA channels of the extras (panel choice over ``local_only``) ------------------
@@ -1671,14 +1675,19 @@ class CoreRuntime:
         return next((p for p in list_backups(self.paths.data_dir) if p.name == name), None)
 
     @_one_change_at_a_time
-    async def set_device_image(self, device_id: str, fmt: str, data: bytes) -> DeviceConfigView:
-        """Check (DXF: convert) and keep the device's picture; ``MediaError`` when unusable."""
+    async def set_device_image(
+        self, device_id: str, fmt: str, data: bytes, off: bool = False
+    ) -> DeviceConfigView:
+        """Check (DXF: convert) and keep the device's picture; ``MediaError`` when unusable.
+
+        ``off``: the second picture, shown while the unit is turned off.
+        """
         if device_id not in self._devices:
             raise UnknownDeviceError(f"device {device_id} is not configured")
         picture = await asyncio.to_thread(prepare_picture, fmt, data)
         settings = self.device_settings
         try:
-            info = await self.writer.run(lambda: settings.set_image(device_id, picture))
+            info = await self.writer.run(lambda: settings.set_image(device_id, picture, off))
         except OSError as error:
             raise StorageError(f"device {device_id} picture not saved: {error}") from None
         self._sync().publish_updated(device_id)
@@ -1692,19 +1701,21 @@ class CoreRuntime:
         return self._view(device_id)
 
     @_one_change_at_a_time
-    async def remove_device_image(self, device_id: str) -> DeviceConfigView:
+    async def remove_device_image(self, device_id: str, off: bool = False) -> DeviceConfigView:
         if device_id not in self._devices:
             raise UnknownDeviceError(f"device {device_id} is not configured")
         settings = self.device_settings
-        await self.writer.run(lambda: settings.remove_image(device_id))
+        await self.writer.run(lambda: settings.remove_image(device_id, off))
         self._sync().publish_updated(device_id)
         return self._view(device_id)
 
-    async def device_image(self, device_id: str) -> tuple[bytes, str, str] | None:
+    async def device_image(
+        self, device_id: str, off: bool = False
+    ) -> tuple[bytes, str, str] | None:
         """``(data, content type, version)`` of the device's picture, or ``None``."""
         if device_id not in self._devices:
             raise UnknownDeviceError(f"device {device_id} is not configured")
-        return await asyncio.to_thread(self.device_settings.image_bytes, device_id)
+        return await asyncio.to_thread(self.device_settings.image_bytes, device_id, off)
 
     def _protocol_version(self, device_id: str) -> str | None:
         """The detected version, else the configured one (``auto`` gives ``None``)."""

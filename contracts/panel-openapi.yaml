@@ -62,6 +62,7 @@ components:
         last_change_source: {enum: [supla, panel, external, unknown]}
         last_change_at: {type: ["string", "null"], format: date-time}
         image: {type: ["object", "null"], description: "The device picture: type png, jpg or svg; version (changes with the file); source png, jpg, svg or dxf", properties: {type: {enum: [png, jpg, svg]}, version: {type: string}, source: {enum: [png, jpg, svg, dxf]}}}
+        image_off: {type: ["object", "null"], description: "The optional second picture, for the unit turned off (without it image is shown always): type png, jpg or svg; version (changes with the file); source png, jpg, svg or dxf", properties: {type: {enum: [png, jpg, svg]}, version: {type: string}, source: {enum: [png, jpg, svg, dxf]}}}
         file_name: {type: ["string", "null"], description: "A gateway.yaml device renamed in the panel: its name in the file"}
         supla_channels:
           type: array
@@ -515,7 +516,9 @@ paths:
         "200": {description: ok, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
         "404": {description: "not_found"}
   /devices/{id}/image:
-    parameters: [{$ref: "#/components/parameters/id"}]
+    parameters:
+      - {$ref: "#/components/parameters/id"}
+      - {name: power, in: query, required: false, schema: {enum: ["off"]}, description: "off: the picture for the unit turned off (image_off); without it the main one"}
     get:
       summary: "The device picture as stored (image/png, image/jpeg or image/svg+xml), with a sandboxing Content-Security-Policy"
       responses:

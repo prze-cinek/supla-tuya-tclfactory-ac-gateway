@@ -9,7 +9,9 @@ profile's ``local_only`` (``true`` a channel, ``false`` panel only; a
 function not listed follows the profile) and ``quiet_commands``: ``true``
 when every write of the gateway to the device also sets the profile's
 ``quiet_command`` bit (no beep), absent otherwise. The pictures are
-``data/device-images/<id>.<png|jpg|svg>`` (0600).
+``data/device-images/<id>.<png|jpg|svg>`` (0600); the optional second picture
+for a device that is turned off is ``image_off`` and ``<id>.off.<...>`` (an id
+has no dot, so the names never meet).
 
 A file that cannot be read is moved aside and the settings start empty: a
 lost name or picture never stops the gateway. Every method is blocking (call
@@ -74,6 +76,7 @@ class DeviceSettingsStore:
         self.images = data_dir / IMAGES_DIR
         self._names: dict[str, str] = {}
         self._images: dict[str, ImageInfo] = {}
+        self._images_off: dict[str, ImageInfo] = {}
         self._supla: dict[str, dict[str, bool]] = {}
         self._quiet: set[str] = set()
         self.problem: str | None = None
@@ -82,6 +85,7 @@ class DeviceSettingsStore:
 
     def load(self) -> None:
         self._names, self._images, self._supla = {}, {}, {}
+        self._images_off = {}
         self._quiet = set()
         if not self.path.exists():
             return
@@ -99,13 +103,15 @@ class DeviceSettingsStore:
                 if isinstance(name, str):
                     with contextlib.suppress(DeviceNameError):
                         self._names[device_id] = clean_name(name)
-                image = entry.get("image")
-                if isinstance(image, dict) and image.get("type") in CONTENT_TYPES:
+                for key, off in (("image", False), ("image_off", True)):
+                    image = entry.get(key)
+                    if not isinstance(image, dict) or image.get("type") not in CONTENT_TYPES:
+                        continue
                     info = ImageInfo(
                         image["type"], str(image.get("version", "")), str(image.get("source", ""))
                     )
-                    if self._image_path(device_id, info.kind).exists():
-                        self._images[device_id] = info
+                    if self._image_path(device_id, info.kind, off).exists():
+                        self._pictures(off)[device_id] = info
                 supla = entry.get("supla")
                 if isinstance(supla, dict):
                     chosen = {
@@ -122,6 +128,7 @@ class DeviceSettingsStore:
             LOG.warning("device settings unusable, moved aside error=%s", error)
             self.problem = f"device settings unusable and moved to {aside.name}"
             self._names, self._images, self._supla = {}, {}, {}
+            self._images_off = {}
             self._quiet = set()
             with contextlib.suppress(OSError):
                 self.path.replace(aside)
@@ -129,8 +136,12 @@ class DeviceSettingsStore:
     def name(self, device_id: str) -> str | None:
         return self._names.get(device_id)
 
-    def image(self, device_id: str) -> ImageInfo | None:
-        return self._images.get(device_id)
+    def _pictures(self, off: bool) -> dict[str, ImageInfo]:
+        return self._images_off if off else self._images
+
+    def image(self, device_id: str, off: bool = False) -> ImageInfo | None:
+        """The device's picture; ``off``: the one for the unit turned off."""
+        return self._pictures(off).get(device_id)
 
     def supla_channels(self, device_id: str) -> dict[str, bool]:
         """``features.*`` -> SUPLA channel yes/no chosen in the panel (a copy)."""
@@ -140,13 +151,13 @@ class DeviceSettingsStore:
         """``True`` when the device's writes carry the profile's no-beep bit."""
         return device_id in self._quiet
 
-    def image_bytes(self, device_id: str) -> tuple[bytes, str, str] | None:
+    def image_bytes(self, device_id: str, off: bool = False) -> tuple[bytes, str, str] | None:
         """``(data, content type, version)`` of the device's picture, or ``None``."""
-        info = self._images.get(device_id)
+        info = self.image(device_id, off)
         if info is None:
             return None
         try:
-            data = self._image_path(device_id, info.kind).read_bytes()
+            data = self._image_path(device_id, info.kind, off).read_bytes()
         except OSError:
             return None
         return data, CONTENT_TYPES[info.kind], info.version
@@ -203,50 +214,52 @@ class DeviceSettingsStore:
                 self._quiet.discard(device_id)
             raise
 
-    def set_image(self, device_id: str, picture: Picture) -> ImageInfo:
+    def set_image(self, device_id: str, picture: Picture, off: bool = False) -> ImageInfo:
         self._check_id(device_id)
         self.images.mkdir(mode=DIR_MODE, exist_ok=True)
         version = hashlib.sha256(picture.data).hexdigest()[:12]
         info = ImageInfo(picture.kind, version, picture.source)
-        write_atomic(self._image_path(device_id, picture.kind), picture.data)
-        previous = self._images.get(device_id)
-        self._images[device_id] = info
+        write_atomic(self._image_path(device_id, picture.kind, off), picture.data)
+        previous = self.image(device_id, off)
+        self._pictures(off)[device_id] = info
         self._save()
         if previous is not None and previous.kind != info.kind:
-            self._image_path(device_id, previous.kind).unlink(missing_ok=True)
+            self._image_path(device_id, previous.kind, off).unlink(missing_ok=True)
         return info
 
-    def remove_image(self, device_id: str) -> bool:
-        info = self._images.pop(device_id, None)
+    def remove_image(self, device_id: str, off: bool = False) -> bool:
+        info = self._pictures(off).pop(device_id, None)
         if info is None:
             return False
         self._save()
-        self._image_path(device_id, info.kind).unlink(missing_ok=True)
+        self._image_path(device_id, info.kind, off).unlink(missing_ok=True)
         return True
 
     def forget(self, device_id: str) -> None:
-        """Drop the name, the picture and the channel choices of a removed device."""
+        """Drop the name, the pictures and the channel choices of a removed device."""
         had = (
             device_id in self._names
             or device_id in self._images
+            or device_id in self._images_off
             or device_id in self._supla
             or device_id in self._quiet
         )
         self._names.pop(device_id, None)
         self._supla.pop(device_id, None)
         self._quiet.discard(device_id)
-        info = self._images.pop(device_id, None)
+        pictures = [(off, self._pictures(off).pop(device_id, None)) for off in (False, True)]
         if had:
             self._save()
-        if info is not None:
-            self._image_path(device_id, info.kind).unlink(missing_ok=True)
+        for off, info in pictures:
+            if info is not None:
+                self._image_path(device_id, info.kind, off).unlink(missing_ok=True)
 
     def _check_id(self, device_id: str) -> None:
         if not SAFE_ID.match(device_id):
             raise ValueError(f"unusable device id {device_id!r}")
 
-    def _image_path(self, device_id: str, kind: str) -> Path:
-        return self.images / f"{device_id}.{kind}"
+    def _image_path(self, device_id: str, kind: str, off: bool = False) -> Path:
+        return self.images / f"{device_id}{'.off' if off else ''}.{kind}"
 
     def _save(self) -> None:
         devices: dict[str, dict[str, Any]] = {}
@@ -254,6 +267,8 @@ class DeviceSettingsStore:
             devices.setdefault(device_id, {})["name"] = name
         for device_id, info in self._images.items():
             devices.setdefault(device_id, {})["image"] = info.to_dict()
+        for device_id, info in self._images_off.items():
+            devices.setdefault(device_id, {})["image_off"] = info.to_dict()
         for device_id, chosen in self._supla.items():
             devices.setdefault(device_id, {})["supla"] = dict(sorted(chosen.items()))
         for device_id in self._quiet:
