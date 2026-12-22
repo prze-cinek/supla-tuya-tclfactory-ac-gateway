@@ -60,6 +60,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Obraz arm64 i zrzuty panelu w README (poza workflow AI-DLC) | ukończone; testy zielone (Python 1255; C++ 178/178; panel JS 97; przeglądarka 34; kontener 23 na amd64 i 23 na arm64 w GitHub Actions) | wydanie 0.1.27 (v0.1.27) |
 | Zakres temperatur w SUPLI z profilu, szukanie urządzeń 3.5, sprzątanie obrazów na ghcr.io (poza workflow AI-DLC) | ukończone; testy zielone (Python 1270; C++ 182/182; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.28 (v0.1.28) |
 | Informacja o nowej wersji w panelu i w SUPLA Cloud (poza workflow AI-DLC) | ukończone; testy zielone (Python 1292; C++ 190/190; panel JS 97; przeglądarka 40; kontener 23) | wydanie 0.1.29 (v0.1.29) |
+| Ciche komendy Tety, plan: termometr z pokoju i SupLAN (poza workflow AI-DLC) | ukończone; testy zielone (Python 1293; C++ 190/190; panel JS 97; przeglądarka 40; kontener 23) | wydanie 0.1.30 (v0.1.30) |
 
 ---
 
@@ -1969,6 +1970,13 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - `docs/next-steps/suplan-and-room-sensor.md`: termometr spoza
   klimatyzatora mówi mu „grzej” albo „nie grzej” (dwa progi), źródła
   temperatury, stan SupLAN i etapy. Niezaczęte; wersja bez kodu to reakcje w SUPLA Cloud.
+
+### Ciche komendy Tety (2026-12-22, wydanie 0.1.30)
+
+- AC-like-Teta: `quiet_command` z DP 16 = `false`; ustawienie „Ciche komendy”
+  w S7, domyślnie wyłączone.
+- `UNVERIFIED`: czy Teta wtedy milknie. Jeden opis w tuya-local podaje
+  odwrotne znaczenie DP 16; wtedy w profilu trzeba ustawić `value: true`.
 
 ## Dokumentacja (poza AI-DLC)
 

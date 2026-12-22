@@ -224,10 +224,10 @@ kolejne polecenia wykonuj w tym katalogu.**
 
 Sprawdź numer najnowszej wersji na
 <https://github.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/releases>
-albo w `CHANGELOG.md` (w przykładach `0.1.29`). Potem:
+albo w `CHANGELOG.md` (w przykładach `0.1.30`). Potem:
 
 ```bash
-V=0.1.29
+V=0.1.30
 BASE=https://raw.githubusercontent.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/v$V
 curl -fsSLo docker-compose.yml "$BASE/docker-compose.yml"
 curl -fsSLo .env "$BASE/.env.example"
@@ -277,7 +277,7 @@ Zmień te linie (pozostałe zostaw bez zmian):
 
 ```bash
 # obraz bramki z GitHuba (ta sama wersja co w D2)
-GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.29
+GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.30
 # hasło panelu: co najmniej 8 znaków, wymyśl własne
 GATEWAY_PANEL_PASSWORD=<hasło panelu>
 # hasło magazynu kluczy klimatyzatorów: co najmniej 8 znaków, inne niż panelu

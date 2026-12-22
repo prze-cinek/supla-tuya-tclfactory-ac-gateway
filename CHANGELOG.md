@@ -8,6 +8,10 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.30] - 2026-12-22
+
+SUPLA channels and data files do not change. Roll back: the image of 0.1.29.
+
 ### Added
 
 - Quiet commands for `AC-like-Teta` (panel S7 "Settings", off by default):
