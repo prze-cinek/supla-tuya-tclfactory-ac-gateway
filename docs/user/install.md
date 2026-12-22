@@ -75,15 +75,17 @@ know which version runs. Keep at least the current and the previous
 
 ### 2c. Download a published version (simplest)
 
-Released versions are on GitHub Container Registry (linux/amd64 and
-linux/arm64; Docker picks the right one). On the NAS, set in `.env` (step 5) the version you want:
+The four newest versions are on GitHub Container Registry (linux/amd64 and
+linux/arm64; Docker picks the right one). On the NAS, set in `.env` (step 5)
+the version you want, a number from `CHANGELOG.md` instead of `X.Y.Z`:
 
 ```bash
-GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0
+GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:X.Y.Z
 ```
 
-and `docker compose pull` downloads it before the start. The versions and
-what changed are in `CHANGELOG.md`. Prefer a fixed version over `latest`, so
+and `docker compose pull` downloads it before the start. Older versions are
+removed after a release; a container that already runs keeps working. To
+have an older one, build it from its tag in git (step 2a). Prefer a fixed version over `latest`, so
 an update happens only when you change `.env`.
 
 <!-- section: layout -->

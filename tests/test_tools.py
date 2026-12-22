@@ -485,7 +485,7 @@ def test_release_workflow_permissions_are_minimal() -> None:
     workflow = _release_workflow()
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
-    assert set(jobs) == {"checks", "version", "image", "publish"}
+    assert set(jobs) == {"checks", "version", "image", "publish", "cleanup"}
     assert jobs["checks"]["permissions"] == {"contents": "read", "actions": "write"}
     assert "permissions" not in jobs["version"]
     for name in ("image", "publish"):

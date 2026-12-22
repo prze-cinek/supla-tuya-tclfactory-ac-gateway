@@ -75,16 +75,17 @@ wiadomo, która wersja działa. Zachowaj co najmniej bieżący i poprzedni plik
 
 ### 2c. Pobranie opublikowanej wersji (najprościej)
 
-Wydane wersje są w GitHub Container Registry (linux/amd64 i linux/arm64;
-Docker sam wybiera właściwy obraz). Na NAS ustaw w `.env` (krok 5) wybraną
-wersję:
+Cztery najnowsze wersje są w GitHub Container Registry (linux/amd64 i
+linux/arm64; Docker sam wybiera właściwy obraz). Na NAS ustaw w `.env`
+(krok 5) wybraną wersję, z numerem z `CHANGELOG.md` zamiast `X.Y.Z`:
 
 ```bash
-GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0
+GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:X.Y.Z
 ```
 
-a `docker compose pull` pobierze ją przed startem. Wersje i zmiany opisuje
-`CHANGELOG.md`. Lepiej podać konkretną wersję niż `latest`, wtedy
+a `docker compose pull` pobierze ją przed startem. Starsze wersje są
+usuwane po wydaniu; działający już kontener działa dalej. Starszą wersję
+można zbudować z jej tagu w git (krok 2a). Lepiej podać konkretną wersję niż `latest`, wtedy
 aktualizacja nastąpi tylko po zmianie `.env`.
 
 <!-- section: layout -->

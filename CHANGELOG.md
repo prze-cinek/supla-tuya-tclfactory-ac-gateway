@@ -8,6 +8,11 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Changed
+
+- Only the four newest versions of the image stay on ghcr.io; a release
+  removes the older ones. Their code and tags stay in git.
+
 ## [0.1.27] - 2026-12-22
 
 SUPLA channels and data files do not change; the gateway works as in 0.1.26.

@@ -4,7 +4,8 @@
 # The image is built from scratch, checked (file list, gitleaks) and tested
 # end to end like in ci.yml before anything is pushed. amd64 and arm64 are each
 # built and tested on a runner of that architecture and pushed as X.Y.Z-<arch>;
-# X.Y.Z and latest join both, and only when both passed.
+# X.Y.Z and latest join both, and only when both passed. Then only the four
+# newest releases stay on ghcr.io (tools/prune_images.py).
 # Every action is pinned to a full commit SHA (tools/check_workflow_pins.py).
 name: release
 
@@ -166,3 +167,24 @@ jobs:
       - name: Log out of ghcr.io
         if: always()
         run: docker logout ghcr.io
+
+  # A failure here does not touch the release: it is already published.
+  cleanup:
+    needs: [version, publish]
+    name: keep only the four newest releases on ghcr.io
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write # delete package versions of this repository
+    steps:
+      - name: Check out without submodules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Delete older images
+        env:
+          IMAGE: ${{ needs.version.outputs.image }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/prune_images.py --image "$IMAGE" --keep 4

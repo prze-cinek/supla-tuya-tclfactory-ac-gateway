@@ -224,6 +224,7 @@ ponownego rozpatrzenia ADR 0004.
    bez cache, każdy na maszynie o tej architekturze, przechodzą `make e2e`
    i trafiają pod `:0.1.0-amd64` i `:0.1.0-arm64`. Gdy oba przejdą,
    `ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0` i `:latest` łączą je.
+   Potem `tools/prune_images.py` usuwa wszystko poza czterema najnowszymi wydaniami.
    Podsumowanie joba pokazuje digest.
 5. Tylko za pierwszym razem: na GitHubie, w ustawieniach pakietu, zmień
    widoczność pakietu na publiczną (nowy pakiet jest prywatny).
