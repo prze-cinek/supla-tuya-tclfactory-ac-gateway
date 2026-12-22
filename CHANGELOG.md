@@ -8,7 +8,11 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
-SUPLA channels and data files do not change.
+## [0.1.31] - 2026-12-22
+
+SUPLA channels do not change. `data/device-settings.json` can hold a second
+picture (`image_off`, file `<id>.off.<type>`). Roll back: the image of
+0.1.30; it shows the main picture only.
 
 ### Added
 
@@ -16,6 +20,8 @@ SUPLA channels and data files do not change.
   (DP 31 and 34) in the panel, card "Settings": five up-down and five
   left-right positions, each with a small drawing. Panel only, no SUPLA
   channel. The values come from tuya-local and are not yet checked on a unit.
+- A second picture of an air conditioner for when it is turned off (S7
+  "Settings"). With only one picture, it is always shown.
 - Panel, device page: drawings on all choices of "Settings" (fan speed,
   swing, fresh air fan, louvers) and larger mode icons. "Readings" now sits
   under "Functions" on a wide screen.

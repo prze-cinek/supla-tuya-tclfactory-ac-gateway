@@ -61,6 +61,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Zakres temperatur w SUPLI z profilu, szukanie urządzeń 3.5, sprzątanie obrazów na ghcr.io (poza workflow AI-DLC) | ukończone; testy zielone (Python 1270; C++ 182/182; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.28 (v0.1.28) |
 | Informacja o nowej wersji w panelu i w SUPLA Cloud (poza workflow AI-DLC) | ukończone; testy zielone (Python 1292; C++ 190/190; panel JS 97; przeglądarka 40; kontener 23) | wydanie 0.1.29 (v0.1.29) |
 | Ciche komendy Tety, plan: termometr z pokoju i SupLAN (poza workflow AI-DLC) | ukończone; testy zielone (Python 1293; C++ 190/190; panel JS 97; przeglądarka 40; kontener 23) | wydanie 0.1.30 (v0.1.30) |
+| Położenie żaluzji Fresha i Tety, rysunki w ustawieniach panelu, zdjęcie wyłączonego klimatyzatora (poza workflow AI-DLC) | ukończone; testy zielone (Python 1305; C++ 190/190; panel JS 99; przeglądarka 40; kontener 23) | wydanie 0.1.31 (v0.1.31) |
 
 ---
 
@@ -1977,6 +1978,19 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   w S7, domyślnie wyłączone.
 - `UNVERIFIED`: czy Teta wtedy milknie. Jeden opis w tuya-local podaje
   odwrotne znaczenie DP 16; wtedy w profilu trzeba ustawić `value: true`.
+
+### Położenie żaluzji, rysunki w ustawieniach i drugie zdjęcie (2026-12-22, wydanie 0.1.31)
+
+- AC-like-Fresh (DP 126 i 127) i AC-like-Teta (DP 31 i 34, wspólne z
+  wachlowaniem): po pięć położeń góra–dół i lewo–prawo, `local_only`, bez
+  kanału SUPLA. Pole profilu `read_as` sprawia, że na Tecie położenie czyta
+  się jako wachlowanie wyłączone i odwrotnie.
+- `UNVERIFIED` na obu urządzeniach: czy żaluzje ustawiają się zgodnie z
+  opisem. Na Freshu tuya-local nazywa osie odwrotnie niż sprawdzenie autora.
+- Drugie, niewymagane zdjęcie urządzenia „gdy wyłączony” (`image_off`,
+  `POST /devices/{id}/image?power=off`); jedyne zdjęcie widać zawsze.
+- Panel S3: rysunki na kaflach „Ustawień” (`option-picture.js`), „Odczyty”
+  pod „Funkcjami” na szerokim ekranie.
 
 ## Dokumentacja (poza AI-DLC)
 
