@@ -214,7 +214,7 @@ reported as failed.
 ```mermaid
 flowchart TD
     start["supla-gateway start (umask 077)"] --> guard["StartupGuard"]
-    guard -->|"reset journal, damaged identity or registry"| blocked["exit code 4 (blocked)"]
+    guard -->|"reset journal, damaged or lost identity, damaged registry"| blocked["exit code 4 (blocked)"]
     guard -->|"rejected marker"| offline["channels, no SUPLA Cloud"]
     guard -->|ready| config["GatewayConfig.init()"]
     config --> snapshot["channels from snapshot and registry"]
@@ -223,8 +223,9 @@ flowchart TD
 ```
 
 Text version: at start the SUPLA process sets `umask 077` and runs
-`StartupGuard`. A leftover reset journal, a damaged identity or a damaged
-channel registry write `blocked-reason` and end the process with exit code 4;
+`StartupGuard`. A leftover reset journal, a damaged identity, an identity
+missing although the channel registry has channels, or a damaged channel
+registry write `blocked-reason` and end the process with exit code 4;
 the core then keeps it stopped (`blocked`) and the container becomes
 unhealthy without a restart loop. A rejection marker keeps the process away
 from SUPLA Cloud. Otherwise `GatewayConfig` reads `/data/supla/config.json`

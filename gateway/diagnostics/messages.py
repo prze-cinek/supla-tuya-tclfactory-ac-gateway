@@ -342,6 +342,11 @@ MESSAGES: dict[str, dict[str, str]] = {
             "the file /data/supla/identity is damaged; restore it from a backup "
             "(docs/next-steps/nas-deployment.md), then docker compose restart"
         ),
+        "blocked_identity_missing": (
+            "the file /data/supla/identity is missing although this gateway was registered; "
+            "restore it from a backup (docs/next-steps/nas-deployment.md), then docker compose "
+            "restart. A new device in SUPLA Cloud needs channels-registered.json removed too"
+        ),
         "blocked_channel_registry_corrupt": (
             "the file /data/supla/channels-registered.json is damaged; restore it from a backup "
             "(docs/next-steps/nas-deployment.md), then docker compose restart"
@@ -766,6 +771,11 @@ MESSAGES: dict[str, dict[str, str]] = {
         "blocked_identity_corrupt": (
             "plik /data/supla/identity jest uszkodzony; przywróć go z kopii "
             "(docs/next-steps/nas-deployment.md), potem docker compose restart"
+        ),
+        "blocked_identity_missing": (
+            "brakuje pliku /data/supla/identity, choć bramka była już zarejestrowana; przywróć "
+            "go z kopii (docs/next-steps/nas-deployment.md), potem docker compose restart. Nowe "
+            "urządzenie w SUPLA Cloud wymaga usunięcia także channels-registered.json"
         ),
         "blocked_channel_registry_corrupt": (
             "plik /data/supla/channels-registered.json jest uszkodzony; przywróć go z kopii "

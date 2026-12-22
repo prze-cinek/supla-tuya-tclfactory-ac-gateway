@@ -154,19 +154,13 @@ CloudStatus StatusFromStartup(const StartupResult& result) {
 
 const std::vector<std::string>& LastErrorCodes() {
   static const std::vector<std::string> codes = {
-      kChannelConflict,
-      "registration_disabled",
-      "bad_credentials",
-      "device_disabled",
-      "temporarily_unavailable",
-      "unknown_server_address",
-      "identity_error",
-      "start_failed",
-      "channel_registry_corrupt",
-      "identity_corrupt",
-      "rejected_marker_unreadable",
-      "reset_in_progress",
-      kChannelSetChanged,
+      kChannelConflict,           "registration_disabled",
+      "bad_credentials",          "device_disabled",
+      "temporarily_unavailable",  "unknown_server_address",
+      "identity_error",           "start_failed",
+      "channel_registry_corrupt", "identity_corrupt",
+      "identity_missing",         "rejected_marker_unreadable",
+      "reset_in_progress",        kChannelSetChanged,
   };
   return codes;
 }

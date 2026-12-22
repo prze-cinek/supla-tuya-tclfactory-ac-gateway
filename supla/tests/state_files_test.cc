@@ -160,8 +160,9 @@ TEST(StateFilesTest, BlockedReasonIsOneLineWithTheCode) {
   const auto directory = testing::MakeTempDir();
   FaultyFileSystem files;
   const auto path = JoinPath(directory, "blocked-reason");
-  for (const auto reason : {BlockedReason::kIdentityCorrupt, BlockedReason::kChannelRegistryCorrupt,
-                            BlockedReason::kResetInProgress}) {
+  for (const auto reason :
+       {BlockedReason::kIdentityCorrupt, BlockedReason::kIdentityMissing,
+        BlockedReason::kChannelRegistryCorrupt, BlockedReason::kResetInProgress}) {
     ExpectBlockedReasonFile(&files, directory, reason);
   }
   EXPECT_STREQ(BlockedReasonCode(BlockedReason::kChannelRegistryCorrupt),

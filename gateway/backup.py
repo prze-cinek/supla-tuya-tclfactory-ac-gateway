@@ -55,7 +55,7 @@ from typing import IO, Any
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from gateway.registry.storage import DIR_MODE, FILE_MODE
+from gateway.registry.storage import DIR_MODE, FILE_MODE, write_atomic
 
 LOG = logging.getLogger("gateway.backup")
 
@@ -83,17 +83,23 @@ MANIFEST = "manifest.json"
 APPLYING = "APPLYING"
 ROOT = "data"
 HISTORY_FILE = "history.sqlite3"
+SQLITE_SIDE_FILES = ("-wal", "-shm", "-journal")
 DIAGNOSTICS_DIR = "diagnostics"
 KEEP_BACKUPS = 3
 SUFFIX = ".gwbk"
 BACKUP_NAME = re.compile(r"^gateway-backup-\d{8}-\d{6}\.gwbk$")
+
+STORE_MAGIC = b"GWSS"
+STORE_KINDS = {1: "password", 2: "keyfile"}
+"""The key mode byte of ``store.enc`` (``gateway.secrets.store``)."""
 
 LEFT_OUT = frozenset({"logs", BACKUPS_DIR, PENDING_DIR, "panel", "lost+found"})
 """Top-level entries that never go into a backup."""
 LEFT_OUT_FILES = frozenset({"supla/blocked-reason"})
 MAX_FILES = 10_000
 MAX_TOTAL_BYTES = 2 * 1024**3
-"""Limits of a backup that is read (a ZIP bomb or a foreign file is refused)."""
+"""Limits of a backup, checked when it is read (a ZIP bomb or a foreign file is
+refused) and when it is made, so that every backup made can be restored."""
 
 
 class BackupError(Exception):
@@ -236,6 +242,12 @@ class _EncryptingWriter(io.RawIOBase):
 
 
 def _secret_store_kind(data_dir: Path) -> str:
+    """How the store is opened, from its header; a left-over ``store.key`` means nothing."""
+    with contextlib.suppress(OSError):
+        with (data_dir / "secrets" / "store.enc").open("rb") as handle:
+            head = handle.read(6)
+        if len(head) == 6 and head[:4] == STORE_MAGIC and head[5] in STORE_KINDS:
+            return STORE_KINDS[head[5]]
     if (data_dir / "secrets" / "store.key").is_file():
         return "keyfile"
     if (data_dir / "secrets" / "store.enc").is_file():
@@ -313,6 +325,7 @@ def create_backup(
     header = HEADER.pack(MAGIC, FORMAT, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P, _key_check(key), prefix)
     temporary = target.with_name(f".{target.name}.tmp-{os.getpid()}")
     files: list[tuple[str, int, str]] = []
+    total = 0
     try:
         target.parent.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, FILE_MODE)
@@ -337,11 +350,16 @@ def create_backup(
                     except FileNotFoundError:
                         continue  # removed while the backup ran (an atomic replace)
                     files.append((name, size, digest))
+                    total += size
+                    if len(files) > MAX_FILES or total > MAX_TOTAL_BYTES:
+                        raise BackupError("too_large")
                 manifest = Manifest(
                     created, version, options, tuple(files), _secret_store_kind(data_dir)
                 )
                 text = json.dumps(manifest.to_dict(), ensure_ascii=False, indent=2) + "\n"
                 archive.writestr(MANIFEST, text)
+            if writer.tell() > MAX_TOTAL_BYTES:
+                raise BackupError("too_large")
             writer.finish()
             sink.flush()
             os.fsync(sink.fileno())
@@ -587,12 +605,19 @@ def apply_pending_restore(
         previous = data_dir / applying.read_text(encoding="utf-8").strip()
     else:
         previous = data_dir / f"{PREVIOUS_PREFIX}{now().strftime('%Y%m%d-%H%M%S')}"
-        applying.write_text(previous.name + "\n", encoding="utf-8")
+        write_atomic(applying, (previous.name + "\n").encode("utf-8"))
     previous.mkdir(mode=DIR_MODE, exist_ok=True)
     replaced: list[str] = []
     staged = pending / ROOT
     for entry in sorted(staged.iterdir()) if staged.is_dir() else []:
         current = data_dir / entry.name
+        if entry.name == HISTORY_FILE:
+            # After a hard stop these hold changes of the replaced database; SQLite
+            # would write them into the restored one.
+            for suffix in SQLITE_SIDE_FILES:
+                side = data_dir / f"{HISTORY_FILE}{suffix}"
+                if side.exists():
+                    os.replace(side, previous / side.name)
         if current.exists() or current.is_symlink():
             os.replace(current, previous / entry.name)
             replaced.append(entry.name)

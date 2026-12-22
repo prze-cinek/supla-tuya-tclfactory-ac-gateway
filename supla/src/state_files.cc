@@ -350,6 +350,8 @@ const char* BlockedReasonCode(BlockedReason reason) {
   switch (reason) {
     case BlockedReason::kIdentityCorrupt:
       return "identity_corrupt";
+    case BlockedReason::kIdentityMissing:
+      return "identity_missing";
     case BlockedReason::kChannelRegistryCorrupt:
       return "channel_registry_corrupt";
     case BlockedReason::kResetInProgress:

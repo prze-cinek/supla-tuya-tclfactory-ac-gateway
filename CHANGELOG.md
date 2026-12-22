@@ -8,6 +8,34 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+SUPLA channels and data files do not change. Roll back: the image of 0.1.25.
+
+### Fixed
+
+- Restore of a backup with the history: the `history.sqlite3-wal` file left
+  by a hard stop goes to `restore-previous-<time>/` with the old history.
+  SQLite could write it into the restored one and damage it.
+- A backup over the limits of the restore (10 000 files, 2 GiB) is refused
+  when it is made, not when it is needed.
+- The backup says correctly whether the secret store needs
+  `GATEWAY_SECRET_STORE_PASSWORD`, also with an old `store.key` in place.
+- A missing `data/supla/identity` of a gateway that was already registered
+  stops the SUPLA process (`blocked`, `identity_missing`). The gateway used
+  to register again as a new device. To ask for a new device on purpose,
+  remove `channels-registered.json` too.
+- History: a wrong clock deletes at most one day of samples per hour, not
+  everything at once.
+- A DXF picture with a huge arc angle no longer hangs the conversion.
+- Live raw values in the panel: the keep-alive goes out also while only
+  other devices report.
+- A message to the core that was sent only in part ends the connection and
+  the SUPLA process connects again. The next message was glued to it.
+
+### Changed
+
+- A release is published only after all checks and browser tests pass on
+  GitHub.
+
 ## [0.1.25] - 2026-12-22
 
 SUPLA channels and data files do not change. Roll back: the image of 0.1.24.

@@ -178,3 +178,18 @@ def test_adding_a_sample_never_waits_for_the_database(tmp_path: Path) -> None:
         assert not worker.is_alive()
     assert store.flush() == 1
     store.close()
+
+
+def test_a_clock_in_the_future_deletes_at_most_one_day_per_run(tmp_path: Path) -> None:
+    store = _open(tmp_path, days=90)
+    for day in range(5):
+        store.add(sample_from_state(DEVICE, START + day * 86400, STATE))
+        store.add_event(JournalEvent(DEVICE, (START + day * 86400) * 1000, "state", {}))
+    store.flush()
+    future = START + 10 * 365 * 86400
+    assert store.prune(future) == 2  # one sample and one event
+    assert store.query(DEVICE, START, START + 5 * 86400)["first"] == START + 86400
+    for _ in range(4):
+        store.prune(future)
+    assert store.query(DEVICE, START, START + 5 * 86400)["first"] is None
+    store.close()

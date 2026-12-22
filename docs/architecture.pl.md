@@ -212,7 +212,7 @@ urządzenie nigdy nie dostaje zmiany zgłoszonej już jako nieudana.
 ```mermaid
 flowchart TD
     start["start supla-gateway (umask 077)"] --> guard["StartupGuard"]
-    guard -->|"dziennik resetu, uszkodzona tożsamość albo rejestr"| blocked["kod wyjścia 4 (blocked)"]
+    guard -->|"dziennik resetu, uszkodzona lub zgubiona tożsamość, uszkodzony rejestr"| blocked["kod wyjścia 4 (blocked)"]
     guard -->|"znacznik rejected"| offline["kanały, bez SUPLA Cloud"]
     guard -->|gotowe| config["GatewayConfig.init()"]
     config --> snapshot["kanały ze snapshot i z rejestru"]
@@ -221,7 +221,8 @@ flowchart TD
 ```
 
 Wersja tekstowa: przy starcie proces SUPLA ustawia `umask 077` i uruchamia
-`StartupGuard`. Pozostały dziennik resetu, uszkodzona tożsamość albo
+`StartupGuard`. Pozostały dziennik resetu, uszkodzona tożsamość, brak
+tożsamości mimo kanałów w rejestrze albo
 uszkodzony rejestr kanałów zapisują `blocked-reason` i kończą proces kodem
 wyjścia 4; rdzeń nie uruchamia go wtedy ponownie (`blocked`), a kontener
 staje się `unhealthy` bez pętli restartów. Znacznik odrzucenia trzyma proces

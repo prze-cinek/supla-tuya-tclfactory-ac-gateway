@@ -123,6 +123,25 @@ TEST_F(StartupGuardTest, DamagedIdentityBlocksAndIsNotOverwritten) {
   EXPECT_EQ(files.CountFor(Op::kRead, "channels-registered.json"), 0);
 }
 
+TEST_F(StartupGuardTest, LostIdentityOfARegisteredGatewayBlocksAndNoneIsCreated) {
+  ASSERT_EQ(EnsurePrivateDirectory(files, supla_dir), 0);
+  testing::WriteText(
+      registry.Path(),
+      R"({"format":1,"channels":[{"number":0,"type":6000,"function":420,"subdevice_id":1}]})");
+  const StartupResult result = StartupGuard(&files, data_dir).Check(&registry);
+  ASSERT_EQ(result.outcome, StartupOutcome::kBlocked);
+  EXPECT_EQ(StartupLastError(result), "identity_missing");
+  EXPECT_FALSE(testing::PathExists(JoinPath(supla_dir, "identity")));
+  EXPECT_EQ(testing::ReadText(JoinPath(supla_dir, "blocked-reason")), "identity_missing\n");
+
+  // Without the registry the person asks for a new device.
+  ASSERT_EQ(unlink(registry.Path().c_str()), 0);
+  const StartupResult created = StartupGuard(&files, data_dir).Check(&registry);
+  ASSERT_EQ(created.outcome, StartupOutcome::kReady) << created.message;
+  EXPECT_TRUE(created.identity_created);
+  GlobalRedactor().Clear();
+}
+
 TEST_F(StartupGuardTest, DamagedChannelRegistryBlocksAndIsNotOverwritten) {
   CreateIdentity(data_dir);
   const std::string damaged = R"({"format":1,"channels":[{"number":)";

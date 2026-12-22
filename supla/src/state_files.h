@@ -144,7 +144,12 @@ class RejectionMarker {
 };
 
 // Codes of supla_process "blocked" (RD-U6-3); the supervisor reads them after exit 4.
-enum class BlockedReason { kIdentityCorrupt, kChannelRegistryCorrupt, kResetInProgress };
+enum class BlockedReason {
+  kIdentityCorrupt,
+  kIdentityMissing,
+  kChannelRegistryCorrupt,
+  kResetInProgress
+};
 const char* BlockedReasonCode(BlockedReason reason);
 
 WriteResult WriteBlockedReason(FileSystem& files, const std::string& supla_dir,

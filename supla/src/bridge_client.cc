@@ -510,6 +510,11 @@ bool BridgeClient::Send(const std::string& line) const {
       if (errno == EINTR) {
         continue;
       }
+      if (sent > 0) {
+        // The peer has the start of a line; the next message would be glued to it.
+        // The next read sees the end of the connection and connects again.
+        static_cast<void>(shutdown(descriptor_, SHUT_RDWR));
+      }
       return false;  // a full socket buffer or a closed peer; the next read notices
     }
     sent += static_cast<std::size_t>(count);

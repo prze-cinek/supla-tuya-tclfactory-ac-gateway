@@ -271,3 +271,18 @@ async def test_a_closed_stream_leaves_no_unretrieved_task(
     assert stream.reason == "logout"
     assert sink.written[0].startswith(b"retry:")
     assert [item.get("message") for item in reported] == []
+
+
+async def test_left_out_events_do_not_put_the_ping_off(
+    make_panel: PanelFactory, panel_core: CoreRuntime
+) -> None:
+    harness = await make_panel()
+    await harness.login()
+    frames = await _open(harness, f"?raw_device={DEVICE_ID}")
+    await asyncio.sleep(0.05)
+    [stream] = harness.context.streams.streams
+    for _ in range(4):
+        harness.setup.clock.advance(5.0)
+        stream.subscription.offer(RawDpsEvent("test-ac-other", {"1": True}, {"1": True}, "t"))
+        await asyncio.sleep(0.02)
+    assert await frames.next() == ": ping\nevent: ping\ndata: {}\n\n"

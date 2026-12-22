@@ -285,15 +285,16 @@ async def test_health_writer_writes_every_five_seconds_with_the_start_time(
         assert first["healthy"] is True  # start period: no bridge yet is fine
         assert first["started_at"] == first["checked_at"]
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
-        for _ in range(13):  # 65 s
+        for _ in range(13):  # 65 s; the time moves only once the writer waits again
+            await _wait_for(lambda: clock.sleepers == 1)
             clock.advance(5)
-            await asyncio.sleep(0.01)
         await _wait_for(lambda: json.loads(path.read_text(encoding="utf-8"))["uptime_s"] >= 65)
         late = json.loads(path.read_text(encoding="utf-8"))
         assert late["healthy"] is False
         assert late["bridge_gap_s"] >= 65
         assert read_health(path, clock.now())[0] == 1
         connected["value"] = True
+        await _wait_for(lambda: clock.sleepers == 1)
         clock.advance(5)
         await _wait_for(lambda: json.loads(path.read_text(encoding="utf-8"))["healthy"])
         assert read_health(path, clock.now())[0] == 0

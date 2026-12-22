@@ -25,7 +25,7 @@ zwykle nazywają przyczynę.
 | Kod 78 z komunikatem o `gateway.yaml` | Konfiguracja ma błąd, który zatrzymuje bramkę; komunikat nazywa pole i oczekiwany format | Popraw `config/gateway.yaml` (wcięcia, cudzysłowy, nazwy pól; porównaj z `docs/user/install.pl.md`), potem `docker compose up -d` |
 | Kontener nie działa; `ls -l config/gateway.yaml` pokazuje katalog (`d` na początku) | `docker compose up` uruchomiono, zanim plik istniał, więc Docker utworzył katalog | `docker compose down`, `sudo rmdir config/gateway.yaml`, `cp config/gateway.example.yaml config/gateway.yaml`, popraw plik, `docker compose up -d` |
 | Kontener nie startuje sam po restarcie hosta | Compose nie ma polityki restartu | `docker compose up -d` |
-| Kontener `unhealthy`; `gateway status` pokazuje `supla_process: blocked` | Plik w `data/supla/` jest uszkodzony albo reset tożsamości został przerwany; linia logu nazywa plik | Zrób to, co podpowiada `gateway status`; zwykle przywróć ten plik albo całą kopię (`docs/user/operations.pl.md`), potem `docker compose restart` |
+| Kontener `unhealthy`; `gateway status` pokazuje `supla_process: blocked` | Plik w `data/supla/` jest uszkodzony, brakuje pliku `identity` już zarejestrowanej bramki albo reset tożsamości został przerwany; linia logu nazywa plik | Zrób to, co podpowiada `gateway status`; zwykle przywróć ten plik albo całą kopię (`docs/user/operations.pl.md`), potem `docker compose restart` |
 
 <!-- section: devices -->
 ## Klimatyzator

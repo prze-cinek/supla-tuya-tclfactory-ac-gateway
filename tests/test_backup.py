@@ -34,6 +34,8 @@ from gateway.backup import (
     stage_restore,
     verify_backup,
 )
+from gateway.observability.redaction import RedactionList
+from gateway.secrets.store import SecretStore
 
 PASSWORD = "test-backup-pass"  # noqa: S105 - a test value
 NOW = datetime(2026, 12, 18, 12, 0, 0, tzinfo=UTC)
@@ -291,3 +293,52 @@ def test_a_backup_that_cannot_be_written_leaves_no_file(data: Path, tmp_path: Pa
     with pytest.raises(BackupError, match="password"):
         create_backup(data, tmp_path / "y.gwbk", "", BackupOptions(), version="0")
     assert not (tmp_path / "y.gwbk").exists()
+
+
+def test_a_restored_history_does_not_take_the_old_write_ahead_log(tmp_path: Path) -> None:
+    root = tmp_path / "data"
+    root.mkdir()
+    live = sqlite3.connect(root / "history.sqlite3")
+    live.execute("pragma journal_mode = wal")
+    live.execute("create table samples (ts integer)")
+    live.execute("insert into samples values (1)")
+    live.commit()
+    stage_restore(root, _make(root, BackupOptions(history=True)), PASSWORD)
+    live.executemany("insert into samples values (?)", [(i,) for i in range(5000)])
+    live.commit()
+    kept = {n: (root / n).read_bytes() for n in ("history.sqlite3", "history.sqlite3-wal")}
+    live.close()  # writes the log into the file and removes it; put back as after a hard stop
+    for name, content in kept.items():
+        (root / name).write_bytes(content)
+
+    result = apply_pending_restore(root, now=lambda: NOW)
+    assert result is not None
+    with sqlite3.connect(root / "history.sqlite3") as db:
+        assert db.execute("pragma integrity_check").fetchone() == ("ok",)
+        assert db.execute("select count(*) from samples").fetchone() == (1,)
+    with sqlite3.connect(result.previous / "history.sqlite3") as db:
+        assert db.execute("select count(*) from samples").fetchone() == (5001,)
+
+
+@pytest.mark.parametrize(("limit", "value"), [("MAX_FILES", 3), ("MAX_TOTAL_BYTES", 1000)])
+def test_a_backup_too_large_to_restore_is_not_made(
+    data: Path, monkeypatch: pytest.MonkeyPatch, limit: str, value: int
+) -> None:
+    monkeypatch.setattr(backup, limit, value)
+    with pytest.raises(BackupError) as caught:
+        _make(data)
+    assert caught.value.reason == "too_large"
+    assert list((data / BACKUPS_DIR).iterdir()) == []
+
+
+@pytest.mark.parametrize("password", ["test-pass-0123456789", None])
+def test_the_manifest_tells_how_the_store_really_opens(data: Path, password: str | None) -> None:
+    folder = data / "secrets"
+    (folder / "store.enc").unlink()
+    if password is None:
+        (folder / "store.key").unlink()
+    store = SecretStore(folder, password, RedactionList())
+    store.unlock()
+    store.put("test-ac-1", "test-device-id-1", "test-local-key-1")
+    kind = verify_backup(_make(data), PASSWORD, data).secret_store
+    assert kind == ("password" if password else "keyfile")  # an old store.key does not count

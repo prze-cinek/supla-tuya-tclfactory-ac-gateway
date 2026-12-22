@@ -8,7 +8,8 @@
 //   1. reset-in-progress exists (any lstat result but ENOENT) -> blocked;
 //   2. identity: loaded, or created once when may_create_identity (main passes
 //      SUPLA_EMAIL and SUPLA_SERVER both set, as in U1); without it a missing file
-//      stays missing (identity_present false, the app does not connect); damaged
+//      stays missing (identity_present false, the app does not connect); missing
+//      with channels in the registry -> blocked, nothing is created; damaged
 //      or unreadable -> blocked, the file is not overwritten; the GUID and
 //      AUTHKEY go to the redactor at once; the IdentityStore line is logged;
 //   3. channel registry: missing -> empty; anything else wrong -> blocked;

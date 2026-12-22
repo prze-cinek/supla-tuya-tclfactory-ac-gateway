@@ -1,5 +1,6 @@
 # Publishes the image to ghcr.io when a version tag vX.Y.Z is pushed.
 # The tag must match `version` in pyproject.toml and point to a commit on main.
+# The checks and the browser tests of ci.yml run first; a failure publishes nothing.
 # The image is built from scratch, checked (file list, gitleaks) and tested
 # end to end like in ci.yml before anything is pushed. Only linux/amd64.
 # Every action is pinned to a full commit SHA (tools/check_workflow_pins.py).
@@ -17,7 +18,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    name: checks of ci.yml
+    uses: ./.github/workflows/ci.yml
+    with:
+      skip_image: true
+    permissions:
+      contents: read
+      actions: write # asked for by the job image-e2e, which is left out here
+
   publish:
+    needs: checks
     name: build, test and publish the image
     runs-on: ubuntu-24.04
     timeout-minutes: 60

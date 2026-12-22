@@ -353,3 +353,18 @@ def test_entities_after_the_limit_in_a_section_are_refused(
     with pytest.raises(MediaError) as caught:
         dxf_to_svg(dxf(*[(0, "HATCH")] * 3))
     assert caught.value.code == "too_complex"
+
+
+@pytest.mark.parametrize("angle", ["1e300", "-1e300", "1e12"])
+@pytest.mark.parametrize("kind", ["ARC", "ELLIPSE"])
+def test_huge_angles_neither_hang_nor_fill_the_memory(kind: str, angle: str) -> None:
+    codes = (50, 51) if kind == "ARC" else (41, 42)
+    for start, end in ((angle, "0"), ("0", angle)):
+        shape = [(0, kind), (10, 0), (20, 0), (11, 1), (21, 0), (40, 1)]
+        svg = dxf_to_svg(dxf(*shape, (codes[0], start), (codes[1], end)))
+        assert svg.count(",") <= 70
+
+
+def test_an_ellipse_with_a_rounded_full_turn_stays_whole() -> None:
+    shape = [(0, "ELLIPSE"), (10, 0), (20, 0), (11, 1), (21, 0), (40, 1), (41, 0)]
+    assert dxf_to_svg(dxf(*shape, (42, "6.2832"))).count(",") == 61

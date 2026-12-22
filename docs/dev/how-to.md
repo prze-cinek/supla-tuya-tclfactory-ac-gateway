@@ -208,7 +208,8 @@ version; a breaking change would need ADR 0004 to be revisited.
    git push origin v0.1.0
    ```
 
-4. `.github/workflows/release.yml` checks that the tag matches the version,
+4. `.github/workflows/release.yml` first runs the checks and browser tests
+   of `ci.yml`, then checks that the tag matches the version,
    is on `main` and has a changelog section, builds the image without cache,
    runs `make e2e` and pushes `ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0` and `:latest`.
    The job summary shows the digest.

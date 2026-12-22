@@ -281,17 +281,27 @@ def _number(values: dict[int, list[str]], code: int, default: float = 0.0, index
     return number if math.isfinite(number) else default
 
 
+def _sweep(start: float, end: float) -> float:
+    """The counter-clockwise angle from ``start`` to ``end``, in (0, 2 pi].
+
+    Never a loop that adds a turn at a time: with a huge angle in the file it
+    would not end.
+    """
+    if end - start >= 2 * math.pi:
+        return 2 * math.pi
+    return (end - start) % (2 * math.pi) or 2 * math.pi
+
+
 def _arc_points(
     cx: float, cy: float, r: float, start: float, end: float
 ) -> list[tuple[float, float]]:
     """Points of a counter-clockwise arc from ``start`` to ``end`` (radians)."""
-    while end <= start:
-        end += 2 * math.pi
-    steps = max(2, math.ceil(math.degrees(end - start) / SEGMENT_DEGREES))
+    sweep = _sweep(start, end)
+    steps = max(2, math.ceil(math.degrees(sweep) / SEGMENT_DEGREES))
     return [
         (
-            cx + r * math.cos(start + (end - start) * i / steps),
-            cy + r * math.sin(start + (end - start) * i / steps),
+            cx + r * math.cos(start + sweep * i / steps),
+            cy + r * math.sin(start + sweep * i / steps),
         )
         for i in range(steps + 1)
     ]
@@ -442,12 +452,11 @@ class _Converter:
         mx, my = n(values, 11), n(values, 21)
         ratio = n(values, 40, 1.0)
         start, end = n(values, 41), n(values, 42, 2 * math.pi)
-        while end <= start:
-            end += 2 * math.pi
-        steps = max(2, math.ceil(math.degrees(end - start) / SEGMENT_DEGREES))
+        sweep = _sweep(start, end)
+        steps = max(2, math.ceil(math.degrees(sweep) / SEGMENT_DEGREES))
         points = []
         for i in range(steps + 1):
-            t = start + (end - start) * i / steps
+            t = start + sweep * i / steps
             points.append(
                 (
                     cx + mx * math.cos(t) - my * ratio * math.sin(t),

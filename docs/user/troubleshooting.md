@@ -25,7 +25,7 @@ The log line with `ERROR` or `WARNING` and the `problems` list of
 | Exit code 78 with a message about `gateway.yaml` | The configuration has an error that stops the gateway; the message names the field and the expected format | Fix `config/gateway.yaml` (indentation, quotes, field names; compare with `docs/user/install.md`), then `docker compose up -d` |
 | The container is not running; `ls -l config/gateway.yaml` shows a folder (`d` at the start) | `docker compose up` ran before the file existed, so Docker created a folder | `docker compose down`, `sudo rmdir config/gateway.yaml`, `cp config/gateway.example.yaml config/gateway.yaml`, edit it, `docker compose up -d` |
 | The container does not start again after a host restart | Compose has no restart policy | `docker compose up -d` |
-| The container is `unhealthy`; `gateway status` shows `supla_process: blocked` | A file in `data/supla/` is damaged or an identity reset was interrupted; the log line names the file | Follow the hint in `gateway status`; usually restore that file or the whole backup (`docs/user/operations.md`), then `docker compose restart` |
+| The container is `unhealthy`; `gateway status` shows `supla_process: blocked` | A file in `data/supla/` is damaged, `identity` is missing after the gateway was registered, or an identity reset was interrupted; the log line names the file | Follow the hint in `gateway status`; usually restore that file or the whole backup (`docs/user/operations.md`), then `docker compose restart` |
 
 <!-- section: devices -->
 ## Air conditioner

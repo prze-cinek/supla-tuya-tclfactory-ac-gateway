@@ -348,14 +348,19 @@ class HistoryStore:
             return int((pages - free) * size)
 
     def prune(self, now_ts: int) -> int:
-        """Drop samples older than the retention, then the oldest days while over the size."""
+        """Drop samples older than the retention, then the oldest days while over the size.
+
+        One run (they come every hour) drops at most one day past the
+        retention: a clock that is wrong for a while cannot delete the whole
+        history.
+        """
         removed = 0
         cutoff = now_ts - self.settings.days * 86400
         with self._lock:
             db = self._conn()
-            removed += db.execute("DELETE FROM samples WHERE ts < ?", (cutoff,)).rowcount
+            removed += self._drop_oldest(db, "samples", cutoff, 86400)
             journal_cutoff = (now_ts - JOURNAL_DAYS * 86400) * 1000
-            removed += db.execute("DELETE FROM events WHERE ts < ?", (journal_cutoff,)).rowcount
+            removed += self._drop_oldest(db, "events", journal_cutoff, 86_400_000)
         while self.size_bytes() > self.settings.max_bytes:
             with self._lock:
                 db = self._conn()
@@ -370,6 +375,14 @@ class HistoryStore:
             with self._lock:
                 self._conn().execute("PRAGMA incremental_vacuum")
         return removed
+
+    @staticmethod
+    def _drop_oldest(db: sqlite3.Connection, table: str, cutoff: int, day: int) -> int:
+        oldest = db.execute(f"SELECT MIN(ts) FROM {table}").fetchone()[0]  # noqa: S608
+        if oldest is None or oldest >= cutoff:
+            return 0
+        limit = min(cutoff, oldest + day)
+        return db.execute(f"DELETE FROM {table} WHERE ts < ?", (limit,)).rowcount  # noqa: S608
 
     def forget(self, device_id: str) -> None:
         """Delete the history of a removed device."""

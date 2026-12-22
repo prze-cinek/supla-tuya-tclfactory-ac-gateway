@@ -218,7 +218,8 @@ ponownego rozpatrzenia ADR 0004.
    git push origin v0.1.0
    ```
 
-4. `.github/workflows/release.yml` sprawdza, czy tag zgadza się z wersją,
+4. `.github/workflows/release.yml` najpierw uruchamia kontrole i testy
+   przeglądarkowe z `ci.yml`, potem sprawdza, czy tag zgadza się z wersją,
    jest na `main` i ma sekcję w changelogu, buduje obraz bez cache,
    uruchamia `make e2e` i wypycha `ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0` oraz `:latest`.
    Podsumowanie joba pokazuje digest.

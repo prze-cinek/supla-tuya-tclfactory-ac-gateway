@@ -63,7 +63,20 @@ StartupResult StartupGuard::Check(ChannelRegistry* registry) const {
     const std::string journal = JoinPath(supla_dir_, state_file::kResetJournal);
     return Block(BlockedReason::kResetInProgress, journal + ": an identity reset did not finish");
   }
-  const IdentityResult identity = IdentityStore(data_dir_).LoadOrCreate(may_create_identity_);
+  IdentityResult identity = IdentityStore(data_dir_).LoadOrCreate(false);
+  if (identity.status == IdentityStatus::kAbsent && may_create_identity_) {
+    // The registry is written only after a registration, so a file with channels means
+    // that the identity was lost. A new one would be a second device in SUPLA Cloud.
+    const RegistryLoad known = registry->Load();
+    if (known.status == RegistryStatus::kCorrupt) {
+      return Block(BlockedReason::kChannelRegistryCorrupt, known.message);
+    }
+    if (!registry->Channels().empty()) {
+      return Block(BlockedReason::kIdentityMissing,
+                   JoinPath(supla_dir_, "identity") + ": missing, but the gateway was registered");
+    }
+    identity = IdentityStore(data_dir_).LoadOrCreate(true);
+  }
   const bool absent = identity.status == IdentityStatus::kAbsent;
   if (!absent && !IsUsable(identity)) {
     return Block(BlockedReason::kIdentityCorrupt, identity.message);

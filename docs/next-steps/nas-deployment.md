@@ -371,20 +371,23 @@ Sprawdzenie: `docker compose config | grep TZ`.
 
 ### 12.4. Stan `blocked`
 
-Gdy plik w `data/supla/` jest uszkodzony albo reset tożsamości nie skończył
+Gdy plik w `data/supla/` jest uszkodzony, brakuje pliku `identity` już
+zarejestrowanej bramki albo reset tożsamości nie skończył
 się, proces SUPLA kończy się kodem 4 i nie jest restartowany. Rdzeń i
 urządzenia działają dalej, ale kontener po ok. 15 s ma stan `unhealthy`
 (przy blokadzie od pierwszego startu dopiero po okresie startowym, ok. 75 s).
 Kontener nie wpada w pętlę restartów.
 
 1. `docker compose logs --tail 100`: linia `ERROR` z nazwą pliku, kodem
-   (`identity_corrupt`, `channel_registry_corrupt`, `reset_in_progress`,
-   `io_error`) i odsyłaczem do tego dokumentu.
+   (`identity_corrupt`, `identity_missing`, `channel_registry_corrupt`,
+   `reset_in_progress`, `io_error`) i odsyłaczem do tego dokumentu.
 2. `docker exec supla-tuya-gateway gateway status --lang pl` pokazuje
    `supla_process: blocked`, powód i instrukcję.
 3. Naprawa: przywróć uszkodzony plik z kopii (punkt 6) albo całą kopię.
-   Bramka nigdy nie nadpisuje uszkodzonego pliku sama. Plik `identity`
-   usuń tylko wtedy, gdy chcesz zarejestrować bramkę jako nowe urządzenie.
+   Bramka nigdy nie nadpisuje uszkodzonego pliku sama i nie tworzy nowej
+   tożsamości, gdy zginął plik `identity` zarejestrowanej bramki
+   (`identity_missing`). Pliki `identity` i `channels-registered.json` usuń
+   (oba) tylko wtedy, gdy chcesz zarejestrować bramkę jako nowe urządzenie.
 4. `docker compose restart`, potem sprawdzenie jak w punkcie 12.1.
 
 ### 12.5. Ponowna rejestracja: `gateway supla-identity reset`

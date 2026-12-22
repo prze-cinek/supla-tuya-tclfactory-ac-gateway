@@ -96,7 +96,9 @@ RUN_DIR_MODE = 0o700
 IDENTITY_FILE = Path("supla") / "identity"
 BLOCKED_REASON_FILE = Path("supla") / "blocked-reason"
 BLOCKED_REASON_MAX_BYTES = 64
-BLOCKED_REASONS = frozenset({"identity_corrupt", "channel_registry_corrupt", "reset_in_progress"})
+BLOCKED_REASONS = frozenset(
+    {"identity_corrupt", "identity_missing", "channel_registry_corrupt", "reset_in_progress"}
+)
 """Codes the SUPLA process writes before exit code 4 (RD-U6-6); anything else is ``unknown``."""
 EXIT_CHANNEL_SET_CHANGED = 3
 EXIT_BLOCKED = 4

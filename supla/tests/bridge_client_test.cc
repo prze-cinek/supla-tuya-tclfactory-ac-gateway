@@ -260,6 +260,20 @@ TEST(BridgeClientTest, SendsHeartbeatsAndSkipsBadLines) {
   EXPECT_TRUE(session.client->Connected());
 }
 
+TEST(BridgeClientTest, AHalfSentLineEndsTheConnection) {
+  Session session;
+  Open(&session, BridgeClientOptions{20, 40});
+  ASSERT_TRUE(Welcomed(&session));
+  // The server does not read: the socket buffer takes only a part of the line.
+  EXPECT_FALSE(session.client->Send(std::string(std::size_t{8} * 1024 * 1024, 'x') + "\n"));
+  EXPECT_FALSE(session.client->Send("{\"glued\":true}\n"));
+  session.client->Iterate(session.now);
+  EXPECT_FALSE(session.client->Connected());
+  EXPECT_FALSE(session.server->Received("glued"));
+  session.server->CloseClient();
+  EXPECT_TRUE(Welcomed(&session));
+}
+
 TEST(BridgeClientTest, ReconnectsAfterTheServerCloses) {
   Session session;
   Open(&session, BridgeClientOptions{20, 40});

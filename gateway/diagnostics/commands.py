@@ -139,6 +139,7 @@ BLOCKED_MESSAGES = {
     code: f"blocked_{code}"
     for code in (
         "identity_corrupt",
+        "identity_missing",
         "channel_registry_corrupt",
         "reset_in_progress",
         "io_error",

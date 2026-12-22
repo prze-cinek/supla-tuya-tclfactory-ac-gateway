@@ -149,6 +149,7 @@ class SseStream:
         self.closed = asyncio.Event()
         self.extra: asyncio.Queue[bytes] = asyncio.Queue()
         self.reason = "open"
+        self._ping_at = clock.monotonic() + PING_S
 
     @property
     def sid(self) -> str | None:
@@ -165,7 +166,7 @@ class SseStream:
             self.extra.put_nowait(data)
 
     def _wait_s(self) -> float:
-        wait = PING_S
+        wait = self._ping_at - self.clock.monotonic()
         if self.session is not None:
             wait = min(wait, self.session.expires_at - self.clock.now().timestamp())
         return max(0.0, wait)
@@ -174,6 +175,7 @@ class SseStream:
         try:
             async with asyncio.timeout(WRITE_STALL_S):
                 await self.response.write(data)
+            self._ping_at = self.clock.monotonic() + PING_S
         except TimeoutError:
             if self.transport is not None:
                 self.transport.abort()
@@ -193,6 +195,10 @@ class SseStream:
                 if self._expired():
                     self.close("expired")
                     break
+                if self.clock.monotonic() >= self._ping_at:
+                    # Counted from the last write: events that this stream leaves out
+                    # (raw values of other devices) must not put the ping off.
+                    await self._write(PING)
                 if next_event is None:
                     next_event = asyncio.ensure_future(anext(self.subscription))
                 if extra is None:
@@ -211,9 +217,6 @@ class SseStream:
                 if next_event in done:
                     finished, next_event = next_event, None
                     await self._send_event(finished)
-                    continue
-                if not self._expired():
-                    await self._write(PING)
         finally:
             pending: list[asyncio.Future[Any] | None] = [next_event, extra, closed]
             for waiting in pending:

@@ -485,11 +485,24 @@ def test_release_workflow_permissions_are_minimal() -> None:
     workflow = _release_workflow()
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
-    assert set(jobs) == {"publish"}
+    assert set(jobs) == {"checks", "publish"}
+    assert jobs["checks"]["permissions"] == {"contents": "read", "actions": "write"}
     assert jobs["publish"]["permissions"] == {"contents": "read", "packages": "write"}
     checkout = jobs["publish"]["steps"][0]
     assert checkout["uses"].startswith("actions/checkout@")
     assert checkout["with"]["persist-credentials"] is False
+
+
+def test_release_workflow_publishes_only_after_the_checks_of_ci() -> None:
+    jobs = _release_workflow()["jobs"]
+    assert jobs["publish"]["needs"] == "checks"
+    assert jobs["checks"]["uses"] == "./.github/workflows/ci.yml"
+    assert jobs["checks"]["with"] == {"skip_image": True}
+    path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml"
+    ci = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert "skip_image" in ci[True]["workflow_call"]["inputs"]
+    left_out = [name for name, job in ci["jobs"].items() if "skip_image" in job.get("if", "")]
+    assert left_out == ["image-e2e"]
 
 
 def test_release_workflow_tests_before_it_pushes() -> None:
