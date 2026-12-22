@@ -15,7 +15,7 @@ utworzy te ścieżki z właścicielem root i bramka nie wystartuje.
 Na hoście, na którym działa bramka:
 
 - komputer x86_64 (amd64) albo 64-bitowy ARM (arm64); `uname -m` wypisuje
-  `x86_64` lub `aarch64`. Obraz arm64 jest od pierwszej wersji po 0.1.26;
+  `x86_64` lub `aarch64`. Obraz arm64 jest od wersji 0.1.27;
 - Docker Engine z wtyczką Compose (działa `docker compose version`);
 - host w tej samej sieci co klimatyzatory (kontener używa
   `network_mode: host`);

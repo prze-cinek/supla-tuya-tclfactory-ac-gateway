@@ -170,7 +170,7 @@ home network. You need:
   or 64-bit ARM processor) or a **computer / mini PC with Linux** (e.g. Ubuntu);
 - an **x86_64 (Intel or AMD)** or **64-bit ARM** processor, for example a
   Raspberry Pi 4 or 5 with a **64-bit** system (`uname -m` prints `x86_64`
-  or `aarch64`). ARM works from the first version after 0.1.26;
+  or `aarch64`). ARM works from version 0.1.27;
 - the computer in the **same network** as the air conditioner (the same
   home network, not a guest network);
 - about 300 MB for the image and some tens of MB for the data.
@@ -226,10 +226,10 @@ following command in this folder.**
 
 Look up the newest version at
 <https://github.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/releases>
-or in `CHANGELOG.md` (the examples use `0.1.26`). Then:
+or in `CHANGELOG.md` (the examples use `0.1.27`). Then:
 
 ```bash
-V=0.1.26
+V=0.1.27
 BASE=https://raw.githubusercontent.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/v$V
 curl -fsSLo docker-compose.yml "$BASE/docker-compose.yml"
 curl -fsSLo .env "$BASE/.env.example"
@@ -279,7 +279,7 @@ Change these lines (leave the others as they are):
 
 ```bash
 # the gateway image from GitHub (the same version as in D2)
-GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.26
+GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.27
 # the panel password: at least 8 characters, make up your own
 GATEWAY_PANEL_PASSWORD=<panel password>
 # the password of the key store: at least 8 characters, not the panel one

@@ -57,6 +57,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Poprawki po przeglądzie projektu: restart SUPLI, harmonogram, odliczanie, połączenie, healthcheck; stałe miejsca funkcji w panelu (poza workflow AI-DLC) | ukończone; testy zielone (Python 1214; C++ 176/176; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.24 (v0.1.24) |
 | Dalsze poprawki po przeglądzie: jednoczesne zmiany urządzeń, historia przy pełnym dysku, długie logi SUPLI, DNS rebinding (poza workflow AI-DLC) | ukończone; testy zielone (Python 1239; C++ 176/176; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.25 (v0.1.25) |
 | Trzecia grupa poprawek po przeglądzie: kopie zapasowe, brak `identity`, zegar historii, DXF, podgląd na żywo, wydania po kontrolach (poza workflow AI-DLC) | ukończone; testy zielone (Python 1254; C++ 178/178; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.26 (v0.1.26) |
+| Obraz arm64 i zrzuty panelu w README (poza workflow AI-DLC) | ukończone; testy zielone (Python 1255; C++ 178/178; panel JS 97; przeglądarka 34; kontener 23 na amd64 i 23 na arm64 w GitHub Actions) | wydanie 0.1.27 (v0.1.27) |
 
 ---
 
@@ -1922,6 +1923,15 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - Podgląd surowych wartości: ping liczony od ostatniego zapisu do klienta.
 - `release.yml` publikuje obraz dopiero po kontrolach z `ci.yml`
   (`workflow_call`).
+
+### Obraz arm64 i zrzuty w README (2026-12-22, wydanie 0.1.27)
+
+- `release.yml` buduje i testuje amd64 i arm64 na maszynach o tej
+  architekturze (`ubuntu-24.04`, `ubuntu-24.04-arm`), wysyła `X.Y.Z-<arch>`,
+  a `X.Y.Z` i `latest` łączą oba obrazy. `ci.yml` sprawdza obie architektury.
+- Na płytce ARM z prawdziwym klimatyzatorem nie sprawdzono
+  (`REQUIRES_PHYSICAL_DEVICE`).
+- Zrzuty panelu (`docs/img/`) powstały na symulowanych urządzeniach.
 
 ## Dokumentacja (poza AI-DLC)
 

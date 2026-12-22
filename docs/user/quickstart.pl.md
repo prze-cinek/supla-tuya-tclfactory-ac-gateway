@@ -168,7 +168,7 @@ domowej. Potrzebujesz:
   AMD albo 64-bitowym ARM) albo **komputer / mini-PC z Linuksem** (np. Ubuntu);
 - procesor **x86_64 (Intel lub AMD)** albo **64-bitowy ARM**, np. Raspberry
   Pi 4 lub 5 z systemem **64-bitowym** (`uname -m` wypisuje `x86_64` lub
-  `aarch64`). ARM działa od pierwszej wersji po 0.1.26;
+  `aarch64`). ARM działa od wersji 0.1.27;
 - komputer w **tej samej sieci** co klimatyzator (ta sama sieć domowa, nie
   sieć gości);
 - około 300 MB miejsca na obraz i kilkadziesiąt MB na dane.
@@ -224,10 +224,10 @@ kolejne polecenia wykonuj w tym katalogu.**
 
 Sprawdź numer najnowszej wersji na
 <https://github.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/releases>
-albo w `CHANGELOG.md` (w przykładach `0.1.26`). Potem:
+albo w `CHANGELOG.md` (w przykładach `0.1.27`). Potem:
 
 ```bash
-V=0.1.26
+V=0.1.27
 BASE=https://raw.githubusercontent.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/v$V
 curl -fsSLo docker-compose.yml "$BASE/docker-compose.yml"
 curl -fsSLo .env "$BASE/.env.example"
@@ -277,7 +277,7 @@ Zmień te linie (pozostałe zostaw bez zmian):
 
 ```bash
 # obraz bramki z GitHuba (ta sama wersja co w D2)
-GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.26
+GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.27
 # hasło panelu: co najmniej 8 znaków, wymyśl własne
 GATEWAY_PANEL_PASSWORD=<hasło panelu>
 # hasło magazynu kluczy klimatyzatorów: co najmniej 8 znaków, inne niż panelu

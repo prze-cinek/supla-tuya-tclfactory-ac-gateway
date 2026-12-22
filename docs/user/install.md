@@ -15,8 +15,7 @@ itself, owned by root, and the gateway does not start.
 On the host that runs the gateway:
 
 - an x86_64 (amd64) or 64-bit ARM (arm64) machine; `uname -m` prints
-  `x86_64` or `aarch64`. The arm64 image comes with the first version after
-  0.1.26;
+  `x86_64` or `aarch64`. The arm64 image exists from version 0.1.27;
 - Docker Engine with the Compose plugin (`docker compose version` works);
 - the host in the same network as the air conditioners (the container uses
   `network_mode: host`);

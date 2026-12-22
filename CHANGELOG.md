@@ -8,6 +8,11 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.27] - 2026-12-22
+
+SUPLA channels and data files do not change; the gateway works as in 0.1.26.
+Roll back: the image of 0.1.26 (amd64 only).
+
 ### Added
 
 - The image is published for arm64 too (64-bit ARM, for example a Raspberry
@@ -15,6 +20,10 @@ SUPLA channels change and how to roll back.
   architectures are built and tested on their own runner before a release.
 - Pictures of the panel in `README.md` and `README.pl.md` (`docs/img/`),
   taken on simulated devices with made-up data.
+
+### Changed
+
+- A push of the image that ghcr.io refuses is tried up to three times.
 
 ## [0.1.26] - 2026-12-22
 
