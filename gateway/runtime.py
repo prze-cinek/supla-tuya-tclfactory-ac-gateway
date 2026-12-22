@@ -57,6 +57,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, TextIO
 
+from gateway import __version__
 from gateway.admin import SOCKET_NAME, AdminServer
 from gateway.backup import PENDING_DIR, apply_pending_restore
 from gateway.bridge import BridgeServer
@@ -80,12 +81,14 @@ from gateway.registry.config import LOG_LEVELS, ConfigError, GatewayConfig, Tran
 from gateway.secrets.env import RUN_SECRETS_DIR
 from gateway.supla_identity import IdentityResetter, TransactionHold
 from gateway.transport.fake import FakeControlServer
+from gateway.updates import UpdateChecker, update_check_enabled
 
 if TYPE_CHECKING:
     from gateway.panel.service import PanelService
 
 LOG = logging.getLogger("gateway.runtime")
 PANEL_SOURCE = "panel"
+UPDATES_SOURCE = "updates"
 PANEL_STOP_S = 2.0
 
 EXIT_OK = 0
@@ -687,7 +690,11 @@ class Gateway:
         self.panel: PanelService | None = None
         self.panel_password = PasswordInput()
         self._undumpable = undumpable
+        self.updates = UpdateChecker(
+            __version__, enabled=update_check_enabled(self.environ)[0], clock=self.clock
+        )
         self._health_task: asyncio.Task[None] | None = None
+        self._update_task: asyncio.Task[None] | None = None
         self._identity_seen = False
         self._identity_task: asyncio.Task[None] | None = None
         self._handlers: list[logging.Handler] = []
@@ -843,16 +850,23 @@ class Gateway:
         self.paths.run_dir.mkdir(mode=RUN_DIR_MODE, parents=True, exist_ok=True)
         os.chmod(self.paths.run_dir, RUN_DIR_MODE)
         core.start()
+        _, problem = update_check_enabled(self.environ)
+        if problem is not None:
+            LOG.warning("update check setting ignored %s", problem)
+        core.report_problem(UPDATES_SOURCE, problem)
         self.bridge = BridgeServer(
             self.paths.bridge_socket,
             core,
             config.command_confirm_s,
             self._on_supla_status,
             on_schedule=core.report_schedule,
+            gateway_version=__version__,
+            check_update=self.updates.check if self.updates.enabled else None,
         )
         await self.bridge.start()
         bridge = self.bridge
         core.bridge_probe = lambda: bridge.connected
+        core.update_probe = lambda: self.updates.info().to_dict()
         overrides = {
             "SUPLA_SERVER": config.supla_server,
             "GATEWAY_LOG_LEVEL": config.log_level,
@@ -888,6 +902,7 @@ class Gateway:
         supervisor.start()
         self.health = HealthWriter(self.paths.health_file, self.clock, self._health_inputs)
         self._health_task = asyncio.create_task(self.health.run())
+        self._update_task = asyncio.create_task(self.updates.run())
         LOG.info(
             "gateway started gateway=%s devices=%d transport=%s",
             config.gateway_id,
@@ -993,8 +1008,9 @@ class Gateway:
         LOG.info("gateway stopping")
         self._remove_signal_handlers()
         await self._stop_panel(config.shutdown_grace_s)
-        if self._health_task is not None:
-            self._health_task.cancel()
+        for task in (self._health_task, self._update_task):
+            if task is not None:
+                task.cancel()
         if self.admin is not None:
             await self.admin.close()
         if self.core is not None:

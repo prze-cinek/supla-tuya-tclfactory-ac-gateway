@@ -76,6 +76,7 @@ Why two processes in one container: ADR 0003. Why C++ for SUPLA: ADR 0002.
 | Diagnostics | `gateway/diagnostics/` | CLI `gateway inspect`, `capture`, `propose-profile`, `validate-profile`, `status` |
 | Observability | `gateway/observability/` | logs with redaction, error log, health file, status board (SUPLA status) |
 | Admin socket | `gateway/admin/` | C5 server for the CLI |
+| UpdateChecker | `gateway/updates.py` | once a day the newest published version from ghcr.io (information for the panel and SUPLA Cloud) |
 
 The local web panel (LocalPanel) comes in unit U7.
 

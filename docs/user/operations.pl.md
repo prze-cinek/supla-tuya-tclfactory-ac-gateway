@@ -145,6 +145,17 @@ docker compose start
 
 Naraz może działać tylko jeden kontener bramki (jedno urządzenie SUPLA).
 
+**Czy jest nowa wersja?** Raz dziennie bramka pyta ghcr.io, gdzie publikowane
+są obrazy, o najnowszą wersję. Panel pokazuje ją na ekranie „Status” (i kropką
+w menu); w SUPLA Cloud kliknij „Sprawdź dostępność aktualizacji” na stronie
+bramki. Pytanie nie zawiera żadnych danych bramki.
+`GATEWAY_UPDATE_CHECK=false` w `.env` wyłącza sprawdzanie, a SUPLA Cloud nie
+pokazuje wtedy przycisków aktualizacji.
+
+Bramka niczego nie instaluje sama. Przycisk „Zaktualizuj firmware” w SUPLA
+Cloud niczego więc nie zmienia, choć SUPLA Cloud pisze, że urządzenie się
+aktualizuje. Zaktualizuj bramkę według kroków poniżej.
+
 1. Zdobądź nowy obraz: `make image` na tej samej maszynie albo
    `make image-export` i `docker load -i gateway-<nowy sha>.tar.gz` na NAS
    (zob. `docs/user/install.pl.md`).

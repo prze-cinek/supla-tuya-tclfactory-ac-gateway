@@ -55,6 +55,12 @@
  * }} DeviceStatus
  * @typedef {{ at: string, scope: string, kind: string, message: string }} RecentError
  * @typedef {{
+ *   state: "available" | "up_to_date" | "unknown" | "error" | "off",
+ *   latest: string | null,
+ *   checked_at: string | null,
+ *   changelog_url: string
+ * }} UpdateStatus
+ * @typedef {{
  *   version?: string,
  *   password_set?: boolean,
  *   panel_mode?: PanelMode,
@@ -64,7 +70,8 @@
  *   supla?: Record<string, string>,
  *   secret_store?: string,
  *   devices?: DeviceStatus[],
- *   recent_errors?: RecentError[]
+ *   recent_errors?: RecentError[],
+ *   update?: UpdateStatus | null
  * }} Status
  *
  * @typedef {{ value: unknown, commandId: string | null }} PendingField

@@ -8,6 +8,7 @@
   "nav.devices": "Devices",
   "nav.diagnostics": "Diagnostics",
   "nav.locked": "(needs a password)",
+  "nav.update": "(a new gateway version is out)",
   "nav.main_label": "Main navigation",
   "nav.bottom_label": "Bottom navigation",
   "nav.more": "More",
@@ -249,6 +250,15 @@
   "status.registration": "Registration: {value}",
   "status.last_error": "Last error: {value}",
   "status.version": "Version {version}",
+  "status.version_title": "Gateway version",
+  "status.update_available": "Version {version} is available",
+  "status.update_up_to_date": "This is the newest version",
+  "status.update_unknown": "Not checked yet for a newer version",
+  "status.update_error": "Checking for a newer version failed. The gateway tries again within an hour.",
+  "status.update_off": "Checking for new versions is switched off (GATEWAY_UPDATE_CHECK=false)",
+  "status.update_how": "How do I update?",
+  "status.update_changes": "What changed (GitHub)",
+  "status.update_checked": "Checked: {time}",
   "status.how_to": "How do I fix it?",
   "status.devices_title": "Air conditioners",
   "status.devices_caption": "State of the air conditioners",
@@ -332,6 +342,8 @@
   "help.yaml.body": "Add the device to the devices section of gateway.yaml: id, name, profile and IP address.\nGive the keys through the environment variables named in device_id_env and local_key_env, or in the secret store.\nRestart the container after the change. Without a panel password, adding devices in the panel is off.",
   "help.supla-reregister.title": "How do I register the gateway in SUPLA again?",
   "help.supla-reregister.body": "Enable registration of new devices in SUPLA Cloud.\nIf the gateway was removed in SUPLA Cloud, remove its identity as the gateway documentation describes and restart the container.\nThe gateway does not register again by itself.",
+  "help.update.title": "How do I update the gateway?",
+  "help.update.body": "You update on the computer that runs the gateway. The panel only tells you about the new version.\nMake a backup first: Diagnostics, the card \"Gateway backup\".\nReady image: in .env set GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:X.Y.Z, where X.Y.Z is the number of the new version. Then run docker compose pull in the folder of the gateway, and after it docker compose up -d.\nImage you build yourself: in the folder of the gateway run git pull, make image and docker compose up -d.\nControl from the panel and SUPLA stops for a dozen seconds or so while the gateway starts. The air conditioners keep running.\nGoing back: put the previous number into GATEWAY_IMAGE and run docker compose up -d again.",
 
   "function.humidity_current": "humidity"
 }

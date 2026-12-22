@@ -68,7 +68,8 @@ add_library(gateway_core STATIC
   src/mode_map.cc
   src/startup_guard.cc
   src/state_files.cc
-  src/supla_platform.cc)
+  src/supla_platform.cc
+  src/update_check.cc)
 target_include_directories(gateway_core PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 target_link_libraries(gateway_core PUBLIC supladevicelib suplalinuxlib nlohmann_json::nlohmann_json)
 target_compile_options(gateway_core PRIVATE -Wall -Wextra -Werror)
@@ -125,7 +126,8 @@ if(GATEWAY_BUILD_TESTS)
     tests/channel_adapters_test.cc
     tests/gateway_dimmer_test.cc
     tests/app_u6_test.cc
-    tests/shutdown_test.cc)
+    tests/shutdown_test.cc
+    tests/update_check_test.cc)
   target_link_libraries(u6_tests PRIVATE gateway_core GTest::gtest_main)
   target_compile_options(u6_tests PRIVATE -Wall -Wextra -Werror)
   gtest_discover_tests(u6_tests TEST_PREFIX "u6_" DISCOVERY_MODE PRE_TEST)

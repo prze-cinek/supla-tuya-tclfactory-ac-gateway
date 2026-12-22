@@ -15,6 +15,8 @@
     {"$ref": "#/$defs/command_result"},
     {"$ref": "#/$defs/supla_status"},
     {"$ref": "#/$defs/schedule"},
+    {"$ref": "#/$defs/check_update"},
+    {"$ref": "#/$defs/update_info"},
     {"$ref": "#/$defs/error"}
   ],
   "$defs": {
@@ -140,6 +142,15 @@
         "type": {"const": "welcome"},
         "session_id": {"type": "string"},
         "version": {"const": 2},
+        "gateway_version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Version of the gateway; SUPLA Cloud shows it as the firmware version."
+        },
+        "update_check": {
+          "type": "boolean",
+          "description": "true: check_update is answered, so SUPLA Cloud may offer the update check. Missing or false: the check is off."
+        },
         "timeouts": {
           "type": "object",
           "required": ["command_confirm_s", "heartbeat_interval_s", "heartbeat_timeout_s"],
@@ -268,6 +279,27 @@
           "maxItems": 7,
           "items": {"type": "string", "pattern": "^[0-4]{96}$"}
         }
+      }
+    },
+    "check_update": {
+      "type": "object",
+      "required": ["v", "type"],
+      "description": "SUPLA process -> gateway: somebody clicked the update check in SUPLA Cloud. Answered with update_info.",
+      "properties": {
+        "v": {"const": 2},
+        "type": {"const": "check_update"}
+      }
+    },
+    "update_info": {
+      "type": "object",
+      "required": ["v", "type", "result"],
+      "description": "Gateway -> SUPLA process: the answer to check_update. version (the newest published one) and url (its changes) only with available. Information only: nothing is installed.",
+      "properties": {
+        "v": {"const": 2},
+        "type": {"const": "update_info"},
+        "result": {"enum": ["available", "up_to_date", "error"]},
+        "version": {"type": "string", "minLength": 1, "maxLength": 20},
+        "url": {"type": "string", "minLength": 1, "maxLength": 100}
       }
     },
     "error": {

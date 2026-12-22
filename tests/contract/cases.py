@@ -70,11 +70,18 @@ PARSED_KEYS = frozenset(
         "swing",
         "features",
         "reserved",
+        "gateway_version",
+        "update_check",
+        "update_result",
+        "version",
+        "url",
     }
 )
 """What the C++ runner can read back from ``BridgeMessage`` (first device for a snapshot
 or ``device_added``; U6 adds ``extra_channels``, the extra functions and ``reserved``)."""
-SUPLA_BUILT = frozenset({"hello", "heartbeat", "command", "supla_status", "schedule"})
+SUPLA_BUILT = frozenset(
+    {"hello", "heartbeat", "command", "supla_status", "schedule", "check_update"}
+)
 """Messages the C++ client builds today (BR5.6)."""
 
 

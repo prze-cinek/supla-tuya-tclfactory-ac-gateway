@@ -45,6 +45,7 @@
 #include "log.h"
 #include "startup_guard.h"
 #include "state_files.h"
+#include "update_check.h"
 
 namespace gateway {
 
@@ -99,6 +100,11 @@ class SuplaPlatform {
   virtual std::unique_ptr<ExtraChannelPort> CreateExtra(const ExtraChannel& spec,
                                                         int channel_number,
                                                         std::uint8_t subdevice_id) = 0;
+  // Before Begin(): the version SUPLA Cloud shows, and whether it may offer the update check.
+  virtual void SetGateway(const std::string& version, bool update_check) = 0;
+  // True once after somebody clicked the update check in SUPLA Cloud.
+  virtual bool TakeUpdateQuestion() = 0;
+  virtual void AnswerUpdate(const UpdateAnswer& answer) = 0;
   virtual bool Begin(const Identity& identity, const std::string& server,
                      const std::string& email) = 0;
   virtual void Iterate() = 0;

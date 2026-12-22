@@ -1,7 +1,7 @@
 // S4 StatusScreen (BR8.5, BR1.2, BR2.6, BR6.6): panel security, SUPLA Cloud,
 // devices with notes, recent errors. GET /status on entry and every 30 s.
 
-import { h, icon, render, timeText } from "../components/dom.js";
+import { dayTimeText, h, icon, render, timeText } from "../components/dom.js";
 import { warningText } from "../components/shell.js";
 import { dataTable } from "../components/table.js";
 import { segment } from "../services/api.js";
@@ -61,7 +61,6 @@ function suplaCard(ctx, status) {
     ),
     supla.registration ? h("p", { text: i18n.t("status.registration", { value: i18n.value("registration", supla.registration) }) }) : null,
     supla.last_error ? h("p", { text: i18n.t("status.last_error", { value: supla.last_error }) }) : null,
-    h("p", { text: i18n.t("status.version", { version: status.version ?? "-" }) }),
     hint
       ? h(
           "div",
@@ -71,6 +70,51 @@ function suplaCard(ctx, status) {
           h("a", { href: "#/help/supla-reregister", class: "banner-link", text: i18n.t("status.how_to") }),
         )
       : null,
+  );
+}
+
+/**
+ * The version that runs and whether a newer one is published. Information
+ * only: the new image is started on the computer of the gateway.
+ * @param {AppContext} ctx
+ * @param {Status} status
+ */
+function versionCard(ctx, status) {
+  const { i18n } = ctx;
+  const update = status.update;
+  const available = update?.state === "available";
+  const checked = dayTimeText(update?.checked_at, i18n.lang);
+  return h(
+    "section",
+    { class: "card", "data-testid": "version-card", "aria-labelledby": "status-version-title" },
+    h("h2", { id: "status-version-title", text: i18n.t("status.version_title") }),
+    h("p", { text: i18n.t("status.version", { version: status.version ?? "-" }) }),
+    update
+      ? h(
+          "p",
+          { class: "status-line", "data-state": update.state === "up_to_date" ? "online" : null, "data-testid": "update-state" },
+          available
+            ? h("span", { class: "badge badge-info", text: i18n.t("status.update_available", { version: update.latest ?? "" }) })
+            : [
+                icon(update.state === "up_to_date" ? "circle-check" : "info-circle"),
+                h("span", { text: i18n.t(`status.update_${update.state}`) }),
+              ],
+        )
+      : null,
+    available
+      ? h(
+          "p",
+          { class: "update-links" },
+          h("a", { href: "#/help/update", text: i18n.t("status.update_how") }),
+          h("a", {
+            href: update.changelog_url,
+            target: "_blank",
+            rel: "noopener noreferrer",
+            text: i18n.t("status.update_changes"),
+          }),
+        )
+      : null,
+    checked ? h("p", { class: "field-hint", text: i18n.t("status.update_checked", { time: checked }) }) : null,
   );
 }
 
@@ -227,6 +271,7 @@ export function createStatusScreen(ctx) {
       render(content, () => [
         securityCard(ctx, state),
         status ? suplaCard(ctx, status) : null,
+        status ? versionCard(ctx, status) : null,
         status
           ? h(
               "section",

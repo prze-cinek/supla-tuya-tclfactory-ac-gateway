@@ -76,6 +76,7 @@ ADR 0002.
 | Diagnostics | `gateway/diagnostics/` | CLI `gateway inspect`, `capture`, `propose-profile`, `validate-profile`, `status` |
 | Observability | `gateway/observability/` | logi z redagowaniem, dziennik błędów, plik zdrowia, tablica statusu (status SUPLI) |
 | Socket administracyjny | `gateway/admin/` | serwer C5 dla CLI |
+| UpdateChecker | `gateway/updates.py` | raz dziennie najnowsza opublikowana wersja z ghcr.io (informacja dla panelu i SUPLA Cloud) |
 
 Lokalny panel webowy (LocalPanel) dochodzi w jednostce U7.
 

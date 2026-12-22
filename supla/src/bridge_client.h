@@ -107,6 +107,7 @@ enum class MessageType {
   kDeviceRemoved,
   kStateUpdate,
   kCommandResult,
+  kUpdateInfo,
   kError,
   kOther
 };
@@ -119,6 +120,8 @@ struct BridgeMessage {
   double command_confirm_s = 10;
   double heartbeat_interval_s = 5;
   double heartbeat_timeout_s = 15;
+  std::string gateway_version;  // empty when the gateway did not say it
+  bool update_check = false;
   // snapshot; device_added (one device)
   std::vector<DeviceEntry> devices;
   // device_removed
@@ -131,6 +134,10 @@ struct BridgeMessage {
   std::int64_t state_revision = 0;
   std::string command_id;
   std::string status;
+  // update_info
+  std::string update_result;
+  std::string version;
+  std::string url;
   // error
   std::string code;
   std::string text;
@@ -146,6 +153,7 @@ std::string CommandMessage(const std::string& command_id, const std::string& dev
 std::string SuplaStatusMessage(const std::string& cloud_connection, const std::string& registration,
                                const std::string& last_error);
 std::string ScheduleMessage(const std::string& device_id, const ScheduleView& schedule);
+std::string CheckUpdateMessage();
 
 // Splits a byte stream into lines; a line longer than the limit is dropped and reported once.
 class LineBuffer {

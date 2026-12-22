@@ -49,6 +49,7 @@ from gateway.state.model import (
     UnknownDeviceError,
     nest_state,
 )
+from gateway.updates import UpdateInfo
 from gateway.validation import load_schema, validate
 
 CASES = load_cases()
@@ -244,6 +245,12 @@ async def run_gateway_case(case_path: Path, socket_path: Path) -> None:
     case = load_case(case_path)
     timeouts = load_timeouts()
     core = CaseCore.from_setup(case.setup)
+    update = case.setup.get("update")
+
+    async def answer() -> UpdateInfo:
+        assert update is not None
+        return UpdateInfo(update["state"], case.setup["gateway_version"], update["latest"])
+
     server = BridgeServer(
         socket_path,
         core,
@@ -253,6 +260,8 @@ async def run_gateway_case(case_path: Path, socket_path: Path) -> None:
         on_schedule=lambda device_id, schedule: core.statuses.append(
             {"device_id": device_id, **schedule}
         ),
+        gateway_version=case.setup.get("gateway_version"),
+        check_update=answer if update is not None else None,
     )
     await server.start()
     peer = await Peer.open(socket_path)

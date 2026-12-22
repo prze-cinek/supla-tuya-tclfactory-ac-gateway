@@ -398,6 +398,18 @@ button:disabled,
   height: 18px;
 }
 
+/* A newer version is published: a dot on "Status" (with a text for screen readers). */
+.nav-link {
+  position: relative;
+}
+
+.nav-news {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent-cool);
+}
+
 .prefs {
   display: flex;
   flex-wrap: wrap;
@@ -1740,6 +1752,12 @@ button:disabled,
   gap: var(--space-2);
 }
 
+.update-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
 .status-line[data-state="online"] .icon {
   color: var(--success);
 }
@@ -2383,6 +2401,12 @@ button:disabled,
 
   .bottom-nav ul {
     justify-content: space-around;
+  }
+
+  .bottom-nav .nav-news {
+    position: absolute;
+    top: 6px;
+    left: calc(50% + 12px);
   }
 
   .bottom-nav .nav-link {

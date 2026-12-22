@@ -72,6 +72,11 @@ struct PlatformRecord {
   // Called by PrepareForShutdown (a test saves a GatewayConfig there).
   std::function<bool()> on_shutdown;
   std::vector<std::string> details;
+  std::string version;
+  std::string version_at_begin;
+  bool update_check = false;
+  bool update_question = false;
+  std::vector<UpdateAnswer> update_answers;
 };
 
 // Like GatewayHvac: in schedule mode the confirmed state is not applied.
@@ -159,9 +164,18 @@ class FakePlatform : public SuplaPlatform {
     state.subdevice_id = subdevice_id;
     return std::make_unique<FakeExtra>(&state);
   }
+  void SetGateway(const std::string& version, bool update_check) override {
+    record_->version = version;
+    record_->update_check = update_check;
+  }
+  bool TakeUpdateQuestion() override { return std::exchange(record_->update_question, false); }
+  void AnswerUpdate(const UpdateAnswer& answer) override {
+    record_->update_answers.push_back(answer);
+  }
   bool Begin(const Identity& identity, const std::string& server,
              const std::string& email) override {
     record_->began = true;
+    record_->version_at_begin = record_->version;
     ++record_->begins;
     record_->begin_server = server;
     record_->begin_email = email;

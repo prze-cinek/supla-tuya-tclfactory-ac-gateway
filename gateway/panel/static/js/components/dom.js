@@ -142,3 +142,17 @@ export function timeText(iso, lang, seconds = false) {
     second: seconds ? "2-digit" : undefined,
   });
 }
+
+/**
+ * The local day and time of an ISO timestamp (`22 gru, 12:04`), or `null`.
+ * @param {string | null | undefined} iso
+ * @param {string} lang
+ * @returns {string | null}
+ */
+export function dayTimeText(iso, lang) {
+  const date = new Date(iso ?? "");
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return date.toLocaleString(lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}

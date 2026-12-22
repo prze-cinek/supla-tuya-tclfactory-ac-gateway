@@ -20,8 +20,8 @@ the only source of truth for device state (ADR 0006).
 
 | Direction | Messages |
 |---|---|
-| SUPLA process to gateway | `hello`, `heartbeat`, `command`, `supla_status`, `schedule` |
-| gateway to SUPLA process | `welcome`, `heartbeat`, `snapshot`, `device_added`, `device_removed`, `state_update`, `command_result`, `error` |
+| SUPLA process to gateway | `hello`, `heartbeat`, `command`, `supla_status`, `schedule`, `check_update` |
+| gateway to SUPLA process | `welcome`, `heartbeat`, `snapshot`, `device_added`, `device_removed`, `state_update`, `command_result`, `update_info`, `error` |
 
 <!-- section: transport -->
 ## Transport and framing
@@ -92,7 +92,7 @@ stateDiagram-v2
     Connected --> Closed: hello without v2 / unsupported_version
     Connected --> Closed: no hello for 15 s, or EOF
     Connected --> Connected: other message or bad line / error
-    Ready --> Ready: heartbeat, command, supla_status, schedule, bad line / error
+    Ready --> Ready: heartbeat, command, supla_status, schedule, check_update, bad line / error
     Ready --> Closed: no heartbeat for 15 s, or EOF
     Closed --> [*]
 ```
@@ -165,6 +165,9 @@ Gateway to SUPLA process, the answer to a valid `hello`.
 `version` is the chosen version (always 2). `timeouts` gives the limits the
 SUPLA process uses: `command_confirm_s` (from `gateway.yaml`, 10 s by
 default), `heartbeat_interval_s` (5 s) and `heartbeat_timeout_s` (15 s).
+Optional: `gateway_version` (SUPLA Cloud shows it as the firmware version)
+and `update_check` (`true`: the gateway answers `check_update`, so SUPLA
+Cloud may show its update buttons).
 
 <!-- section: msg-heartbeat -->
 ## `heartbeat`
@@ -345,6 +348,35 @@ seconds), and again after a new bridge session.
 The gateway keeps the last schedule of each device in memory only and never
 writes anything back: the schedule is changed in the SUPLA app. A schedule
 without 7 days of 96 quarters is rejected (`malformed_json`).
+
+<!-- section: msg-check_update -->
+## `check_update`
+
+SUPLA process to gateway: somebody clicked "Check available updates" on the
+page of the gateway in SUPLA Cloud.
+
+```json
+{"v": 2, "type": "check_update"}
+```
+
+The gateway asks ghcr.io for the newest version (not more often than once a
+minute) and answers with one `update_info`. The SUPLA process waits 12 s and
+then reports an error to SUPLA Cloud.
+
+<!-- section: msg-update_info -->
+## `update_info`
+
+Gateway to SUPLA process, the answer to `check_update`.
+
+```json
+{"v": 2, "type": "update_info", "result": "available", "version": "0.2.0",
+ "url": "https://example.invalid/changes"}
+```
+
+`result` is `available`, `up_to_date` or `error`; `version` and `url` (the
+list of changes) come only with `available`. It is information only: a
+request to install an update is refused in the SUPLA process
+(`supla/src/update_check.cc`), because a container cannot replace itself.
 
 <!-- section: msg-error -->
 ## `error`

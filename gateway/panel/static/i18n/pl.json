@@ -8,6 +8,7 @@
   "nav.devices": "Urządzenia",
   "nav.diagnostics": "Diagnostyka",
   "nav.locked": "(wymaga hasła)",
+  "nav.update": "(jest nowa wersja bramki)",
   "nav.main_label": "Nawigacja główna",
   "nav.bottom_label": "Nawigacja dolna",
   "nav.more": "Więcej",
@@ -249,6 +250,15 @@
   "status.registration": "Rejestracja: {value}",
   "status.last_error": "Ostatni błąd: {value}",
   "status.version": "Wersja {version}",
+  "status.version_title": "Wersja bramki",
+  "status.update_available": "Dostępna wersja {version}",
+  "status.update_up_to_date": "To najnowsza wersja",
+  "status.update_unknown": "Jeszcze nie sprawdzono, czy jest nowsza wersja",
+  "status.update_error": "Nie udało się sprawdzić, czy jest nowsza wersja. Bramka spróbuje ponownie w ciągu godziny.",
+  "status.update_off": "Sprawdzanie nowych wersji jest wyłączone (GATEWAY_UPDATE_CHECK=false)",
+  "status.update_how": "Jak zaktualizować?",
+  "status.update_changes": "Co się zmieniło (GitHub)",
+  "status.update_checked": "Sprawdzono: {time}",
   "status.how_to": "Jak to naprawić?",
   "status.devices_title": "Klimatyzatory",
   "status.devices_caption": "Stan klimatyzatorów",
@@ -332,6 +342,8 @@
   "help.yaml.body": "Dopisz urządzenie w sekcji devices pliku gateway.yaml: identyfikator, nazwę, profil i adres IP.\nKlucze podaj przez zmienne środowiskowe wskazane w device_id_env i local_key_env albo w magazynie sekretów.\nPo zmianie zrestartuj kontener. Bez hasła panelu dodawanie urządzeń w panelu jest wyłączone.",
   "help.supla-reregister.title": "Jak ponownie zarejestrować bramkę w SUPLA?",
   "help.supla-reregister.body": "W SUPLA Cloud włącz rejestrację nowych urządzeń.\nJeśli bramka została usunięta w SUPLA Cloud, usuń jej tożsamość według dokumentacji bramki i zrestartuj kontener.\nBramka nie rejestruje się ponownie sama.",
+  "help.update.title": "Jak zaktualizować bramkę?",
+  "help.update.body": "Aktualizację robisz na komputerze, na którym działa bramka. Panel tylko informuje o nowej wersji.\nNajpierw zrób kopię: Diagnostyka, karta „Kopia zapasowa bramki”.\nGotowy obraz: w pliku .env ustaw GATEWAY_IMAGE=ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:X.Y.Z, gdzie X.Y.Z to numer nowej wersji. Potem w katalogu bramki uruchom docker compose pull, a następnie docker compose up -d.\nObraz budowany samodzielnie: w katalogu bramki uruchom git pull, make image i docker compose up -d.\nSterowanie z panelu i SUPLI nie działa przez kilkanaście sekund, gdy bramka startuje. Klimatyzatory pracują dalej.\nPowrót: ustaw w GATEWAY_IMAGE poprzedni numer i jeszcze raz uruchom docker compose up -d.",
 
   "function.humidity_current": "wilgotność"
 }

@@ -1,12 +1,12 @@
 // Help pages inside the panel (work without internet): password, keys, yaml,
-// supla-reregister. Paragraphs come from the translation files.
+// supla-reregister, update. Paragraphs come from the translation files.
 
 import { h, icon } from "../components/dom.js";
 
 /** @typedef {import("../context.js").AppContext} AppContext */
 /** @typedef {import("../context.js").Screen} Screen */
 
-export const HELP_TOPICS = Object.freeze(["password", "keys", "yaml", "supla-reregister"]);
+export const HELP_TOPICS = Object.freeze(["password", "keys", "yaml", "supla-reregister", "update"]);
 
 /**
  * @param {AppContext} ctx

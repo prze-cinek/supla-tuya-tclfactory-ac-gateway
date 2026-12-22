@@ -197,6 +197,8 @@ json BuiltByClient(const json& message) {
     }
     schedule.days = message.at("days").get<std::vector<std::string>>();
     line = ScheduleMessage(message.at("device_id").get<std::string>(), schedule);
+  } else if (type == "check_update") {
+    line = CheckUpdateMessage();
   } else {
     line = HelloMessage();
   }
@@ -269,6 +271,8 @@ json View(const BridgeMessage& message) {
       view["command_confirm_s"] = message.command_confirm_s;
       view["heartbeat_interval_s"] = message.heartbeat_interval_s;
       view["heartbeat_timeout_s"] = message.heartbeat_timeout_s;
+      view["gateway_version"] = message.gateway_version;
+      view["update_check"] = message.update_check;
       break;
     case MessageType::kSnapshot:
     case MessageType::kDeviceAdded:
@@ -293,6 +297,13 @@ json View(const BridgeMessage& message) {
       view["status"] = message.status;
       view["has_state"] = message.has_state;
       PutState(&view, message.state);
+      break;
+    case MessageType::kUpdateInfo:
+      view["update_result"] = message.update_result;
+      if (!message.version.empty()) {
+        view["version"] = message.version;
+        view["url"] = message.url;
+      }
       break;
     case MessageType::kError:
       view["code"] = message.code;

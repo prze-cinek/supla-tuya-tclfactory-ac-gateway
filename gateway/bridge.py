@@ -40,7 +40,7 @@ import os
 import socket
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -65,6 +65,7 @@ from gateway.state.model import (
     UnknownDeviceError,
     nest_state,
 )
+from gateway.updates import AVAILABLE, CHANGELOG_URL, ERROR, UP_TO_DATE, UpdateInfo
 from gateway.validation import load_schema, validate
 
 LOG = logging.getLogger("gateway.bridge")
@@ -76,11 +77,15 @@ READ_CHUNK = 64 * 1024
 HEARTBEAT_INTERVAL_S = 5.0
 HEARTBEAT_TIMEOUT_S = 15.0
 RESULT_MARGIN_S = 1.0
-INCOMING_TYPES = frozenset({"hello", "heartbeat", "command", "supla_status", "schedule"})
+INCOMING_TYPES = frozenset(
+    {"hello", "heartbeat", "command", "supla_status", "schedule", "check_update"}
+)
 
 SuplaStatusHandler = Callable[[dict[str, Any]], None]
 ScheduleHandler = Callable[[str, dict[str, Any]], None]
 """``(device_id, {enabled, programs, days})`` of a ``schedule`` message (read only)."""
+
+CheckUpdate = Callable[[], Awaitable[UpdateInfo]]
 
 
 class BridgeCore(Protocol):
@@ -215,12 +220,17 @@ class BridgeServer:
         on_supla_status: SuplaStatusHandler | None = None,
         heartbeat: tuple[float, float] = (HEARTBEAT_INTERVAL_S, HEARTBEAT_TIMEOUT_S),
         on_schedule: ScheduleHandler | None = None,
+        gateway_version: str | None = None,
+        check_update: CheckUpdate | None = None,
     ) -> None:
         self.path = path
         self.core = core
         self.command_confirm_s = command_confirm_s
         self.on_supla_status = on_supla_status
         self.on_schedule = on_schedule
+        self.gateway_version = gateway_version
+        self.check_update = check_update
+        """``None``: the check is off, SUPLA Cloud shows no update buttons."""
         self.heartbeat_interval_s, self.heartbeat_timeout_s = heartbeat
         self.sessions: dict[str, BridgeSession] = {}
         self.last_heartbeat: float | None = None
@@ -343,6 +353,8 @@ class BridgeServer:
             self._command(session, message)
         elif message_type == "schedule":
             self._schedule(message)
+        elif message_type == "check_update":
+            self._start(session, self._answer_update(session))
         else:
             self._supla_status(message)
 
@@ -363,19 +375,22 @@ class BridgeServer:
         session.client = str(message["client"])
         session.last_heartbeat = self.last_heartbeat = time.monotonic()
         LOG.info("bridge hello session=%s client=%s", session.session_id, session.client)
-        session.send(
-            {
-                "v": PROTOCOL_VERSION,
-                "type": "welcome",
-                "session_id": session.session_id,
-                "version": PROTOCOL_VERSION,
-                "timeouts": {
-                    "command_confirm_s": self.command_confirm_s,
-                    "heartbeat_interval_s": self.heartbeat_interval_s,
-                    "heartbeat_timeout_s": self.heartbeat_timeout_s,
-                },
-            }
-        )
+        welcome: dict[str, Any] = {
+            "v": PROTOCOL_VERSION,
+            "type": "welcome",
+            "session_id": session.session_id,
+            "version": PROTOCOL_VERSION,
+            "timeouts": {
+                "command_confirm_s": self.command_confirm_s,
+                "heartbeat_interval_s": self.heartbeat_interval_s,
+                "heartbeat_timeout_s": self.heartbeat_timeout_s,
+            },
+        }
+        if self.gateway_version is not None:
+            welcome["gateway_version"] = self.gateway_version
+        if self.check_update is not None:
+            welcome["update_check"] = True
+        session.send(welcome)
         session.send({"v": PROTOCOL_VERSION, "type": "snapshot", "devices": self._snapshot()})
 
     def _snapshot(self) -> list[dict[str, Any]]:
@@ -384,9 +399,23 @@ class BridgeServer:
         return [view.bridge_entry() for view in views if view.on_bridge]
 
     def _command(self, session: BridgeSession, message: dict[str, Any]) -> None:
-        task = asyncio.create_task(self._run_command(session, message))
+        self._start(session, self._run_command(session, message))
+
+    @staticmethod
+    def _start(session: BridgeSession, work: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.create_task(work)
         session.tasks.add(task)
         task.add_done_callback(session.tasks.discard)
+
+    async def _answer_update(self, session: BridgeSession) -> None:
+        """``check_update``: ask for the newest version now; anything unclear is ``error``."""
+        info = await self.check_update() if self.check_update is not None else None
+        message: dict[str, Any] = {"v": PROTOCOL_VERSION, "type": "update_info", "result": ERROR}
+        if info is not None and info.state == AVAILABLE and info.latest is not None:
+            message |= {"result": AVAILABLE, "version": info.latest, "url": CHANGELOG_URL}
+        elif info is not None and info.state == UP_TO_DATE:
+            message["result"] = UP_TO_DATE
+        session.send(message)
 
     async def _run_command(self, session: BridgeSession, message: dict[str, Any]) -> None:
         device_id = str(message["device_id"])

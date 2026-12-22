@@ -20,8 +20,8 @@ swojego połączenia. Bramka jest jedynym źródłem prawdy o stanie urządzeń
 
 | Kierunek | Wiadomości |
 |---|---|
-| proces SUPLA do bramki | `hello`, `heartbeat`, `command`, `supla_status`, `schedule` |
-| bramka do procesu SUPLA | `welcome`, `heartbeat`, `snapshot`, `device_added`, `device_removed`, `state_update`, `command_result`, `error` |
+| proces SUPLA do bramki | `hello`, `heartbeat`, `command`, `supla_status`, `schedule`, `check_update` |
+| bramka do procesu SUPLA | `welcome`, `heartbeat`, `snapshot`, `device_added`, `device_removed`, `state_update`, `command_result`, `update_info`, `error` |
 
 <!-- section: transport -->
 ## Transport i ramka
@@ -91,7 +91,7 @@ stateDiagram-v2
     Connected --> Closed: hello bez v2 / unsupported_version
     Connected --> Closed: brak hello 15 s albo EOF
     Connected --> Connected: inna wiadomosc albo zla linia / error
-    Ready --> Ready: heartbeat, command, supla_status, schedule, zla linia / error
+    Ready --> Ready: heartbeat, command, supla_status, schedule, check_update, zla linia / error
     Ready --> Closed: brak heartbeatu 15 s albo EOF
     Closed --> [*]
 ```
@@ -165,6 +165,9 @@ Bramka do procesu SUPLA, odpowiedź na poprawne `hello`.
 `version` to wybrana wersja (zawsze 2). `timeouts` podaje limity, których
 używa proces SUPLA: `command_confirm_s` (z `gateway.yaml`, domyślnie 10 s),
 `heartbeat_interval_s` (5 s) i `heartbeat_timeout_s` (15 s).
+Opcjonalne: `gateway_version` (SUPLA Cloud pokazuje ją jako wersję firmware)
+i `update_check` (`true`: bramka odpowiada na `check_update`, więc SUPLA
+Cloud może pokazać przyciski aktualizacji).
 
 <!-- section: msg-heartbeat -->
 ## `heartbeat`
@@ -343,6 +346,35 @@ po nowej sesji mostka.
 Bramka trzyma ostatni harmonogram każdego urządzenia tylko w pamięci i nic
 nie zapisuje z powrotem: harmonogram zmienia się w aplikacji SUPLA.
 Harmonogram bez 7 dni po 96 kwadransów jest odrzucany (`malformed_json`).
+
+<!-- section: msg-check_update -->
+## `check_update`
+
+Proces SUPLA do bramki: ktoś kliknął „Sprawdź dostępność aktualizacji” na
+stronie bramki w SUPLA Cloud.
+
+```json
+{"v": 2, "type": "check_update"}
+```
+
+Bramka pyta ghcr.io o najnowszą wersję (nie częściej niż raz na minutę) i
+odpowiada jednym `update_info`. Proces SUPLA czeka 12 s, a potem zgłasza błąd
+do SUPLA Cloud.
+
+<!-- section: msg-update_info -->
+## `update_info`
+
+Bramka do procesu SUPLA, odpowiedź na `check_update`.
+
+```json
+{"v": 2, "type": "update_info", "result": "available", "version": "0.2.0",
+ "url": "https://example.invalid/changes"}
+```
+
+`result` to `available`, `up_to_date` albo `error`; `version` i `url` (lista
+zmian) są tylko przy `available`. To sama informacja: prośbę o instalację
+proces SUPLA odrzuca (`supla/src/update_check.cc`), bo kontener nie może
+podmienić sam siebie.
 
 <!-- section: msg-error -->
 ## `error`

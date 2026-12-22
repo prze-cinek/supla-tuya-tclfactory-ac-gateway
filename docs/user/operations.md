@@ -148,6 +148,17 @@ docker compose start
 
 Only one gateway container may run at a time (one SUPLA device).
 
+**Is there a new version?** Once a day the gateway asks ghcr.io, where the
+images are published, for the newest version. The panel shows it on "Status"
+(and with a dot in the menu); in SUPLA Cloud click "Check available updates"
+on the page of the gateway. The question carries no data of the gateway.
+`GATEWAY_UPDATE_CHECK=false` in `.env` switches it off, and SUPLA Cloud then
+shows no update buttons.
+
+The gateway does not install anything by itself. "Perform firmware update"
+in SUPLA Cloud therefore changes nothing, although SUPLA Cloud says that the
+device is updating. Update with the steps below.
+
 1. Get the new image: `make image` on the same machine, or `make image-export`
    and `docker load -i gateway-<new sha>.tar.gz` on the NAS (see
    `docs/user/install.md`).

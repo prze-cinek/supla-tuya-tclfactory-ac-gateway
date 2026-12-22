@@ -114,6 +114,8 @@ EXAMPLES: list[dict[str, Any]] = [
         "programs": [{"id": 1, "mode": "heat", "heat": 21.0, "cool": None}],
         "days": ["0" * 24 + "1" * 64 + "0" * 8] * 7,
     },
+    {"v": 2, "type": "check_update"},
+    {"v": 2, "type": "update_info", "result": "available", "version": "0.2.0", "url": "https://x"},
     {"v": 2, "type": "error", "code": "unknown_type", "message": "send hello first"},
 ]
 

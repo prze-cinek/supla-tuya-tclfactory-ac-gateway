@@ -224,6 +224,8 @@ std::optional<BridgeMessage> ParseMessage(const std::string& line, std::string* 
       result.command_confirm_s = message.at("timeouts").at("command_confirm_s").get<double>();
       result.heartbeat_interval_s = message.at("timeouts").at("heartbeat_interval_s").get<double>();
       result.heartbeat_timeout_s = message.at("timeouts").at("heartbeat_timeout_s").get<double>();
+      result.gateway_version = message.value("gateway_version", "");
+      result.update_check = message.value("update_check", false);
     } else if (type == "heartbeat") {
       result.type = MessageType::kHeartbeat;
     } else if (type == "snapshot") {
@@ -261,6 +263,11 @@ std::optional<BridgeMessage> ParseMessage(const std::string& line, std::string* 
         result.state = StateFromJson(message["state"]);
         result.has_state = true;
       }
+    } else if (type == "update_info") {
+      result.type = MessageType::kUpdateInfo;
+      result.update_result = message.at("result").get<std::string>();
+      result.version = message.value("version", "");
+      result.url = message.value("url", "");
     } else if (type == "error") {
       result.type = MessageType::kError;
       result.code = message.at("code").get<std::string>();
@@ -332,6 +339,8 @@ std::string ScheduleMessage(const std::string& device_id, const ScheduleView& sc
                {"programs", programs},
                {"days", schedule.days}});
 }
+
+std::string CheckUpdateMessage() { return Line({{"v", kVersion}, {"type", "check_update"}}); }
 
 void LineBuffer::Append(const char* data, std::size_t size) {
   buffer_.append(data, size);

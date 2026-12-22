@@ -24,6 +24,9 @@ class SuplaDevicePlatform : public SuplaPlatform {
                                                      std::uint8_t subdevice_id) override;
   std::unique_ptr<ExtraChannelPort> CreateExtra(const ExtraChannel& spec, int channel_number,
                                                 std::uint8_t subdevice_id) override;
+  void SetGateway(const std::string& version, bool update_check) override;
+  bool TakeUpdateQuestion() override;
+  void AnswerUpdate(const UpdateAnswer& answer) override;
   bool Begin(const Identity& identity, const std::string& server,
              const std::string& email) override;
   void Iterate() override;

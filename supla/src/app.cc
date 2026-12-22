@@ -203,6 +203,9 @@ void GatewayApp::Iterate(std::uint64_t now_ms) {
   }
   if (began_ && !frozen_) {
     platform_->Iterate();
+    if (platform_->TakeUpdateQuestion() && !bridge_.Send(CheckUpdateMessage())) {
+      platform_->AnswerUpdate({"error", "", ""});
+    }
     const CloudStatus status = WithConflict(StatusFromCode(platform_->Status()));
     if (status.registration != "registered") {
       for (auto& [id, device] : devices_) {
@@ -307,6 +310,9 @@ void GatewayApp::OnMessage(const BridgeMessage& message) {
   switch (message.type) {
     case MessageType::kWelcome:
       command_wait_ms_ = static_cast<std::uint64_t>((message.command_confirm_s + 2.0) * 1000.0);
+      if (!began_) {
+        platform_->SetGateway(message.gateway_version, message.update_check);
+      }
       break;
     case MessageType::kSnapshot:
       if (!channels_created_) {
@@ -329,6 +335,9 @@ void GatewayApp::OnMessage(const BridgeMessage& message) {
       break;
     case MessageType::kCommandResult:
       FinishCommand(message);
+      break;
+    case MessageType::kUpdateInfo:
+      platform_->AnswerUpdate({message.update_result, message.version, message.url});
       break;
     case MessageType::kError:
       Log(Level::kWarning, kModule, "bridge error code=" + message.code + " " + message.text);

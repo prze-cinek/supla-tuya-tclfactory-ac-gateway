@@ -85,6 +85,8 @@ class GatewayStatus:
     secret_store_reason: str | None = None
     problems: Sequence[str] = field(default_factory=tuple)
     abandoned_threads: int = 0
+    update: Mapping[str, Any] | None = None
+    """``state``, ``latest``, ``checked_at``, ``changelog_url`` (gateway/updates.py)."""
 
     def to_dict(self, redaction: RedactionList) -> dict[str, Any]:
         document = asdict(self)
@@ -129,6 +131,7 @@ class StatusBoard:
         secret_store_reason: str | None = None,
         problems: Sequence[str] = (),
         supla_process: Mapping[str, Any] | None = None,
+        update: Mapping[str, Any] | None = None,
     ) -> GatewayStatus:
         supla = dict(self.supla)
         supla.update(supla_process or {})
@@ -140,6 +143,7 @@ class StatusBoard:
             devices=tuple(devices),
             effective_config=effective_config,
             secret_store_reason=secret_store_reason,
+            update=update,
             problems=tuple(problems),
             abandoned_threads=sum(device.abandoned_threads for device in devices),
         )

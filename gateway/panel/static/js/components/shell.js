@@ -45,7 +45,7 @@ export function versionText(version) {
  */
 function createNav(ctx, label, testid) {
   const { i18n } = ctx;
-  /** @type {{ link: HTMLAnchorElement, lock: HTMLElement, route: string, locked: boolean }[]} */
+  /** @type {{ link: HTMLAnchorElement, lock: HTMLElement, news: HTMLElement, route: string, locked: boolean }[]} */
   const links = [];
   const list = h("ul");
   for (const item of NAV_ITEMS) {
@@ -55,14 +55,20 @@ function createNav(ctx, label, testid) {
       icon("lock"),
       h("span", { class: "sr-only", text: i18n.t("nav.locked") }),
     );
+    const news = h(
+      "span",
+      { class: "nav-news", hidden: true, "data-testid": `${testid}-news` },
+      h("span", { class: "sr-only", text: i18n.t("nav.update") }),
+    );
     const link = h(
       "a",
       { href: item.route, class: "nav-link", "data-testid": `${testid}-${item.testid}` },
       icon(item.icon),
       h("span", { class: "nav-text", text: i18n.t(item.key) }),
       lock,
+      item.route === "#/status" ? news : null,
     );
-    links.push({ link, lock, route: item.route, locked: item.locked });
+    links.push({ link, lock, news, route: item.route, locked: item.locked });
     list.append(h("li", {}, link));
   }
   const el = h("nav", { class: testid, "aria-label": label, "data-testid": testid }, list);
@@ -71,8 +77,9 @@ function createNav(ctx, label, testid) {
     /**
      * @param {string} route
      * @param {boolean} passwordSet
+     * @param {boolean} updateAvailable
      */
-    update(route, passwordSet) {
+    update(route, passwordSet, updateAvailable) {
       for (const item of links) {
         const active =
           item.route === "#/" ? route === "#/" || route.startsWith("#/device/") : route.startsWith(item.route);
@@ -82,6 +89,7 @@ function createNav(ctx, label, testid) {
           item.link.removeAttribute("aria-current");
         }
         toggleAttr(item.lock, "hidden", !(item.locked && !passwordSet));
+        toggleAttr(item.news, "hidden", !updateAvailable);
       }
     },
   };
@@ -279,8 +287,9 @@ export function createShell(ctx) {
      */
     update(state, route) {
       const passwordSet = state.mode === "protected";
-      mainNav.update(route, passwordSet);
-      bottomNav.update(route, passwordSet);
+      const updateAvailable = state.status?.update?.state === "available";
+      mainNav.update(route, passwordSet, updateAvailable);
+      bottomNav.update(route, passwordSet, updateAvailable);
       lang.update(state.prefs.lang);
       unit.update(state.prefs.unit);
       theme.update(state.prefs.theme);

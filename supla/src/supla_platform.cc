@@ -50,6 +50,24 @@ std::unique_ptr<ExtraChannelPort> SuplaDevicePlatform::CreateExtra(const ExtraCh
 // storage here) and commits GatewayConfig, also without an earlier begin().
 bool SuplaDevicePlatform::PrepareForShutdown() { return SuplaDevice.prepareForShutdown(); }
 
+void SuplaDevicePlatform::SetGateway(const std::string& version, bool update_check) {
+  if (!version.empty()) {
+    SuplaDevice.setSwVersion(version.c_str());
+  }
+  if (update_check) {
+    SuplaDevice.setSwUpdateFactory(CreateUpdateCheck);
+    // Only the flag: setAutomaticFirmwareUpdateSupported() would also show the
+    // automatic update policy, which this gateway does not have.
+    SuplaDevice.addFlags(SUPLA_DEVICE_FLAG_AUTOMATIC_FIRMWARE_UPDATE_SUPPORTED);
+  }
+}
+
+bool SuplaDevicePlatform::TakeUpdateQuestion() { return GlobalUpdateMailbox().TakeQuestion(); }
+
+void SuplaDevicePlatform::AnswerUpdate(const UpdateAnswer& answer) {
+  GlobalUpdateMailbox().Answer(answer);
+}
+
 bool SuplaDevicePlatform::Begin(const Identity& identity, const std::string& server,
                                 const std::string& email) {
   network_ = std::make_unique<Supla::LinuxNetwork>();

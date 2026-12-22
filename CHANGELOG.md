@@ -8,6 +8,18 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- The gateway checks once a day whether a newer version is published and
+  shows it on "Status" in the panel, with a dot in the menu, the list of
+  changes and update steps. In SUPLA Cloud, "Check available updates" on the
+  page of the gateway gives the same answer. Nothing is installed by itself.
+  `GATEWAY_UPDATE_CHECK=false` switches the check off.
+
+### Changed
+
+- SUPLA Cloud shows the version of the gateway as the firmware version.
+
 ## [0.1.28] - 2026-12-22
 
 The SUPLA channels stay the same; the thermostats get a new temperature range
