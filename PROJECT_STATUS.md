@@ -59,6 +59,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Trzecia grupa poprawek po przeglądzie: kopie zapasowe, brak `identity`, zegar historii, DXF, podgląd na żywo, wydania po kontrolach (poza workflow AI-DLC) | ukończone; testy zielone (Python 1254; C++ 178/178; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.26 (v0.1.26) |
 | Obraz arm64 i zrzuty panelu w README (poza workflow AI-DLC) | ukończone; testy zielone (Python 1255; C++ 178/178; panel JS 97; przeglądarka 34; kontener 23 na amd64 i 23 na arm64 w GitHub Actions) | wydanie 0.1.27 (v0.1.27) |
 | Zakres temperatur w SUPLI z profilu, szukanie urządzeń 3.5, sprzątanie obrazów na ghcr.io (poza workflow AI-DLC) | ukończone; testy zielone (Python 1270; C++ 182/182; panel JS 97; przeglądarka 34; kontener 23) | wydanie 0.1.28 (v0.1.28) |
+| Informacja o nowej wersji w panelu i w SUPLA Cloud (poza workflow AI-DLC) | ukończone; testy zielone (Python 1292; C++ 190/190; panel JS 97; przeglądarka 40; kontener 23) | wydanie 0.1.29 (v0.1.29) |
 
 ---
 
@@ -1948,6 +1949,20 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   (`tools/prune_images.py`).
 - `UNVERIFIED`: zakres i harmonogram w aplikacji SUPLA, szukanie urządzenia
   3.5 w prawdziwej sieci, pierwsze sprzątanie obrazów.
+
+### Informacja o nowej wersji (2026-12-22, wydanie 0.1.29)
+
+- `gateway/updates.py`: minutę po starcie, a potem raz dziennie (po błędzie co
+  godzinę) lista wersji obrazu z ghcr.io, bez logowania i bez danych bramki.
+  `GATEWAY_UPDATE_CHECK=false` wyłącza sprawdzanie.
+- Panel: karta „Wersja bramki” na ekranie Status, kropka w menu, pomoc „Jak
+  zaktualizować bramkę?”.
+- SUPLA Cloud: `check_update` / `update_info` w C3 i
+  `supla/src/update_check.cc`. Ustawiana jest tylko flaga urządzenia, bez
+  polityki aktualizacji; protokół zostaje w wersji 27. „Zaktualizuj firmware”
+  w SUPLA Cloud jest odrzucane.
+- Niesprawdzone na żywo: przyciski na stronie bramki w SUPLA Cloud.
+- Etap 2 (aktualizacja przyciskiem przez pomocnika na NAS-ie): niezaczęty.
 
 ## Dokumentacja (poza AI-DLC)
 

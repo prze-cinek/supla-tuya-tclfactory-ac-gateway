@@ -8,6 +8,11 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.29] - 2026-12-22
+
+SUPLA channels and data files do not change. New: one request a day to
+ghcr.io, see below. Roll back: the image of 0.1.28.
+
 ### Added
 
 - The gateway checks once a day whether a newer version is published and
