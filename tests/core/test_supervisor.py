@@ -37,7 +37,12 @@ from gateway.state.model import (
 from gateway.state.statesync import DeviceSpec, StateSync, SyncSettings
 from gateway.state.tracker import AUTH_HINT, HUNG_HINT, Backoff, ConnectionTracker
 from gateway.state.watchdog import AbandonedThreads
-from gateway.transport.base import TransportAuthError, TransportError, TransportTimeoutError
+from gateway.transport.base import (
+    TransportAuthError,
+    TransportError,
+    TransportNotSentError,
+    TransportTimeoutError,
+)
 
 PROFILE = ProfileLibrary().get("test-sim-ac")
 NO_JITTER = Backoff(initial_s=1.0, max_s=300.0, jitter=0.0)
@@ -173,6 +178,14 @@ def test_backoff_grows_with_jitter_up_to_the_maximum() -> None:
     )
 
 
+def test_backoff_survives_weeks_without_the_device() -> None:
+    # 2.0 ** 1024 raises OverflowError: at 300 s an attempt that is about 3.5 days.
+    tracker = ConnectionTracker("d", NO_JITTER, FixedRandom(), 0.0)
+    delays = [tracker.failed(float(n), ErrorKind.NETWORK) for n in range(5000)]
+    assert set(delays[-4900:]) == {300.0}
+    assert tracker.reconnect_attempt == 5000
+
+
 def test_offline_after_30_s_without_three_failures() -> None:
     tracker = ConnectionTracker("d", NO_JITTER, FixedRandom(), 100.0)
     tracker.succeeded()
@@ -279,6 +292,117 @@ async def test_s7_dropped_connection_backs_off_and_resyncs(clock: FakeClock) -> 
         ConnectionState.ONLINE,
     ]
     assert retries[1] > retries[0]
+    await gateway.stop()
+
+
+async def test_device_back_after_weeks_is_connected_again(clock: FakeClock) -> None:
+    gateway = await start_gateway(
+        clock, ["salon"], settings(), {"salon": fail_with(TransportTimeoutError("no answer"))}
+    )
+    transport = gateway.transport("salon")
+    tracker = gateway.sync._devices["salon"].tracker
+    assert tracker is not None
+    tracker.reconnect_attempt = 1023  # what 3.5 days of attempts leave behind
+    for _ in range(4):
+        await tick(clock, 300.0)
+    assert tracker.reconnect_attempt > 1024
+    transport.failure = None
+    await tick(clock, 300.0)
+    await wait_for(lambda: gateway.sync.connection_states()["salon"] == "online")
+    await gateway.stop()
+
+
+async def test_lost_connection_is_renewed_without_a_command(clock: FakeClock) -> None:
+    gateway = await start_gateway(clock, ["salon"], settings())
+    await wait_for(lambda: gateway.sync.connection_states()["salon"] == "online")
+    transport = gateway.transport("salon")
+    transport.drop()
+    await tick(clock, 1.0)  # the first backoff, not the next periodic read
+    await wait_for(lambda: transport.call_names().count("connect") == 2)
+    await settle()
+    assert transport.connected
+    assert set(gateway.connection_events("salon")) == {ConnectionState.ONLINE}
+    await gateway.stop()
+
+
+async def test_connection_that_keeps_dropping_is_not_renewed_every_second(
+    clock: FakeClock,
+) -> None:
+    gateway = await start_gateway(clock, ["salon"], settings(poll_interval_s=60.0))
+    await wait_for(lambda: gateway.sync.connection_states()["salon"] == "online")
+    transport = gateway.transport("salon")
+    for _ in range(300):
+        if transport.connected:
+            transport.drop()
+        await tick(clock, 1.0)
+    assert 5 <= transport.call_names().count("connect") <= 15  # not 150
+    if transport.connected:
+        transport.drop()
+    await settle()
+    before = transport.call_names().count("connect")
+    command_id = await gateway.sync.submit_command("salon", {"power": True})
+    for _ in range(3):
+        await tick(clock, 0.6)  # a command does not wait for the pause to end
+    await wait_for(lambda: transport.call_names().count("connect") == before + 1)
+    await settle()
+    assert (await gateway.sync.wait_result(command_id)).status is CommandStatus.CONFIRMED
+    await gateway.stop()
+
+
+async def test_write_that_found_no_connection_is_sent_after_the_reconnect(
+    clock: FakeClock,
+) -> None:
+    gateway = await start_gateway(clock, ["salon"], settings())
+    await wait_for(lambda: gateway.sync.connection_states()["salon"] == "online")
+    transport = gateway.transport("salon")
+    transport.failure = TransportNotSentError("connection lost: disconnected")
+    command_id = await gateway.sync.submit_command("salon", {"power": True})
+    await tick(clock, 0.3)
+    await wait_for(lambda: transport.call_names().count("write_dps") == 1)
+    transport.failure = None
+    await tick(clock, 1.0)
+    await wait_for(lambda: transport.writes == [{"1": True}])
+    await settle()
+    assert (await gateway.sync.wait_result(command_id)).status is CommandStatus.CONFIRMED
+    assert transport.dps["1"] is True
+    await gateway.stop()
+
+
+@pytest.mark.parametrize("error", [TransportTimeoutError("no answer"), TransportError("reset")])
+async def test_write_that_may_have_arrived_is_never_repeated(
+    clock: FakeClock, error: TransportError
+) -> None:
+    gateway = await start_gateway(clock, ["salon"], settings())
+    await wait_for(lambda: gateway.sync.connection_states()["salon"] == "online")
+    transport = gateway.transport("salon")
+    transport.failure = error
+    await gateway.sync.submit_command("salon", {"power": True})
+    await tick(clock, 0.3)
+    await wait_for(lambda: transport.call_names().count("write_dps") == 1)
+    transport.failure = None
+    for _ in range(12):
+        await tick(clock, 1.0)
+    assert transport.call_names().count("write_dps") == 1
+    await gateway.stop()
+
+
+async def test_unsent_write_is_not_sent_after_its_deadline(clock: FakeClock) -> None:
+    gateway = await start_gateway(clock, ["salon"], settings(command_confirm_s=2.0))
+    await wait_for(lambda: gateway.sync.connection_states()["salon"] == "online")
+    transport = gateway.transport("salon")
+    transport.failure = TransportNotSentError("connection lost: disconnected")
+    command_id = await gateway.sync.submit_command("salon", {"power": True})
+    await tick(clock, 0.3)
+    await wait_for(lambda: transport.call_names().count("write_dps") == 1)
+    await tick(clock, 1.0)
+    await wait_for(lambda: transport.call_names().count("connect") == 2)
+    await tick(clock, 1.5)  # past the deadline, before the third attempt
+    transport.failure = None
+    for _ in range(5):
+        await tick(clock, 1.0)
+    assert gateway.sync.connection_states()["salon"] == "online"
+    assert (await gateway.sync.wait_result(command_id)).status is CommandStatus.TIMEOUT
+    assert transport.writes == []
     await gateway.stop()
 
 

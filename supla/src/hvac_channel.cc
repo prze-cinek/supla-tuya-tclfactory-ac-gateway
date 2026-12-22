@@ -3,8 +3,11 @@
 
 #include <supla/channels/channel.h>
 #include <supla/clock/clock.h>
+#include <supla/storage/config.h>
+#include <supla/storage/storage.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <optional>
@@ -16,6 +19,8 @@ namespace gateway {
 namespace {
 
 constexpr double kCentidegrees = 100.0;
+constexpr const char* kScheduleKey = "gw_sched_on";
+constexpr std::uint32_t kScheduleSaveDelayMs = 1000;
 
 bool IsOff(int mode) { return mode == SUPLA_HVAC_MODE_OFF || mode == SUPLA_HVAC_MODE_NOT_SET; }
 
@@ -210,7 +215,26 @@ void GatewayHvac::Apply(const HvacSettings& settings) {
   if (isWeeklyScheduleEnabled()) {
     return;  // setTargetMode(mode, false) would switch the schedule off (BR3.3)
   }
+  // applyNewRuntimeSettings ends a countdown ("cool for one hour"), so the
+  // confirmation of the very command that started it must not go through it.
+  if (isCountdownEnabled() && settings.mode == getMode()) {
+    setTemperatureSetpointHeat(settings.heat);
+    setTemperatureSetpointCool(settings.cool);
+    return;
+  }
+  const bool resumes_schedule = CountdownResumesSchedule();
+  const time_t ends = getCountDownTimerEnds();
+  const THVACValue restore = getCountdownRestoreValue();
   applyNewRuntimeSettings(settings.mode, settings.heat, settings.cool);
+  if (resumes_schedule) {  // another mode ends a countdown, but never the schedule behind it
+    setExternalCountdownTimer(ends, restore);
+    getChannel()->setHvacFlagCountdownTimer(true);
+  }
+}
+
+bool GatewayHvac::CountdownResumesSchedule() {
+  return isCountdownEnabled() &&
+         getCountdownRestoreValue().Mode == SUPLA_HVAC_MODE_CMD_WEEKLY_SCHEDULE;
 }
 
 HvacSettings GatewayHvac::Read() {
@@ -231,6 +255,37 @@ void GatewayHvac::SetOnline(bool online) {
 
 void GatewayHvac::SetCaption(const std::string& caption) {
   getChannel()->setInitialCaption(caption.c_str());
+}
+
+void GatewayHvac::onLoadConfig(SuplaDeviceClass* device) {
+  HvacBase::onLoadConfig(device);
+  auto* config = Supla::Storage::ConfigInstance();
+  if (config == nullptr) {
+    return;
+  }
+  std::array<char, SUPLA_CONFIG_MAX_KEY_SIZE> key{};
+  generateKey(key.data(), kScheduleKey);
+  std::uint8_t enabled = 0;
+  schedule_saved_ = config->getUInt8(key.data(), &enabled) && enabled == 1;
+  if (schedule_saved_) {
+    setWeeklyScheduleEnabled(true);  // onInit then applies the current program
+  }
+}
+
+void GatewayHvac::iterateAlways() {
+  HvacBase::iterateAlways();
+  // A countdown is not kept over a restart; the schedule it returns to is.
+  const bool enabled = isWeeklyScheduleEnabled() || CountdownResumesSchedule();
+  auto* config = Supla::Storage::ConfigInstance();
+  if (enabled == schedule_saved_ || config == nullptr) {
+    return;
+  }
+  std::array<char, SUPLA_CONFIG_MAX_KEY_SIZE> key{};
+  generateKey(key.data(), kScheduleKey);
+  if (config->setUInt8(key.data(), enabled ? 1 : 0)) {
+    schedule_saved_ = enabled;
+    config->saveWithDelay(kScheduleSaveDelayMs);
+  }
 }
 
 bool GatewayHvac::ScheduleEnabled() { return isWeeklyScheduleEnabled(); }

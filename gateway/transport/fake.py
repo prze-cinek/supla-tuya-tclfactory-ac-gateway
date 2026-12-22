@@ -37,8 +37,9 @@ from gateway.transport.base import (
     Dps,
     HealthResult,
     OnChange,
+    OnLost,
     TransportAuthError,
-    TransportError,
+    TransportNotSentError,
     TransportTimeoutError,
 )
 
@@ -132,7 +133,7 @@ class FakeTuyaTransport:
     def _check_connected(self) -> None:
         self._check_failure()
         if not self._connected:
-            raise TransportError("not connected")
+            raise TransportNotSentError("not connected")
 
     def connect(self) -> None:
         with self._lock:
@@ -200,7 +201,7 @@ class FakeTuyaTransport:
             return HealthResult(False, None, None, "network")
         return HealthResult(True, 0.0, SIMULATED_PROTOCOL, None)
 
-    def start_monitoring(self, on_change: OnChange) -> None:
+    def start_monitoring(self, on_change: OnChange, on_lost: OnLost | None = None) -> None:
         with self._lock:
             self._check_connected()
             self._on_change = on_change

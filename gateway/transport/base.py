@@ -19,6 +19,7 @@ Dps = dict[str, Any]
 """Raw datapoints; the key is the DP number as a string."""
 
 OnChange = Callable[[Dps], None]
+OnLost = Callable[[], None]
 
 DEVICE_HASH_PREFIX = "dev-"
 DEVICE_HASH_LENGTH = 8
@@ -37,6 +38,14 @@ def device_hash(tuya_device_id: str) -> str:
 
 class TransportError(Exception):
     """No connection, a dropped connection or a malformed answer."""
+
+
+class TransportNotSentError(TransportError):
+    """There was no connection when the call began, so nothing reached the device.
+
+    The only error after which a write may be repeated without the risk of
+    applying it twice.
+    """
 
 
 class TransportAuthError(TransportError):
@@ -91,7 +100,12 @@ class TuyaTransport(Protocol):
 
     def health_check(self) -> HealthResult: ...
 
-    def start_monitoring(self, on_change: OnChange) -> None: ...
+    def start_monitoring(self, on_change: OnChange, on_lost: OnLost | None = None) -> None:
+        """Report DPS changes; ``on_lost`` runs once when the connection is gone.
+
+        Both callbacks run on the monitoring thread and must not block.
+        """
+        ...
 
     def stop_monitoring(self) -> None: ...
 

@@ -120,6 +120,7 @@ if(GATEWAY_BUILD_TESTS)
     tests/channel_registry_test.cc
     tests/mode_map_test.cc
     tests/gateway_hvac_test.cc
+    tests/hvac_restart_test.cc
     tests/command_deduper_test.cc
     tests/channel_adapters_test.cc
     tests/gateway_dimmer_test.cc

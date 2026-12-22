@@ -132,6 +132,13 @@ Kanał termostatu obsługuje harmonogram tygodniowy SUPLI.
   „Harmonogram SUPLA”): czy działa, program teraz i cały tydzień. Panel tylko
   pokazuje harmonogram; zmienisz go w aplikacji SUPLA. Pojawia się po
   połączeniu bramki z SUPLA Cloud.
+- Odliczanie („chłodź przez godzinę”) kończy się po czasie albo wcześniej,
+  gdy pilot wyłączy urządzenie lub zmieni tryb. Odliczanie ustawione w czasie
+  działania harmonogramu zawsze wraca do harmonogramu. Restart bramki kończy
+  odliczanie: urządzenie zostaje wtedy w bieżącym stanie albo, jeśli
+  harmonogram był włączony, wraca do niego.
+- Harmonogram zostaje włączony po restarcie bramki. Temperatura zmieniona
+  tylko do następnego programu wraca wtedy do programu.
 - Działanie na prawdziwym klimatyzatorze jest `UNVERIFIED`.
 
 <!-- section: modes -->

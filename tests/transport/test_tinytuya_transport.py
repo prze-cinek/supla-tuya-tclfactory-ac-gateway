@@ -19,7 +19,12 @@ import pytest
 
 from gateway.observability.redaction import RedactionList
 from gateway.transport import tinytuya as transport_module
-from gateway.transport.base import TransportAuthError, TransportError, TransportTimeoutError
+from gateway.transport.base import (
+    TransportAuthError,
+    TransportError,
+    TransportNotSentError,
+    TransportTimeoutError,
+)
 from gateway.transport.tinytuya import TinyTuyaTransport
 from gateway.transport.tinytuya_adapter import (
     SUSPECTED_HINT,
@@ -351,6 +356,25 @@ def test_dropped_connection_and_silence_end_monitoring(
     with pytest.raises(TransportError, match="connection lost"):
         transport.read_status()
     transport.disconnect()
+
+
+def test_lost_connection_is_reported_once_and_the_write_was_not_sent(
+    server33: FakeTuyaServer,
+) -> None:
+    transport, _ = make_transport(server33, version="3.3")
+    transport.connect()
+    lost: list[str] = []
+    transport.start_monitoring(lambda _: None, lambda: lost.append("lost"))
+    before = dict(server33.dps)
+    server33.drop_connections()
+    wait_until(lambda: bool(lost))
+    with pytest.raises(TransportNotSentError, match="connection lost"):
+        transport.write_dps({"1": True})
+    with pytest.raises(TransportNotSentError, match="not connected"):
+        transport.write_dps({"1": True})
+    assert server33.dps == before
+    transport.disconnect()
+    assert lost == ["lost"]
 
 
 def test_nfr2_11_supervisor_waits_for_the_lock_at_most_1_2_s(server33: FakeTuyaServer) -> None:

@@ -53,8 +53,10 @@ from gateway.transport.base import (
     Dps,
     HealthResult,
     OnChange,
+    OnLost,
     TransportAuthError,
     TransportError,
+    TransportNotSentError,
     TransportTimeoutError,
 )
 from gateway.transport.discovery import discover
@@ -134,6 +136,7 @@ class TinyTuyaTransport:
         self._lost: str | None = None
         self._latency_ms: float | None = None
         self._on_change: OnChange | None = None
+        self._on_lost: OnLost | None = None
         self._monitor: threading.Thread | None = None
         self._stop = threading.Event()
 
@@ -161,7 +164,7 @@ class TinyTuyaTransport:
         if self._lost is not None:
             reason, self._lost = self._lost, None
             self.connected = False
-            raise TransportError(f"connection lost: {reason}")
+            raise TransportNotSentError(f"connection lost: {reason}")
 
     def _report(self, result: Classified) -> None:
         self.last_error_code = result.code
@@ -263,7 +266,7 @@ class TinyTuyaTransport:
     def _require_connected(self) -> None:
         self._raise_lost()
         if not self.connected:
-            raise TransportError("not connected")
+            raise TransportNotSentError("not connected")
 
     # --- reads and writes ---------------------------------------------------------------
 
@@ -295,9 +298,10 @@ class TinyTuyaTransport:
 
     # --- monitoring ---------------------------------------------------------------------
 
-    def start_monitoring(self, on_change: OnChange) -> None:
+    def start_monitoring(self, on_change: OnChange, on_lost: OnLost | None = None) -> None:
         self._require_connected()
         self._on_change = on_change
+        self._on_lost = on_lost
         if self._monitor is not None and self._monitor.is_alive():
             return
         self._stop = threading.Event()
@@ -316,6 +320,7 @@ class TinyTuyaTransport:
             monitor.join(STOP_WAIT_S)
         self._monitor = None
         self._on_change = None
+        self._on_lost = None
 
     def _run_monitor(self, stop: threading.Event) -> None:
         last_frame = last_beat = time.monotonic()
@@ -389,6 +394,13 @@ class TinyTuyaTransport:
         self._lost = reason
         self._last_kind = ResultKind.NETWORK
         LOG.warning("transport error device=%s kind=network code=%s", self.name, reason)
+        callback = self._on_lost
+        if callback is None or self.abandoned:
+            return
+        try:
+            callback()
+        except Exception:  # like on_change: the monitoring thread ends in order
+            LOG.warning("on_lost callback failed device=%s", self.name, exc_info=True)
 
     def _end_monitor(self, reason: str) -> None:
         with self._lock:
@@ -402,6 +414,7 @@ class TinyTuyaTransport:
         self.abandoned = True
         self._stop.set()
         self._on_change = None
+        self._on_lost = None
         with contextlib.suppress(Exception):
             self._device.set_reconnect(False)
             self._device.shutdown()

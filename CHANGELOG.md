@@ -8,6 +8,43 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+SUPLA channels do not change. `data/supla/config.json` gets one new key per
+thermostat (`<channel>_gw_sched_on`), which older versions ignore. After this
+update check the weekly schedule in the SUPLA app once: 0.1.23 did not save
+that it was on. Roll back: the image of 0.1.23.
+
+### Fixed
+
+- A start of the SUPLA process while an air conditioner was running sent it
+  `auto` at 23 C. The library gives a channel without a mode its default
+  one; the confirmed state is now applied again right after the start.
+- An air conditioner that was away for about 3.5 days was never connected
+  again until a restart of the gateway (overflow in the reconnect backoff).
+- The weekly schedule of SUPLA stays on after a restart of the gateway or of
+  the SUPLA process. Until now the restart switched the channel to manual
+  mode.
+- A countdown set in SUPLA ("cool for one hour") ended as soon as the air
+  conditioner confirmed the command, so nothing happened after the hour. It
+  now goes on until its end, or until another mode is set outside SUPLA.
+  It is not kept over a restart; the weekly schedule behind it is.
+- The first command after the connection to an air conditioner had dropped
+  was lost, and the unit looked online for up to 60 s. The gateway now
+  reconnects as soon as it notices the drop, and sends a command once more
+  only when it is certain that nothing reached the unit.
+- `gateway health`, which Docker runs every 5 s, takes about 0.02 s of CPU
+  time instead of 0.9 s (measured on the development computer). It no longer
+  loads the whole program, and the image contains compiled Python modules
+  (about 15 MB more on disk).
+
+### Changed
+
+- Panel S3: a function has one fixed card, order, icon and control for every
+  profile (`FEATURES` in `device.js`), no longer chosen by how the unit
+  stores it. Gentle wind and quiet of `AC-like-Teta` are now switches in
+  "Functions", like on `AC-like-Fresh`; read-only states there go two in a
+  row on a wide screen. The commands, SUPLA channels and
+  data files do not change. The rule is in the Kiro steering files.
+
 ## [0.1.23] - 2026-12-21
 
 Anti-mould and gentle wind of the Teta profile from a capture session.

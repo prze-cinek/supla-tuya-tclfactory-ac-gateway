@@ -26,9 +26,10 @@ from typing import Any
 import pytest
 
 from gateway.core import CorePaths, CoreRuntime, NewDevice
+from gateway.healthcheck import main_health
 from gateway.observability.errors import ErrorLog
 from gateway.observability.redaction import RedactionList
-from gateway.runtime import Gateway, RuntimePaths, main_health
+from gateway.runtime import Gateway, RuntimePaths
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STAND_IN = REPO_ROOT / "tests" / "fixtures" / "fake_supla_process.py"

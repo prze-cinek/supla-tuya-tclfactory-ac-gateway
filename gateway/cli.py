@@ -59,9 +59,10 @@ from gateway.diagnostics.messages import LANGUAGES, Messages, resolve_language
 from gateway.diagnostics.proposal import ProposeOptions, run_propose
 from gateway.diagnostics.testwrite import run_test_write
 from gateway.diagnostics.validate import run_validate
+from gateway.healthcheck import main_health
 from gateway.observability.logs import install_library_log_redaction
 from gateway.observability.redaction import RedactionList
-from gateway.runtime import RuntimePaths, main_health, run_gateway
+from gateway.runtime import RuntimePaths, run_gateway
 
 ContextFactory = Callable[[Messages, RedactionList, Mapping[str, str]], CliContext]
 DISCOVER_DEFAULT_S = 10.0

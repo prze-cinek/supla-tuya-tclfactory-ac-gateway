@@ -5,7 +5,8 @@ failure with its kind, time passing, a hung call) with the time from an
 injected clock, and returns the new state and the delay of the next attempt.
 Randomness for the jitter is injected too, so tests are deterministic.
 
-- Backoff: attempt ``n`` waits ``min(max_s, initial_s * 2**(n-1)) * (1 + U(-jitter, +jitter))``.
+- Backoff: attempt ``n`` waits ``min(max_s, initial_s * 2**(n-1)) * (1 + U(-jitter, +jitter))``;
+  the exponent is capped, so a device away for weeks keeps being retried.
 - Offline threshold: 3 failures in a row, or 30 s since ``disconnected_since``
   (the start of the supervisor, or the first failure after a drop). Until
   then the state stays ``connecting`` at start and ``online`` after a drop.
@@ -32,6 +33,9 @@ class Backoff:
     initial_s: float = 1.0
     max_s: float = 300.0
     jitter: float = 0.2
+
+
+MAX_BACKOFF_EXPONENT = 32
 
 
 class ConnectionTracker:
@@ -112,7 +116,8 @@ class ConnectionTracker:
     # --- helpers -------------------------------------------------------------------
 
     def delay(self, attempt: int) -> float:
-        base = min(self.backoff.max_s, self.backoff.initial_s * 2.0 ** (attempt - 1))
+        exponent = min(attempt - 1, MAX_BACKOFF_EXPONENT)  # 2.0**1024 raises OverflowError
+        base = min(self.backoff.max_s, self.backoff.initial_s * 2.0**exponent)
         jitter = self.random.uniform(-self.backoff.jitter, self.backoff.jitter)
         return max(base * (1 + jitter), 0.0)
 

@@ -19,7 +19,13 @@ full state, starts monitoring and reads the whole state every
 ``call_soon_threadsafe`` and carries the supervisor generation; StateSync
 drops reports of an older generation. A failed call or connection attempt
 goes to ``ConnectionTracker``; the supervisor waits the returned delay and
-connects again. The hang watchdog abandons a supervisor whose call runs
+connects again. The transport also reports a connection that went away by
+itself (``on_lost``): the supervisor connects again without waiting for the
+next command or periodic read. A connection that keeps dropping within
+``STEADY_LINK_S`` is renewed with a growing pause, unless a job needs it. A
+write that found the connection already gone (``TransportNotSentError``)
+never reached the device and is sent once more after the reconnect; no other
+failed write is repeated. The hang watchdog abandons a supervisor whose call runs
 longer than 2 x ``transport_call_s`` (``abandon``, which also calls the
 lock-free ``transport.abandon()``).
 """
@@ -36,6 +42,7 @@ import threading
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Protocol
 
 from gateway.clock import Clock, RandomSource
@@ -45,6 +52,7 @@ from gateway.transport.base import (
     Dps,
     TransportAuthError,
     TransportError,
+    TransportNotSentError,
     TransportTimeoutError,
     TuyaTransport,
 )
@@ -55,6 +63,7 @@ CALL_SAMPLES = 100
 
 TransportCall = Callable[[TuyaTransport], Any]
 STOP_WAIT_S = 5.0
+STEADY_LINK_S = 30.0
 
 
 class SupervisorHost(Protocol):
@@ -192,6 +201,7 @@ class _Job:
     call: TransportCall = field(compare=False)
     future: asyncio.Future[Any] = field(compare=False)
     reads: bool = field(compare=False, default=False)
+    resent: bool = field(compare=False, default=False)
 
 
 def _read(transport: TuyaTransport) -> Dps:
@@ -237,6 +247,11 @@ class DeviceSupervisor:
         self._task: asyncio.Task[None] | None = None
         self._last_call_end: float | None = None
         self._next_poll_at: float | None = None
+        self._link = 0
+        self._link_since = 0.0
+        self._link_lost = False
+        self._short_links = 0
+        self._reconnect_at = 0.0
         self._exited: asyncio.Future[None] = self.loop.create_future()
 
     # --- lifecycle -----------------------------------------------------------------
@@ -245,6 +260,7 @@ class DeviceSupervisor:
         self.thread.start()
         self.thread_ident = self.thread.ident
         self._task = self.loop.create_task(self._run(), name=f"supervisor-{self.device_id}")
+        self._task.add_done_callback(self._ended)
 
     async def stop(self, wait_s: float = STOP_WAIT_S) -> None:
         """Stop the task, close the transport on the thread and wait for the thread."""
@@ -275,6 +291,16 @@ class DeviceSupervisor:
     def _cancel_task(self) -> None:
         if self._task is not None and not self._task.done():
             self._task.cancel()
+
+    def _ended(self, task: asyncio.Task[None]) -> None:
+        """The loop ends only by cancellation; anything else must not pass unnoticed."""
+        if not task.cancelled() and task.exception() is not None:
+            LOG.critical(
+                "supervisor ended, the device is not served device=%s",
+                self.device_id,
+                exc_info=task.exception(),
+                extra={"error_kind": "internal", "error_scope": self.device_id},
+            )
 
     def _thread_exited(self, ident: int) -> None:
         if not self._exited.done():
@@ -319,6 +345,9 @@ class DeviceSupervisor:
                     await self._connect()
                     continue
                 job = await self._next_job()
+                if job is None:
+                    await self._failed(TransportError("connection lost"))
+                    continue
                 await self._execute(job)
             except asyncio.CancelledError:
                 raise
@@ -327,10 +356,17 @@ class DeviceSupervisor:
                 await self._failed(error)
 
     async def _connect(self) -> None:
+        self._link += 1
+        self._link_lost = False
+        self._link_since = self.clock.monotonic()
+        on_lost = partial(self._on_lost, self._link)
         try:
             await self._call(_connect)
             dps = await self._call(_read)
-            await self._call(self._start_monitoring, rate_limited=False)
+            await self._call(
+                lambda transport: transport.start_monitoring(self._on_change, on_lost),
+                rate_limited=False,
+            )
             health = await self._call(_health, rate_limited=False)
         except asyncio.CancelledError:
             raise
@@ -343,9 +379,6 @@ class DeviceSupervisor:
         self._next_poll_at = now + self.settings.poll_interval_s * self.random.uniform(0.0, 1.0)
         self.host.supervisor_connected(self.device_id, self.generation, dps, health)
 
-    def _start_monitoring(self, transport: TuyaTransport) -> None:
-        transport.start_monitoring(self._on_change)
-
     def _on_change(self, dps: Dps) -> None:
         """Runs on the monitoring thread: hand over to the loop, never block or raise."""
         with contextlib.suppress(RuntimeError):
@@ -353,15 +386,39 @@ class DeviceSupervisor:
                 self.host.supervisor_push, self.device_id, self.generation, dict(dps)
             )
 
-    async def _next_job(self) -> _Job:
+    def _on_lost(self, link: int) -> None:
+        """Runs on the monitoring thread, like ``_on_change``."""
+        with contextlib.suppress(RuntimeError):
+            self.loop.call_soon_threadsafe(self._connection_lost, link)
+
+    def _connection_lost(self, link: int) -> None:
+        if link != self._link or self._link_lost:  # a report of an earlier connection
+            return
+        self._link_lost = True
+        now = self.clock.monotonic()
+        steady = now - self._link_since >= STEADY_LINK_S
+        self._short_links = 0 if steady else self._short_links + 1
+        pause = 0.0
+        if self._short_links > 1:
+            pause = min(self.tracker.delay(self._short_links), self.settings.poll_interval_s)
+        self._reconnect_at = now + pause
+        self._wake.set()
+
+    async def _next_job(self) -> _Job | None:
+        """The next call, or ``None`` when the lost connection must be renewed first."""
         while True:
-            if self._jobs:
-                return heapq.heappop(self._jobs)
             now = self.clock.monotonic()
-            due = self._next_poll_at if self._next_poll_at is not None else now
-            if due <= now:
-                self.read(JobKind.POLL)
-                continue
+            if self._link_lost:
+                if self._jobs or self._reconnect_at <= now:
+                    return None
+                due = self._reconnect_at
+            elif self._jobs:
+                return heapq.heappop(self._jobs)
+            else:
+                due = self._next_poll_at if self._next_poll_at is not None else now
+                if due <= now:
+                    self.read(JobKind.POLL)
+                    continue
             self._wake.clear()
             await self._wait_wake(due - now)
 
@@ -386,7 +443,11 @@ class DeviceSupervisor:
                 job.future.cancel()
             raise
         except Exception as error:
-            if not job.future.done():
+            unsent = isinstance(error, TransportNotSentError)
+            if unsent and job.kind is JobKind.WRITE and not job.resent:
+                job.resent = True  # StateSync cancels it at the command deadline
+                heapq.heappush(self._jobs, job)
+            elif not job.future.done():
                 job.future.set_exception(error)
             await self._failed(error)
             return

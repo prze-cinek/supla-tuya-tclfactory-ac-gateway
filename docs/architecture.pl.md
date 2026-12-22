@@ -51,7 +51,9 @@ ADR 0002.
   zapisuje co 5 s. Zgłasza błąd, gdy proces SUPLA jest w stanie `down` albo
   `blocked`, gdy jest w stanie `restarting` albo `paused` dłużej niż 30 s,
   albo gdy ponad 60 s po starcie przez ponad 30 s nie było sesji mostu.
-  Odrzucona rejestracja w SUPLI go nie zmienia.
+  Odrzucona rejestracja w SUPLI go nie zmienia. Polecenie
+  (`gateway/entry.py`, `gateway/healthcheck.py`) nie ładuje reszty bramki, bo
+  Docker uruchamia je co 5 s.
 - Kod wyjścia procesu SUPLA decyduje, co robi rdzeń: 0 po `SIGTERM`, 1
   restart z rosnącym odstępem (`down`), 3 restart od razu, bo zmienił się
   zestaw kanałów (`restarting`), 4 bez restartu (`blocked`, powód w

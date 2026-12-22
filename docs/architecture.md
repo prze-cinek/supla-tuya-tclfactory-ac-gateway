@@ -50,7 +50,9 @@ Why two processes in one container: ADR 0003. Why C++ for SUPLA: ADR 0002.
   the core writes every 5 s. It is unhealthy when the SUPLA process is
   `down` or `blocked`, when it is `restarting` or `paused` for more than
   30 s, or when more than 60 s after start there was no bridge session for
-  more than 30 s. A rejected SUPLA registration does not change it.
+  more than 30 s. A rejected SUPLA registration does not change it. The
+  command (`gateway/entry.py`, `gateway/healthcheck.py`) loads no other part
+  of the gateway, because Docker starts it every 5 s.
 - The exit code of the SUPLA process sets what the core does next: 0 after
   `SIGTERM`, 1 restart with backoff (`down`), 3 restart at once because the
   channel set changed (`restarting`), 4 no restart (`blocked`, the reason is

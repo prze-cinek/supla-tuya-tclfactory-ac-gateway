@@ -564,6 +564,12 @@ void GatewayApp::StartCloud() {
     return;
   }
   began_ = true;
+  // Begin() ran onInit of every channel. An HVAC channel without a mode is then
+  // turned on by the library in its default mode; without the confirmed state
+  // applied again that would go out as a user's command after every start.
+  for (auto& [id, device] : devices_) {
+    ApplyConfirmed(&device);
+  }
   Report(WithConflict(MakeStatus("connecting", "pending")), true);
 }
 

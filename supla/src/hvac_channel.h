@@ -111,6 +111,7 @@ class HvacPort {
   HvacPort(HvacPort&&) = delete;
   HvacPort& operator=(HvacPort&&) = delete;
   // "apply" mode: shows the settings without a command; nothing in schedule mode.
+  // A countdown set in SUPLA goes on while the confirmed mode is the shown one.
   virtual void Apply(const HvacSettings& settings) = 0;
   virtual HvacSettings Read() = 0;
   virtual void SetOnline(bool online) = 0;
@@ -153,7 +154,17 @@ class GatewayHvac : public Supla::Control::HvacBase, public HvacPort {
   std::optional<ProgramPoint> CurrentProgram() override;
   std::optional<ScheduleView> Schedule() override;
 
+  // The library keeps "the weekly schedule is on" only in Supla::Storage, which
+  // the gateway does not have (the state comes from the core). The flag is kept
+  // next to the schedule itself in GatewayConfig, so a restart does not turn
+  // the schedule off.
+  void onLoadConfig(SuplaDeviceClass* device) override;
+  void iterateAlways() override;
+
  private:
+  bool CountdownResumesSchedule();
+
+  bool schedule_saved_ = false;
   Supla::Control::RemoteOutputInterface heat_output_{true};
   Supla::Control::RemoteOutputInterface cool_output_{true};
 };

@@ -129,6 +129,13 @@ The thermostat channel supports the weekly schedule of SUPLA.
   schedule"): whether it is running, the program now and the whole week.
   The panel only shows it; you change it in the SUPLA app. It appears once
   the gateway is connected to SUPLA Cloud.
+- A countdown ("cool for one hour") ends when its time is up, or earlier when
+  the remote control turns the unit off or picks another mode. A countdown
+  set over the schedule always returns to the schedule. A restart of the
+  gateway ends the countdown: the unit then stays as it is, or follows the
+  schedule if that was on.
+- The schedule stays on after a restart of the gateway. A set point changed
+  only until the next program goes back to the program then.
 - The behaviour on a real air conditioner is `UNVERIFIED`.
 
 <!-- section: modes -->

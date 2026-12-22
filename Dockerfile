@@ -53,7 +53,10 @@ COPY contracts contracts
 COPY profiles profiles
 # The brand name list read by the profile id check (gateway/profiles/names.py, BR3.7).
 COPY tools/forbidden-identifiers.txt tools/forbidden-identifiers.txt
-RUN uv sync --locked --no-dev --no-cache
+# The gateway is installed editable, so uv compiles only its dependencies. Without
+# bytecode every `gateway health` (each 5 s) would compile its modules again.
+RUN uv sync --locked --no-dev --no-cache \
+ && python -m compileall -q --invalidation-mode unchecked-hash gateway
 
 # --- runtime
 FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS runtime
@@ -69,6 +72,11 @@ RUN apt-get update \
  && mkdir -p /data /run/gateway /config \
  && chown 10001:10001 /data /run/gateway \
  && chmod 0700 /data /run/gateway
+# The base image has no bytecode of the standard library: compile what a start loads.
+RUN cd /usr/local/lib/python3.12 \
+ && python -m compileall -q -l --invalidation-mode unchecked-hash \
+      . asyncio collections concurrent/futures ctypes email encodings http importlib \
+      importlib/metadata importlib/resources json logging re sqlite3 urllib
 COPY --from=builder-python /app /app
 COPY --from=builder-cpp /build/supla-gateway /opt/gateway/bin/supla-gateway
 # Licence texts travel with the binaries (GPL-2.0-or-later of supla-device, U8 M4).

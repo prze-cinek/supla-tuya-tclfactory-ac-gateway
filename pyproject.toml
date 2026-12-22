@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.scripts]
-gateway = "gateway.cli:main"
+gateway = "gateway.entry:main"
 
 [dependency-groups]
 dev = [

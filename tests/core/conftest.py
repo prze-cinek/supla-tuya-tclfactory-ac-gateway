@@ -118,6 +118,7 @@ class ManualTransport:
         self.calls: list[tuple[str, float]] = []
         self.writes: list[dict[str, Any]] = []
         self.on_change: Callable[[dict[str, Any]], None] | None = None
+        self.on_lost: Callable[[], None] | None = None
         self.connected = False
         self.abandoned = False
         self._lock = threading.Lock()
@@ -176,8 +177,19 @@ class ManualTransport:
     def health_check(self) -> HealthResult:
         return HealthResult(self.connected, 1.0, "3.3", None)
 
-    def start_monitoring(self, on_change: Callable[[dict[str, Any]], None]) -> None:
+    def start_monitoring(
+        self,
+        on_change: Callable[[dict[str, Any]], None],
+        on_lost: Callable[[], None] | None = None,
+    ) -> None:
         self.on_change = on_change
+        self.on_lost = on_lost
+
+    def drop(self) -> None:
+        """The connection goes away by itself, as the monitoring thread reports it."""
+        self.connected = False
+        if self.on_lost is not None:
+            self.on_lost()
 
     def stop_monitoring(self) -> None:
         self.on_change = None

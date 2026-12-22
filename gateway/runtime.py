@@ -47,11 +47,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import errno
-import json
 import logging
 import os
 import signal
-import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -64,8 +62,9 @@ from gateway.backup import PENDING_DIR, apply_pending_restore
 from gateway.bridge import BridgeServer
 from gateway.clock import Clock, SystemClock, finishes_within
 from gateway.core import CorePaths, CoreRuntime
+from gateway.healthcheck import DEFAULT_RUN_DIR, HEALTH_FILE
 from gateway.observability.errors import ErrorLog, ErrorLogHandler
-from gateway.observability.health import HealthInputs, HealthWriter, read_health
+from gateway.observability.health import HealthInputs, HealthWriter
 from gateway.observability.logs import (
     MEGABYTE,
     add_file_handler,
@@ -142,7 +141,7 @@ class RuntimePaths:
 
     config: Path = Path("/config/gateway.yaml")
     data_dir: Path = Path("/data")
-    run_dir: Path = Path("/run/gateway")
+    run_dir: Path = Path(DEFAULT_RUN_DIR)
     profiles_dir: Path = Path("/app/profiles")
     supla_command: tuple[str, ...] = ("/opt/gateway/bin/supla-gateway",)
     secrets_dir: Path = RUN_SECRETS_DIR
@@ -157,7 +156,7 @@ class RuntimePaths:
 
     @property
     def health_file(self) -> Path:
-        return self.run_dir / "health.json"
+        return self.run_dir / HEALTH_FILE
 
     @property
     def fake_control_socket(self) -> Path:
@@ -980,12 +979,3 @@ def run_gateway(environ: Mapping[str, str], output: TextIO | None = None) -> int
     """Entry point of ``gateway run``."""
     gateway = Gateway(RuntimePaths.from_environment(environ), environ, output)
     return asyncio.run(gateway.run())
-
-
-def main_health(environ: Mapping[str, str], output: TextIO | None = None) -> int:
-    """Entry point of ``gateway health``: print the JSON, return 0 or 1."""
-    path = RuntimePaths.from_environment(environ).health_file
-    code, document = read_health(path, datetime.now(UTC))
-    target = output or sys.stdout
-    target.write(json.dumps(document, indent=2) + "\n")
-    return code
