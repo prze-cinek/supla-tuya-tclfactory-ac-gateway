@@ -74,5 +74,6 @@ The log line with `ERROR` or `WARNING` and the `problems` list of
 | Warning `password_short` | The password has fewer than 8 characters | Use a longer password |
 | The panel answers 503 everywhere | Mode `misconfigured`: the password file cannot be read or is empty | Fix the file (owner 10001, mode 0400, not empty), `docker compose restart` |
 | Warning `tls_fallback_http kind=<reason>` | The TLS files cannot be used: `missing_variable`, `unreadable_file`, `mismatched_pair`, `encrypted_key` or `invalid_file` | Fix the files or variables (`docs/user/panel.md`, section 4), `docker compose up -d` |
+| A panel without a password opens but shows no devices (403) under a name like `nas.example.com` | Without a password only local addresses are served | Set a password, open it by the IP address, or add the address to `GATEWAY_PANEL_PUBLIC_ORIGIN` |
 | Changes through a reverse proxy fail with 403 | `GATEWAY_PANEL_PUBLIC_ORIGIN` is missing or wrong (`public_origin_invalid`) | Set the exact address the browser uses, `docker compose up -d` |
 | Bar "No connection to the gateway" | The browser lost the live stream (Wi-Fi, proxy buffering, restart) | Wait; it reconnects by itself. Behind a proxy, do not buffer `/events` |

@@ -14,7 +14,10 @@ S8). ``build_app`` installs them outermost first:
    at DEBUG (decision 5A), 5xx at ERROR;
 4. ``mode_gate``: ``misconfigured`` gives 503 ``password_invalid`` for the
    API; ``open`` gives 403 ``password_required`` for S5-S7 and
-   ``/events?raw_device=`` and 404 for ``/auth/*`` (S1, BR2.1);
+   ``/events?raw_device=`` and 404 for ``/auth/*`` (S1, BR2.1). ``open`` also
+   refuses a ``Host`` that is a public DNS name (403 ``forbidden_origin``): a
+   foreign site could point its own name at the gateway (DNS rebinding) and
+   would then pass the check of the origin;
 5. ``csrf_middleware``: every ``POST`` and ``DELETE`` needs
    ``X-Requested-With: gateway-panel`` and an ``Origin`` equal to the panel's
    own origin or a public origin (S6, S19); ``X-Forwarded-*`` is never read;
@@ -45,7 +48,7 @@ from gateway.panel.routes import (
     is_api,
     route_key,
 )
-from gateway.panel.settings import Origin, parse_origin
+from gateway.panel.settings import PUBLIC_ORIGIN_ENV, Origin, is_local_host, parse_origin
 from gateway.panel.tokens import COOKIE_NAME, Session
 from gateway.state.model import CoreError
 
@@ -162,6 +165,7 @@ async def mode_gate(request: web.Request, handler: Handler) -> web.StreamRespons
     if mode is PanelMode.MISCONFIGURED:
         raise ApiError(503, "password_invalid")
     if mode is PanelMode.OPEN:
+        _check_host(request)
         key = route_key(request)
         if key in PASSWORD_ONLY:
             raise ApiError(403, "password_required")
@@ -170,6 +174,22 @@ async def mode_gate(request: web.Request, handler: Handler) -> web.StreamRespons
         if request.path == EVENTS_PATH and "raw_device" in request.query:
             raise ApiError(403, "password_required")
     return await handler(request)
+
+
+def _check_host(request: web.Request) -> None:
+    """Without a password only a local address or a configured public origin is served."""
+    if "Host" not in request.headers:
+        return  # not a browser
+    context = request.app[CONTEXT]
+    own = own_origin(request, context.tls)
+    if own is not None and (is_local_host(own.host) or context.public_origins.has_host(own.host)):
+        return
+    LOG.warning(
+        "panel request refused: Host is a public name and there is no password; "
+        "set a password or %s",
+        PUBLIC_ORIGIN_ENV,
+    )
+    raise ApiError(403, "forbidden_origin")
 
 
 def own_origin(request: web.Request, tls: bool) -> Origin | None:

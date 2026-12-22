@@ -112,6 +112,20 @@ class PublicOrigins:
     def match(self, origin: Origin) -> Origin | None:
         return origin if origin in self.origins else None
 
+    def has_host(self, host: str) -> bool:
+        return any(origin.host == host for origin in self.origins)
+
+
+# Names no public DNS server answers for, so no foreign site can own them.
+LOCAL_SUFFIXES = (".localhost", ".local", ".lan", ".home", ".internal", ".home.arpa")
+
+
+def is_local_host(host: str) -> bool:
+    """An IP address, a name without a dot or one of a local-only domain."""
+    if host.startswith("[") or all(part.isdigit() for part in host.split(".")):
+        return True  # ``parse_origin`` accepted it as an address
+    return "." not in host or host.endswith(LOCAL_SUFFIXES)
+
 
 ENABLED_ENV = "GATEWAY_PANEL_ENABLED"
 BIND_ENV = "GATEWAY_PANEL_BIND"

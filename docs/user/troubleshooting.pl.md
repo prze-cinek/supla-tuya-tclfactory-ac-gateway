@@ -74,5 +74,6 @@ zwykle nazywają przyczynę.
 | Ostrzeżenie `password_short` | Hasło ma mniej niż 8 znaków | Użyj dłuższego hasła |
 | Panel wszędzie odpowiada 503 | Tryb `misconfigured`: pliku z hasłem nie da się przeczytać albo jest pusty | Popraw plik (właściciel 10001, prawa 0400, niepusty), `docker compose restart` |
 | Ostrzeżenie `tls_fallback_http kind=<powód>` | Plików TLS nie da się użyć: `missing_variable`, `unreadable_file`, `mismatched_pair`, `encrypted_key` albo `invalid_file` | Popraw pliki albo zmienne (`docs/user/panel.pl.md`, punkt 4), `docker compose up -d` |
+| Panel bez hasła otwiera się, ale nie pokazuje urządzeń (403) pod nazwą typu `nas.example.com` | Bez hasła działają tylko adresy lokalne | Ustaw hasło, otwórz panel po adresie IP albo dopisz adres do `GATEWAY_PANEL_PUBLIC_ORIGIN` |
 | Zmiany przez reverse proxy kończą się 403 | Brak albo zła wartość `GATEWAY_PANEL_PUBLIC_ORIGIN` (`public_origin_invalid`) | Ustaw dokładnie ten adres, którego używa przeglądarka, `docker compose up -d` |
 | Pasek „Brak połączenia z bramką” | Przeglądarka straciła strumień na żywo (Wi-Fi, buforowanie proxy, restart) | Poczekaj; połączy się sama. Za proxy nie buforuj `/events` |

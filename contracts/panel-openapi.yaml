@@ -742,6 +742,7 @@ x-rules:
   - "Without a panel password S5-S7 (/devices POST, /devices/test-connection, DELETE /devices/{id}, /devices/{id}/reset, /channel-reservations*, /profiles, /diagnostics/*, /events?raw_device=) answer 403 password_required and /auth/* 404."
   - "With an unusable GATEWAY_PANEL_PASSWORD_FILE every API request and /events answers 503 password_invalid."
   - "POST and DELETE need X-Requested-With: gateway-panel and an Origin equal to the panel's own origin or a GATEWAY_PANEL_PUBLIC_ORIGIN entry (403 forbidden_origin)."
+  - "Without a panel password the API and /events also need a local Host: an IP address, a name without a dot, a local-only domain or a GATEWAY_PANEL_PUBLIC_ORIGIN host (403 forbidden_origin)."
   - "Bodies: application/json only (415 validation_error), at most 64 KiB (413 payload_too_large)."
   - "No answer carries local_key, the Tuya device_id, GUID, AUTHKEY, the panel password or the JWT key."
   - "Temperatures are always in degrees C."

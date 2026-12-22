@@ -47,6 +47,12 @@ usuwanie urządzeń, diagnostyka i capture są odrzucane
 (`password_required`). Z hasłem (tryb `protected`) każde wywołanie API
 wymaga sesji.
 
+W trybie `open` panel odrzuca też publiczną nazwę DNS w adresie (403
+`forbidden_origin`), bo obca strona mogłaby przez taką nazwę dostać się do
+panelu za pośrednictwem przeglądarki (DNS rebinding). Działają adresy IP,
+nazwy bez kropki, `localhost`, `.local`, `.lan`, `.home`, `.internal`,
+`.home.arpa` oraz hosty z `GATEWAY_PANEL_PUBLIC_ORIGIN`.
+
 | Zmienna | Znaczenie |
 |---|---|
 | `GATEWAY_PANEL_PASSWORD` | Hasło w `.env` (nigdy w `docker-compose.yml`) |
@@ -173,11 +179,11 @@ zmienia.
 <!-- section: risks -->
 ## Ryzyka szczątkowe
 
-- **DNS rebinding.** Panel nie ma listy dozwolonych nazw hosta. Strona z
-  internetu, która kieruje własną nazwę na NAS, dostaje tę nazwę jako `Host`
-  i `Origin`, więc w trybie `open` może czytać panel i wysyłać komendy. Z
-  hasłem nie ma sesji: ciasteczko sesji należy do adresu, którego używa
-  autor, a nie do nazwy atakującego.
+- **DNS rebinding.** Bez hasła panel odrzuca nieznane publiczne nazwy DNS
+  (zobacz Hasło). Zostaje nazwa w domenie lokalnej, którą zarządza ktoś
+  wewnątrz sieci. Z hasłem działa każda nazwa, ale taka strona nie ma sesji:
+  ciasteczko sesji należy do adresu, którego używa autor, a nie do nazwy
+  atakującego.
 - **Brak blokady logowania.** Logowanie ma stałe opóźnienie 1 s po błędnym
   haśle i najwyżej 2 sprawdzenia naraz, ale nie ma blokady. Używaj długiego
   hasła.

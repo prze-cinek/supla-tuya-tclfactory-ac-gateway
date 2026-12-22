@@ -47,6 +47,12 @@ devices, removing devices, diagnostics and capture are refused
 (`password_required`). With a password (mode `protected`) every API call
 needs a session.
 
+In mode `open` the panel also refuses a public DNS name in the address
+(403 `forbidden_origin`), because a foreign page could use such a name to
+reach the panel through your browser (DNS rebinding). IP addresses, names
+without a dot, `localhost`, `.local`, `.lan`, `.home`, `.internal`,
+`.home.arpa` and the hosts of `GATEWAY_PANEL_PUBLIC_ORIGIN` work.
+
 | Variable | Meaning |
 |---|---|
 | `GATEWAY_PANEL_PASSWORD` | The password in `.env` (never in `docker-compose.yml`) |
@@ -176,11 +182,11 @@ changes.
 <!-- section: risks -->
 ## Residual risks
 
-- **DNS rebinding.** The panel has no list of allowed host names. A page from
-  the internet that makes its own name point to the NAS gets that name as
-  both `Host` and `Origin`, so in mode `open` it can read the panel and send
-  commands. With a password it has no session: the session cookie belongs to
-  the address the author uses, not to the attacker's name.
+- **DNS rebinding.** Without a password the panel refuses public DNS names it
+  does not know (see Password). What remains: a name in a local domain that
+  someone inside the network controls. With a password any name is served,
+  but such a page has no session: the session cookie belongs to the address
+  the author uses, not to the attacker's name.
 - **No login lockout.** Login has a fixed 1 s delay after a wrong password and
   at most 2 checks at a time, but no lockout. Use a long password.
 - **Cookie on the NAS host.** The cookie belongs to the NAS address, not to

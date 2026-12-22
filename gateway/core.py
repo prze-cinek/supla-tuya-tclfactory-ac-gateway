@@ -37,15 +37,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import logging
 import re
 import sqlite3
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Concatenate
 
 import yaml
 
@@ -442,6 +443,24 @@ class CorePaths:
 TransportBuilder = Callable[[], TuyaTransport]
 
 
+def _one_change_at_a_time[**P, T](
+    method: Callable[Concatenate[CoreRuntime, P], Awaitable[T]],
+) -> Callable[Concatenate[CoreRuntime, P], Coroutine[Any, Any, T]]:
+    """Run a change of the devices or their files after the one in progress.
+
+    Such a method checks, builds the new file content and saves it with awaits
+    in between: two at once would write over each other's result. These methods
+    never call one another (the lock is not reentrant).
+    """
+
+    @functools.wraps(method)
+    async def run(self: CoreRuntime, /, *args: P.args, **kwargs: P.kwargs) -> T:
+        async with self._change_lock:
+            return await method(self, *args, **kwargs)
+
+    return run
+
+
 class CoreRuntime:
     """The C7 API of the core process."""
 
@@ -483,12 +502,17 @@ class CoreRuntime:
         self.channel_error: str | None = None
         self.history: HistoryStore | None = None
         """Temperature and humidity history (``data/history.sqlite3``); ``None`` when off."""
+        self._history_waiting: HistoryStore | None = None
+        """A history that could not be opened at the start; tried again every ``FLUSH_S``."""
+        self._history_retry: asyncio.Task[None] | None = None
         self._history_task: asyncio.Task[None] | None = None
         self.device_settings = DeviceSettingsStore(paths.data_dir)
         self.dp_watch = DpWatchStore(paths.data_dir)
         self._background: set[asyncio.Task[None]] = set()
         self._pauses: dict[str, _Pause] = {}
         """Devices the gateway keeps off for another client, until when (not saved)."""
+        self._change_lock = asyncio.Lock()
+        """Held by every method that changes the devices (``_one_change_at_a_time``)."""
         self._backup_lock = asyncio.Lock()
         """Names given in the panel to ``gateway.yaml`` devices and device pictures."""
         self._file_names: dict[str, str] = {}
@@ -750,12 +774,23 @@ class CoreRuntime:
         sync = self._sync()
         sync.status_observer = self._observe_status
         if self.history is not None:
-            recorder = JournalRecorder(self.history, self._now_ms)
-            sync.command_observer = recorder.on_command
-            self._journal_task = asyncio.create_task(self._record_journal(recorder))
+            self._start_history(self.history)
+        elif self._history_waiting is not None:
+            self._history_retry = asyncio.create_task(self._retry_history(self._history_waiting))
         sync.start()
-        if self.history is not None:
-            self._history_task = asyncio.create_task(self._record_history())
+
+    def _start_history(self, store: HistoryStore) -> None:
+        recorder = JournalRecorder(store, self._now_ms)
+        self._sync().command_observer = recorder.on_command
+        self._journal_task = asyncio.create_task(self._record_journal(recorder))
+        self._history_task = asyncio.create_task(self._record_history())
+
+    async def _retry_history(self, store: HistoryStore) -> None:
+        await self.clock.sleep(FLUSH_S)
+        while not await self._try_history(store):
+            await self.clock.sleep(FLUSH_S)
+        LOG.info("history available again")
+        self._start_history(store)
 
     async def close(self) -> None:
         for pause in self._pauses.values():
@@ -763,12 +798,12 @@ class CoreRuntime:
         self._pauses.clear()
         if self._background:  # DP watch saves: let them end
             await asyncio.gather(*self._background, return_exceptions=True)
-        for task in (self._history_task, self._journal_task):
+        for task in (self._history_retry, self._history_task, self._journal_task):
             if task is not None:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
-        self._history_task = self._journal_task = None
+        self._history_retry = self._history_task = self._journal_task = None
         if self.sync is not None:
             await self.sync.stop()
         if self.history is not None:
@@ -789,15 +824,20 @@ class CoreRuntime:
             LOG.info("history off (%s=0)", "GATEWAY_HISTORY_DAYS")
             return
         store = HistoryStore(self.paths.data_dir / HISTORY_FILE, settings)
+        if not await self._try_history(store):
+            self._history_waiting = store
+
+    async def _try_history(self, store: HistoryStore) -> bool:
         try:
             await self.writer.run(store.open)
         except (OSError, sqlite3.Error) as error:
             LOG.error("history unavailable error=%s", error, extra={"error_kind": "storage"})
             self.report_problem(HISTORY_SOURCE, f"history unavailable: {error}")
-            return
-        if store.problem is not None:
+            return False
+        if store.problem is not None or self._history_waiting is not None:
             self.report_problem(HISTORY_SOURCE, store.problem)
         self.history = store
+        return True
 
     def record_history_sample(self) -> int:
         """One sample of every online device (kept in memory until the next flush)."""
@@ -1020,6 +1060,7 @@ class CoreRuntime:
         """``dev-`` hash -> device id of every configured device with known secrets."""
         return {digest: device_id for device_id, digest in self._hashes.items() if digest}
 
+    @_one_change_at_a_time
     async def save_profile(self, profile_id: str, text: str) -> ProfileSummary:
         """Save a reviewed profile to ``/data/profiles`` and read the library again.
 
@@ -1068,6 +1109,7 @@ class CoreRuntime:
         LOG.info("profile saved profile=%s source=volume", profile_id)
         return next(item for item in self.list_profiles() if item.profile_id == profile_id)
 
+    @_one_change_at_a_time
     async def change_profile(self, device_id: str, profile_id: str) -> DeviceConfigView:
         """Move a panel device from a diagnostic profile to a real one (new-device wizard).
 
@@ -1271,6 +1313,7 @@ class CoreRuntime:
             "detail": detail,
         }
 
+    @_one_change_at_a_time
     async def update_connection(
         self,
         device_id: str,
@@ -1384,6 +1427,7 @@ class CoreRuntime:
                 by_dp.setdefault(str(mapping.dp), []).append(name)
         return _dp_change_dict(change, by_dp)
 
+    @_one_change_at_a_time
     async def accept_dp_change(self, device_id: str) -> DeviceConfigView:
         """The device's new DP set becomes its baseline (panel "Accept the change")."""
         if device_id not in self._devices:
@@ -1442,6 +1486,7 @@ class CoreRuntime:
             return None
         return self.device_settings.quiet_commands(device.device_id)
 
+    @_one_change_at_a_time
     async def set_quiet_commands(self, device_id: str, enabled: bool) -> DeviceConfigView:
         """Every write of the device carries the profile's no-beep value, or not.
 
@@ -1491,6 +1536,7 @@ class CoreRuntime:
             for name in channel_choice_functions(profile)
         )
 
+    @_one_change_at_a_time
     async def set_supla_channel(
         self, device_id: str, function: str, enabled: bool | None
     ) -> DeviceConfigView:
@@ -1546,6 +1592,7 @@ class CoreRuntime:
         original = self._file_names.get(device.device_id)
         return original if original is not None and original != device.name else None
 
+    @_one_change_at_a_time
     async def rename_device(self, device_id: str, name: str | None) -> DeviceConfigView:
         """A new name; ``None`` gives a ``gateway.yaml`` device its file name back.
 
@@ -1622,6 +1669,7 @@ class CoreRuntime:
         """The path of one backup in ``/data/backups``, ``None`` for any other name."""
         return next((p for p in list_backups(self.paths.data_dir) if p.name == name), None)
 
+    @_one_change_at_a_time
     async def set_device_image(self, device_id: str, fmt: str, data: bytes) -> DeviceConfigView:
         """Check (DXF: convert) and keep the device's picture; ``MediaError`` when unusable."""
         if device_id not in self._devices:
@@ -1642,6 +1690,7 @@ class CoreRuntime:
         )
         return self._view(device_id)
 
+    @_one_change_at_a_time
     async def remove_device_image(self, device_id: str) -> DeviceConfigView:
         if device_id not in self._devices:
             raise UnknownDeviceError(f"device {device_id} is not configured")
@@ -1714,6 +1763,7 @@ class CoreRuntime:
                 f"{self.paths.panel_file} has rejected entries; fix the file before changes"
             )
 
+    @_one_change_at_a_time
     async def add_device(self, new: NewDevice) -> DeviceConfigView:
         """WF5, BR1.9: add a panel device at once; nothing partial stays on the volume."""
         self._validate_new(new)
@@ -1840,6 +1890,7 @@ class CoreRuntime:
         self.channels.save(allocations)
         return allocation
 
+    @_one_change_at_a_time
     async def remove_device(self, device_id: str) -> None:
         """WF6, BR1.10: only panel entries; the range stays reserved.
 
@@ -1916,6 +1967,7 @@ class CoreRuntime:
             for item in list_reservations(allocations)
         ]
 
+    @_one_change_at_a_time
     async def release_reservation(self, device_id: str, confirm_id: str) -> None:
         """WF7, BR1.11: remove a reserved range; other numbers do not change."""
         configured = self._configured_ids()
@@ -2110,6 +2162,7 @@ class CoreRuntime:
     async def reset_device(self, device_id: str) -> ResetResult:
         return await self._sync().reset_device(device_id)
 
+    @_one_change_at_a_time
     async def pause_device(self, device_id: str, minutes: int | None) -> DeviceConfigView:
         """Leave the unit to another client for ``minutes``; ``None`` comes back now.
 
@@ -2158,7 +2211,8 @@ class CoreRuntime:
 
     async def _resume_later(self, device_id: str, seconds: float) -> None:
         await self.clock.sleep(seconds)
-        await self._resume(device_id)
+        async with self._change_lock:
+            await self._resume(device_id)
 
     async def _resume(self, device_id: str) -> None:
         """End a pause: the device connects again (nothing when it is not paused)."""

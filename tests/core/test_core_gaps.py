@@ -26,7 +26,7 @@ from typing import Any
 import pytest
 
 import gateway.core as core_module
-from core.conftest import FakeClock, wait_for
+from core.conftest import FakeClock, tick, wait_for
 from core.test_core_api import GATEWAY_YAML, REPO_ROOT, Setup
 from gateway.core import (
     CorePaths,
@@ -35,7 +35,7 @@ from gateway.core import (
     NewDevice,
     SecretStoreLockedError,
 )
-from gateway.history import HISTORY_FILE, HistoryStore
+from gateway.history import FLUSH_S, HISTORY_FILE, HistoryStore
 from gateway.registry.config import TransportKind
 from gateway.secrets.store import StoreStatus
 from gateway.state.model import ConnectionState, UnknownDeviceError
@@ -158,6 +158,32 @@ async def test_history_off_by_setting_answers_without_a_store(setup: Setup) -> N
         await core.add_device(_new_device("bedroom"))
         await core.remove_device("bedroom")  # no history to forget
         assert _history_problems(core) == []
+    finally:
+        await core.close()
+
+
+async def test_history_starts_later_when_the_disk_was_full_at_the_start(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(self: HistoryStore) -> None:
+        error = sqlite3.OperationalError("database or disk is full")
+        error.sqlite_errorcode = sqlite3.SQLITE_FULL
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(HistoryStore, "_connect", full)
+        core = await setup.open()
+        assert core.history is None
+        assert "full" in _history_problems(core)[0]
+        await tick(setup.clock, FLUSH_S)
+        assert core.history is None
+    try:
+        await tick(setup.clock, FLUSH_S)
+        await wait_for(lambda: core.history is not None)
+        await _online(core)
+        assert _history_problems(core) == []
+        assert core.record_history_sample() == 1
+        assert core._history_task is not None and core._journal_task is not None
     finally:
         await core.close()
 

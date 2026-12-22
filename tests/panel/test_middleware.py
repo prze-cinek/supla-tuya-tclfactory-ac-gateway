@@ -349,3 +349,51 @@ async def test_known_secrets_never_leave_in_answers_or_logs(
     for text in [*texts, caplog.text]:
         for secret in secrets:
             assert secret not in text
+
+
+# --- DNS rebinding in the open mode -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("host", "status"),
+    [
+        ("192.0.2.5:9040", 200),
+        ("[2001:db8::5]:9040", 200),
+        ("localhost:9040", 200),
+        ("nas:9040", 200),
+        ("NAS.local", 200),
+        ("gateway.home.arpa", 200),
+        ("panel.example.com", 200),  # the public origin of a reverse proxy
+        ("rebind.example.net:9040", 403),
+        ("local.example.net", 403),
+        ("192.0.2.5.example.net", 403),
+        ("nas.local.", 403),
+        ("not a host", 403),
+    ],
+)
+async def test_open_mode_serves_only_local_names(
+    make_panel: PanelFactory, host: str, status: int
+) -> None:
+    harness = await make_panel(mode="open", public_origin="https://panel.example.com")
+    for path in ("/api/v1/status", "/events"):
+        response = await harness.client.get(path, headers={"Host": host})
+        assert response.status == status, path
+        if status == 403:
+            assert (await response.json())["code"] == "forbidden_origin"
+        response.close()
+
+
+async def test_a_command_through_a_rebound_name_is_refused(make_panel: PanelFactory) -> None:
+    harness = await make_panel(mode="open")
+    response = await harness.client.post(
+        f"/api/v1/devices/{DEVICE_ID}/commands",
+        json={"changes": {"power": True}},
+        headers=harness.csrf(Origin="http://rebind.example.net", Host="rebind.example.net"),
+    )
+    assert response.status == 403
+
+
+async def test_a_panel_with_a_password_keeps_any_name(panel: Harness) -> None:
+    headers = {"Host": "panel.example.net"}
+    response = await panel.client.get("/api/v1/status", headers=headers)
+    assert response.status == 401  # asks for the login, as before

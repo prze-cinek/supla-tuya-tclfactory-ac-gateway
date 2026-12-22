@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from core.conftest import FakeClock
+from core.conftest import FakeClock, wait_for
 from supla_fakes import Behaviour, FakeSpawner, advance, settle
 
 from gateway.observability.redaction import RedactionList
@@ -318,3 +318,18 @@ async def test_real_process_exit_codes_3_and_4(tmp_path: Path) -> None:
     assert blocked.blocked_reason == "identity_corrupt"
     assert blocked.restart_count == 0
     await blocked.stop(1)
+
+
+async def test_a_very_long_line_is_dropped_and_the_process_goes_on(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    script = "print('first'); print('x' * 300_000); print('y' * 65_536); print('last', end='')"
+    output = io.StringIO()
+    supervisor = SuplaSupervisor((sys.executable, "-c", script), {}, RedactionList(), output)
+    with caplog.at_level(logging.WARNING, logger="gateway.runtime"):
+        supervisor.start()
+        await wait_for(lambda: supervisor.restart_count == 1, 10)
+        await supervisor.stop(1)
+    assert output.getvalue().split("\n")[:3] == ["first", "y" * 65_536, "last"]
+    assert "xx" not in output.getvalue()
+    assert sum("dropped" in record.getMessage() for record in caplog.records) == 1

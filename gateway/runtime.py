@@ -50,7 +50,7 @@ import errno
 import logging
 import os
 import signal
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -240,6 +240,10 @@ def read_blocked_reason(path: Path) -> str:
     return code if code in BLOCKED_REASONS else "unknown"
 
 
+OUTPUT_LINE_MAX = 65_536
+OUTPUT_CHUNK = 16_384
+
+
 class ProcessStatus(StrEnum):
     STARTING = "starting"
     RUNNING = "running"
@@ -283,6 +287,33 @@ async def spawn_process(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
     )
+
+
+async def _output_lines(stream: asyncio.StreamReader) -> AsyncIterator[bytes | None]:
+    """The lines of ``stream``; ``None`` for one over ``OUTPUT_LINE_MAX``.
+
+    ``StreamReader.readline`` raises on a line over its limit, which would end
+    the supervisor. A long line is dropped whole: its pieces could show a part
+    of a secret that the redaction no longer recognises.
+    """
+    buffer = b""
+    dropping = False
+    while chunk := await stream.read(OUTPUT_CHUNK):
+        *lines, buffer = (buffer + chunk).split(b"\n")
+        for line in lines:
+            if dropping:
+                dropping = False
+            elif len(line) > OUTPUT_LINE_MAX:
+                yield None
+            else:
+                yield line
+        if len(buffer) > OUTPUT_LINE_MAX and not dropping:
+            dropping = True
+            yield None
+        if dropping:
+            buffer = b""
+    if buffer:
+        yield buffer
 
 
 class SupervisorBlockedError(RuntimeError):
@@ -527,7 +558,10 @@ class SuplaSupervisor:
         stdout = process.stdout
         if stdout is None:  # always a pipe here; keeps the type checker exact
             return
-        while line := await stdout.readline():
+        async for line in _output_lines(stdout):
+            if line is None:
+                LOG.warning("supla process wrote a line over %d bytes, dropped", OUTPUT_LINE_MAX)
+                continue
             forward_line(line.decode("utf-8", errors="replace"), self.redaction, self.output)
 
     async def _terminate(self, process: SupervisedProcess, grace_s: float) -> ProcessStatus:

@@ -16,7 +16,9 @@ The panel reads it through ``query`` (averaged buckets, about 300 points
 for any window, so a zoomed-in chart gets finer data) and ``export_rows``
 (the raw samples, for CSV). Only the panel's device id is stored, never a
 Tuya ``device_id`` or a key. A file SQLite cannot open is moved aside and a
-new one is started; the problem is reported, the core never stops for it.
+new one is started; the problem is reported, the core never stops for it. A
+full disk or another failure of the volume is not damage: the file stays, the
+samples wait in memory and are written once the volume works again.
 """
 
 from __future__ import annotations
@@ -56,6 +58,20 @@ JOURNAL_DAYS = 7
 JOURNAL_KINDS = ("dp", "state", "command", "connection")
 JOURNAL_PENDING_MAX = 20_000
 JOURNAL_LIMIT = 2000
+SAMPLES_PENDING_MAX = 20_000
+# SQLite's primary result codes: the file itself is damaged ...
+DAMAGED = frozenset({sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB})
+# ... or the volume does not take the write now.
+VOLUME = frozenset(
+    {
+        sqlite3.SQLITE_BUSY,
+        sqlite3.SQLITE_LOCKED,
+        sqlite3.SQLITE_READONLY,
+        sqlite3.SQLITE_IOERR,
+        sqlite3.SQLITE_FULL,
+        sqlite3.SQLITE_CANTOPEN,
+    }
+)
 
 SCHEMA = (
     "CREATE TABLE IF NOT EXISTS devices (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)",
@@ -67,6 +83,15 @@ SCHEMA = (
     " device INTEGER NOT NULL, ts INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL)",
     "CREATE INDEX IF NOT EXISTS events_by_time ON events (device, ts)",
 )
+
+
+class HistoryDamagedError(sqlite3.DatabaseError):
+    """``PRAGMA quick_check`` found damage."""
+
+
+def _primary_code(error: sqlite3.Error) -> int:
+    """The primary result code; 0 when the error does not come from SQLite itself."""
+    return int(getattr(error, "sqlite_errorcode", 0)) & 0xFF
 
 
 @dataclass(frozen=True)
@@ -168,7 +193,8 @@ class HistoryStore:
     def __init__(self, path: Path, settings: HistorySettings) -> None:
         self.path = path
         self.settings = settings
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # the database
+        self._memory = threading.Lock()  # the lists below; held only for a moment
         self._db: sqlite3.Connection | None = None
         self._ids: dict[str, int] = {}
         self._pending: list[Sample] = []
@@ -183,6 +209,10 @@ class HistoryStore:
             try:
                 self._db = self._connect()
             except sqlite3.DatabaseError as error:
+                if not isinstance(error, HistoryDamagedError) and (
+                    _primary_code(error) not in DAMAGED
+                ):
+                    raise
                 LOG.warning("history file unusable, starting a new one error=%s", error)
                 self._move_aside()
                 self._db = self._connect()
@@ -196,7 +226,9 @@ class HistoryStore:
             db.execute("PRAGMA synchronous = NORMAL")
             for statement in SCHEMA:
                 db.execute(statement)
-            db.execute("PRAGMA quick_check").fetchone()
+            checked = db.execute("PRAGMA quick_check(1)").fetchone()
+            if checked is None or checked[0] != "ok":
+                raise HistoryDamagedError(f"quick_check: {checked[0] if checked else 'no answer'}")
             self._ids = dict(db.execute("SELECT name, id FROM devices").fetchall())
         except sqlite3.DatabaseError:
             db.close()
@@ -227,16 +259,28 @@ class HistoryStore:
     def add(self, sample: Sample) -> None:
         """Keep a sample in memory until the next ``flush`` (cheap, any thread)."""
         if not sample.is_empty():
-            with self._lock:
+            with self._memory:
                 self._pending.append(sample)
+                del self._pending[:-SAMPLES_PENDING_MAX]
 
     def add_event(self, event: JournalEvent) -> None:
         """Keep a journal event in memory until the next ``flush``; the oldest go over the cap."""
-        with self._lock:
+        with self._memory:
             self._events.append(event)
-            if len(self._events) > JOURNAL_PENDING_MAX:
-                del self._events[0]
-                self.dropped_events += 1
+            self._cap_events()
+
+    def _cap_events(self) -> None:
+        over = len(self._events) - JOURNAL_PENDING_MAX
+        if over > 0:
+            del self._events[:over]
+            self.dropped_events += over
+
+    def _keep_again(self, pending: list[Sample], events: list[JournalEvent]) -> None:
+        """Put a batch the volume did not take back before the newer entries."""
+        with self._memory:
+            self._pending = [*pending, *self._pending][-SAMPLES_PENDING_MAX:]
+            self._events = [*events, *self._events]
+            self._cap_events()
 
     def _device_key(self, db: sqlite3.Connection, device_id: str) -> int:
         key = self._ids.get(device_id)
@@ -250,10 +294,13 @@ class HistoryStore:
     def flush(self) -> int:
         """Write the samples kept in memory in one transaction; how many were written."""
         with self._lock:
-            if self._db is None or not (self._pending or self._events):
+            if self._db is None:
                 return 0
-            pending, self._pending = self._pending, []
-            events, self._events = self._events, []
+            with self._memory:
+                pending, self._pending = self._pending, []
+                events, self._events = self._events, []
+            if not (pending or events):
+                return 0
             db = self._db
             try:
                 db.execute("BEGIN")
@@ -283,7 +330,9 @@ class HistoryStore:
                     ],
                 )
                 db.execute("COMMIT")
-            except sqlite3.Error:
+            except sqlite3.Error as error:
+                if _primary_code(error) in VOLUME:
+                    self._keep_again(pending, events)
                 if db.in_transaction:
                     db.execute("ROLLBACK")
                 self._ids = {}
@@ -325,8 +374,9 @@ class HistoryStore:
     def forget(self, device_id: str) -> None:
         """Delete the history of a removed device."""
         with self._lock:
-            self._pending = [item for item in self._pending if item.device_id != device_id]
-            self._events = [item for item in self._events if item.device_id != device_id]
+            with self._memory:
+                self._pending = [item for item in self._pending if item.device_id != device_id]
+                self._events = [item for item in self._events if item.device_id != device_id]
             db = self._conn()
             row = db.execute("SELECT id FROM devices WHERE name = ?", (device_id,)).fetchone()
             if row is not None:
@@ -417,9 +467,11 @@ class HistoryStore:
                 " ORDER BY e.ts DESC LIMIT ?",
                 (device_id, start_ms, end_ms, *padded, limit),
             ).fetchall()
+            with self._memory:
+                kept = list(self._events)
             memory = [
                 (item.ts_ms, item.kind, item.data)
-                for item in self._events
+                for item in kept
                 if item.device_id == device_id
                 and start_ms <= item.ts_ms <= end_ms
                 and item.kind in wanted

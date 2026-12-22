@@ -8,6 +8,30 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+SUPLA channels and data files do not change. Roll back: the image of 0.1.24.
+
+### Fixed
+
+- Two changes of the devices at the same moment (for example adding one
+  while another is renamed) no longer write over each other. The added
+  device could disappear from the file, or one could be saved twice and be
+  rejected after a restart.
+- History: a full disk or another failure of the volume at the start no
+  longer moves the history file aside. The gateway tries to open it again
+  every 5 minutes, and samples that cannot be written wait in memory (up to
+  20 000). Damage found inside the file is now recognised; its check was
+  ignored before.
+- A log line of the SUPLA process over 64 KiB is dropped with a warning. It
+  used to stop the supervision of that process without a trace.
+
+### Security
+
+- A panel without a password answers only to IP addresses, names without a
+  dot, `localhost`, `.local`, `.lan`, `.home`, `.internal`, `.home.arpa` and
+  the hosts of `GATEWAY_PANEL_PUBLIC_ORIGIN`. A foreign web page could
+  otherwise reach it through the browser (DNS rebinding). A panel with a
+  password works as before.
+
 ## [0.1.24] - 2026-12-22
 
 SUPLA channels do not change. `data/supla/config.json` gets one new key per
