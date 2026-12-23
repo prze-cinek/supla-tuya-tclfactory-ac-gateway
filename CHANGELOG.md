@@ -8,6 +8,12 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.34] - 2026-12-23
+
+SUPLA channels and data files do not change. The images 0.1.32 and 0.1.33 were
+not published (a test of the release run failed, not the gateway); this one
+holds their changes. Roll back: the image of 0.1.31.
+
 ### Changed
 
 - Panel: a new language needs only its text files and one row in

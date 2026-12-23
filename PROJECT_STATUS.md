@@ -64,6 +64,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Położenie żaluzji Fresha i Tety, rysunki w ustawieniach panelu, zdjęcie wyłączonego klimatyzatora (poza workflow AI-DLC) | ukończone; testy zielone (Python 1305; C++ 190/190; panel JS 99; przeglądarka 40; kontener 23) | wydanie 0.1.31 (v0.1.31) |
 | Panel: łagodna zmiana zdjęcia i odświeżanie po aktualizacji bramki (poza workflow AI-DLC) | ukończone; testy zielone (Python 1305; C++ 190/190; panel JS 100; przeglądarka 41; kontener 23) | wydanie 0.1.32 (v0.1.32) |
 | Ustawienia przy wyłączonym klimatyzatorze czekają na jego włączenie (poza workflow AI-DLC) | ukończone; testy zielone (Python 1325; C++ 190/190; panel JS 102; przeglądarka 42; kontener 23); na urządzeniach niesprawdzone | wydanie 0.1.33 (v0.1.33) |
+| Panel: nowy język to pliki tekstów i jeden wiersz (poza workflow AI-DLC) | ukończone; testy zielone (Python 1326; C++ 190/190; panel JS 103; przeglądarka 43; kontener 23) | wydanie 0.1.34 (v0.1.34) |
 
 ---
 
@@ -2013,6 +2014,15 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   odczycie `power` = `true`; SUPLA pokazuje zapamiętane wartości.
 - Do sprawdzenia na urządzeniach: Fresh i Teta, włączenie z panelu, SUPLI i
   pilota.
+
+### Języki panelu (2026-12-23, wydanie 0.1.34)
+
+- Jedna lista języków: `services/languages.js`; język z `complete: false`
+  dostaje angielskie teksty tam, gdzie brakuje własnych; przy ponad trzech
+  językach przełącznik jest listą. Przepis: `docs/dev/how-to.pl.md`.
+- Obrazy 0.1.32 i 0.1.33 nie trafiły na `ghcr.io`: zawiodły testy zależne od
+  czasu (limit 50 ms na serwerze GitHuba, odpowiedź `docker exec` z zabijanego
+  kontenera), oba poprawione.
 
 ## Dokumentacja (poza AI-DLC)
 
