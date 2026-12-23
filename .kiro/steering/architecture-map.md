@@ -28,7 +28,7 @@ Full map: `docs/dev/index.md`; details: `docs/architecture.md`,
 | C4 | panel API | `contracts/panel-openapi.yaml` |
 | C5 | admin socket `/run/gateway/admin.sock` | `gateway/admin/server.py` |
 | C6 | `gateway.yaml` | `contracts/gateway-config.schema.json` |
-| C7 | core API | `gateway/core.py` |
+| C7 | core API | `gateway/core/` |
 
 Changes stay backward compatible (additive only).
 

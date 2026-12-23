@@ -8,6 +8,16 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Changed
+
+- Code: `gateway/core.py` is the package `gateway/core/`, one file per area. The
+  API, the log names and the data do not change.
+- Docs: `PROJECT_STATUS.md` holds the present state, a checklist for real units
+  and the releases since 0.1.24; older entries are in `docs/archive/`.
+- Docs: the SUPLA guide lists what was checked on Fresh and Teta and how to
+  switch a profile in the panel; the README has new pictures and the energy
+  chart; the quick start links to the list of versions (the old link was empty).
+
 ## [0.1.35] - 2026-12-23
 
 SUPLA channels do not change. New: the file `data/energy.json` (energy sums) and

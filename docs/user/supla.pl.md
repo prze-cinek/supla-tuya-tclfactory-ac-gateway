@@ -32,7 +32,13 @@ nigdy nie trafiają do logów.
 ## 3. Przełączenie urządzenia na profil roboczy
 
 Urządzenie z `diagnostic-only` nie dostaje kanałów SUPLA. Gdy klimatyzator
-ma profil roboczy, zmień go w `config/gateway.yaml`:
+ma profil roboczy, przełącz go na ten profil.
+
+**Urządzenie dodane w panelu** (tak jak w szybkim starcie): otwórz **Nowe
+urządzenie** dla tego klimatyzatora, kliknij **Użyj profilu …** i potwierdź
+**Przełącz**. Restart nie jest potrzebny.
+
+**Urządzenie wpisane w `config/gateway.yaml`**: zmień profil w pliku:
 
 ```yaml
 devices:
@@ -41,7 +47,8 @@ devices:
     profile: AC-like-Fresh
 ```
 
-`AC-like-Fresh` to profil rodziny B (tryb jako jedna wartość, protokół 3.3).
+`AC-like-Fresh` to profil rodziny B (Fresh, protokół 3.3), a `AC-like-Teta`
+rodziny A (Teta, protokół 3.5).
 Numery kanałów zostają te same po zmianie profilu.
 
 Potem uruchom ponownie z nową konfiguracją:
@@ -78,6 +85,11 @@ w aplikacji.
 | Świeże powietrze | `<name> - świeże powietrze` | suwak (ściemniacz) |
 | Wilgotność | `<name> - wilgotność` | czujnik wilgotności |
 
+Fresh ma wszystkie kanały z tabeli. Teta ma termostat, termometr, wentylator i
+nawiew oraz przełącznik eco i suwak trybu cichego. Inne funkcje (np. łagodny
+nawiew) mogą dostać kanał w panelu: **Urządzenia**, **Ustawienia**, „Kanały w
+SUPLA”.
+
 <!-- section: app -->
 ## 5. Co robi każdy kanał w aplikacji SUPLA
 
@@ -86,15 +98,15 @@ urządzenie nie potwierdzi, wraca w aplikacji po kilku sekundach. Jeśli
 zmienisz kanał ponownie, zanim bramka dostanie wynik poprzedniej zmiany,
 nowsza wartość zostaje i jest wysłana zaraz po tym wyniku.
 
-Na prawdziwym urządzeniu zapisano i sprawdzono dotąd tylko włącz/wyłącz;
-pozostałe funkcje sprawdzono odczytem, gdy zmieniał je pilot i Smart Life
-(README, punkt „Sprawdzone na prawdziwym urządzeniu”). Wypróbuj każdą raz i
-patrz na klimatyzator.
+Na klimatyzatorach Fresh i Teta bramka zapisała i sprawdzono: włącz/wyłącz,
+temperaturę, tryb, wentylator i nawiew; na Freshu także świeże powietrze, a na
+Tecie eco i tryb cichy (README, punkt „Sprawdzone na prawdziwym urządzeniu”).
+Na swoim egzemplarzu wypróbuj każdą funkcję raz i patrz na klimatyzator.
 
 - **Termostat.** Włącz/wyłącz, tryb chłodzenie (`COOL`), grzanie (`HEAT`)
   albo auto (widoczny jako `HEAT_COOL` z dwiema nastawami; bramka wysyła ich
-  środek) i temperatura zadana 16–31 °C co 0,5 °C. Aplikacja
-  dostaje ten zakres z profilu. Program harmonogramu spoza zakresu (np.
+  środek) i temperatura zadana 16–31 °C: co 0,5 °C na Freshu, co 1 °C na
+  Tecie. Aplikacja dostaje ten zakres z profilu. Program harmonogramu spoza zakresu (np.
   10 °C) działa z najbliższą granicą. Tryby osuszania i wentylatora są pokazywane jako `OFF` (zob.
   punkt 7).
 - **Termometr.** Temperatura w pomieszczeniu z klimatyzatora. To główny
@@ -105,10 +117,12 @@ patrz na klimatyzator.
   0 % wybiera auto.
 - **Nawiew (swing).** Suwak wyłączony = swing wyłączony, połowa = poziomy,
   pełny = pionowy.
-- **Świeże powietrze.** Suwak wyłączony = świeże powietrze wyłączone; 25 %
+- **Świeże powietrze** (Fresh). Suwak wyłączony = świeże powietrze wyłączone; 25 %
   niski, 50 % średni, 75 % wysoki, 100 % auto. Jest też wyłączone, gdy
   klimatyzator jest wyłączony.
-- **Wilgotność.** Wilgotność w pomieszczeniu tak, jak podaje ją urządzenie
+- **Eco** (Teta). Przełącznik trybu eco.
+- **Tryb cichy** (Teta). Suwak wyłączony = zwykła praca, włączony = tryb cichy.
+- **Wilgotność** (Fresh). Wilgotność w pomieszczeniu tak, jak podaje ją urządzenie
   (tylko odczyt). Testowane urządzenie podawało 0, więc w niektórych
   modelach wartości może nie być.
 

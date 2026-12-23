@@ -62,6 +62,11 @@ przełączniki, które ma dane urządzenie.
 
 ![Wykres historii temperatury i tygodniowy harmonogram SUPLA](docs/img/history.pl.png)
 
+**Zużycie energii** (Teta): moc i kWh na godzinę albo dzień. Liczy je sam
+klimatyzator; z licznikiem energii jeszcze ich nie porównano.
+
+![Wykres mocy i zużycia energii z ostatniej doby](docs/img/energy.pl.png)
+
 **Na telefonie:**
 
 <p>
@@ -134,9 +139,8 @@ sprawdzonymi na urządzeniu, mają dwa modele:
   suwaki wentylatora i wachlowania, przełącznik eco i suwak trybu cichego.
   Ochrona przed pleśnią i łagodny nawiew są przełącznikami w panelu (każdy
   może dostać kanał SUPLA w S7). Podświetlenie, sygnał dźwiękowy, Health i
-  samoczyszczenie są widoczne tylko w panelu, tak samo czujniki z tuya-local z etykietą
-  „niepotwierdzona” (filtr, temperatura na zewnątrz, wentylator jednostki
-  zewnętrznej, częstotliwość sprężarki).
+  samoczyszczenie są widoczne tylko w panelu, tak samo odczyty z etykietą
+  „niepotwierdzona”: zużycie energii, brudny filtr i temperatura na zewnątrz.
 
 Każdy inny model startuje z profilem `diagnostic-only`; kreator capture w panelu pomaga
 go opisać (zob. `docs/user/device-discovery-and-capture.pl.md`).
@@ -171,6 +175,8 @@ używasz go na własną odpowiedzialność (zob. zastrzeżenie niżej).
 - **Opóźnienie.** Zmiana zwykle dociera do klimatyzatora ok. 0,9 s po
   ostatnim stuknięciu. Gdy urządzenie było właśnie odczytywane, trwa to ok.
   1,15–1,4 s.
+- **Zużycie energii** (Teta) nie było jeszcze porównane z licznikiem i nie
+  obejmuje czasu, gdy bramka nie działa.
 - Na razie działający profil mają tylko dwa modele (Fresh i Teta). Inne
   startują z profilem `diagnostic-only` i najpierw potrzebują sesji capture.
 - Obraz jest budowany dla amd64 (x86_64) i arm64 (64-bitowy ARM, np.

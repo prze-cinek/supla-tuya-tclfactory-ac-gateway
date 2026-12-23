@@ -59,6 +59,11 @@ on simulated devices. It has a dark and a light theme, Polish and English.
 
 ![Temperature history chart and weekly SUPLA schedule](docs/img/history.en.png)
 
+**Energy use** (Teta): power and kWh per hour or day. The unit measures it
+itself; it is not compared with an energy meter yet.
+
+![Chart of power and energy use of the last day](docs/img/energy.en.png)
+
 **On a phone:**
 
 <p>
@@ -130,8 +135,8 @@ their main writes checked on the unit:
   thermometer, fan speed and swing sliders, an eco switch and a quiet
   slider. Anti-mould and gentle wind are panel switches (each can get a
   SUPLA channel in S7). Light, beep, Health and self-cleaning are shown in
-  the panel only, and so are tuya-local's sensors marked "not confirmed" (filter,
-  outdoor temperature, outdoor fan, compressor frequency).
+  the panel only, and so are the readings marked "not confirmed": energy use,
+  dirty filter and outdoor temperature.
 
 Any other model starts with the `diagnostic-only` profile; the capture wizard in the panel helps you
 describe it (see `docs/user/device-discovery-and-capture.md`).
@@ -166,6 +171,8 @@ use it at your own risk (see the disclaimer below).
 - **Delay.** A change usually reaches the air conditioner about 0.9 s after
   your last tap. When the device was just being read, it can take about
   1.15–1.4 s.
+- **Energy use** (Teta) is not compared with an energy meter yet and leaves out
+  the time while the gateway is stopped.
 - Only two models (Fresh and Teta) have a working profile so far. Others
   start with the `diagnostic-only` profile and need a capture session first.
 - The image is built for amd64 (x86_64) and arm64 (64-bit ARM, for example a

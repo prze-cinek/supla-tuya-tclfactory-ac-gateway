@@ -225,7 +225,7 @@ following command in this folder.**
 ### D2. Download the files from GitHub
 
 Look up the newest version at
-<https://github.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/releases>
+<https://github.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/tags>
 or in `CHANGELOG.md` (the examples use `0.1.35`). Then:
 
 ```bash

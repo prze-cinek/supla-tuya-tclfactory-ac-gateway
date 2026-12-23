@@ -18,7 +18,7 @@ same sekcje.
 | `gateway/` | rdzeń w Pythonie (pakiet `gateway`, polecenie `gateway`) |
 | `gateway/cli.py` | wszystkie podpolecenia `gateway` (`run`, `health`, `status`, diagnostyka, `supla-identity`) |
 | `gateway/runtime.py` | `gateway run`: sprawdzenie katalogu danych, start rdzenia, most, gniazdo administracyjne, plik zdrowia, nadzór procesu SUPLA (`SuplaSupervisor`) |
-| `gateway/core.py` | `CoreRuntime`, API rdzenia (kontrakt C7) dla mostu, gniazda administracyjnego i panelu |
+| `gateway/core/` | `CoreRuntime`, API rdzenia (kontrakt C7) dla mostu, gniazda administracyjnego i panelu. Każdy obszar ma swój plik (`history`, `readings`, `specs`, `settings`, `devices`, `profiles`, `pause`, `diagnostics`, `backups`); nowa metoda trafia do pliku swojego obszaru, nie do `runtime.py` |
 | `gateway/bridge.py` | serwer mostu do procesu SUPLA (kontrakt C3 v2) |
 | `gateway/admin/` | gniazdo administracyjne dla CLI (kontrakt C5) |
 | `gateway/registry/` | `gateway.yaml` i `devices.panel.yaml`, zakresy kanałów i kanały dodatkowe w `/data/channels.json` |
@@ -76,7 +76,7 @@ rozmawia z SUPLA Cloud.
 | C4 API panelu | `contracts/panel-openapi.yaml`, `docs/panel.pl.md` |
 | C5 gniazdo administracyjne | `gateway/admin/server.py` (opis modułu) |
 | C6 `gateway.yaml` | `contracts/gateway-config.schema.json` |
-| C7 API rdzenia | `gateway/core.py` |
+| C7 API rdzenia | `gateway/core/` |
 
 Szczegóły: `docs/architecture.pl.md`, `docs/ipc-protocol.pl.md`,
 `docs/panel.pl.md`, `docs/adr/index.md`.

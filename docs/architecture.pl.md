@@ -69,7 +69,7 @@ ADR 0002.
 | TuyaTransport | `gateway/transport/` | jedno połączenie na klimatyzator (TinyTuya); `FakeTuyaTransport` do testów i symulatora |
 | DeviceProfiles | `gateway/profiles/`, `profiles/` | mapowanie DPS na model HVAC, dostęp dla każdej funkcji (`writable` tylko przy dowodzie poziomu 1–3) |
 | StateSync | `gateway/state/` | stan potwierdzony, komendy i paczki, jeden wątek nadzorcy na urządzenie, strażnik zawieszeń, zdarzenia |
-| CoreRuntime | `gateway/core.py` | API rdzenia (C7), z którego korzystają most, socket administracyjny i później panel |
+| CoreRuntime | `gateway/core/` | API rdzenia (C7), z którego korzystają most, socket administracyjny i później panel |
 | GatewayBridge | `gateway/bridge.py` | serwer C3 v2: walidacja, handshake, `snapshot`, zdarzenia, komendy |
 | SuplaGateway | `supla/src/` | proces SUPLA: `BridgeClient`, `StartupGuard`, `GatewayConfig`, `ChannelRegistry`, kanały HVAC (`GatewayHvac`, `ModeMap`, `CommandDeduper`), termometry, kanały dodatkowe (`switch`, `level`, `measurement`), magazyn tożsamości, połączenie z SUPLA Cloud |
 | SuplaSupervisor, IdentityResetter | `gateway/runtime.py`, `gateway/supla_identity.py` | start, restart, `pause()`/`resume()` procesu SUPLA według kodu wyjścia; `gateway supla-identity reset` z dziennikiem i odtwarzaniem |

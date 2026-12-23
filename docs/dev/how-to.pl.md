@@ -178,7 +178,7 @@ znaczenia istniejących.
 | C3 most v2 | `contracts/bridge-v2.schema.json`, przypadek w `contracts/bridge-cases/*.jsonl`, `docs/ipc-protocol.md` i `.pl.md` (sekcja `msg-<typ>` dla nowego typu), `gateway/bridge.py`, `supla/src/bridge_client.*` | `tests/contract/`, `tests/core/test_bridge_v2.py`, `supla/tests/contract_cases_test.cc`, `make repo` |
 | C4 API panelu | `contracts/panel-openapi.yaml` (wersja `"1"`), `gateway/panel/routes.py`, `gateway/panel/api.py`, `docs/panel.md` i `.pl.md` | `tests/panel/test_api.py`, `make panel-browser` |
 | C5 gniazdo administracyjne | `gateway/admin/server.py` (żądania w opisie modułu, `v` 1), `gateway/diagnostics/client.py`, `gateway/cli.py` | `tests/core/test_admin_socket.py`, `tests/diagnostics/` |
-| C7 API rdzenia | `gateway/core.py` (addytywnie, jak rozszerzenia panelu E1–E9) | `tests/core/test_core_api.py`, `tests/core/test_core_panel_extensions.py` |
+| C7 API rdzenia | `gateway/core/` (addytywnie, jak rozszerzenia panelu E1–E9) | `tests/core/test_core_api.py`, `tests/core/test_core_panel_extensions.py` |
 
 Obie strony C3 uruchamiają te same przypadki kontraktowe, więc przypadek
 dodany dla Pythona jest sprawdzany też w C++. `tools/check_doc_sections.py`

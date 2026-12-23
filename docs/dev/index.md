@@ -17,7 +17,7 @@ sections.
 | `gateway/` | Python core (package `gateway`, command `gateway`) |
 | `gateway/cli.py` | all `gateway` subcommands (`run`, `health`, `status`, diagnostics, `supla-identity`) |
 | `gateway/runtime.py` | `gateway run`: data-dir check, core start, bridge, admin socket, health file, SUPLA process supervision (`SuplaSupervisor`) |
-| `gateway/core.py` | `CoreRuntime`, the core API (contract C7) used by the bridge, the admin socket and the panel |
+| `gateway/core/` | `CoreRuntime`, the core API (contract C7) used by the bridge, the admin socket and the panel. One file per area (`history`, `readings`, `specs`, `settings`, `devices`, `profiles`, `pause`, `diagnostics`, `backups`); a new method goes to the file of its area, not to `runtime.py` |
 | `gateway/bridge.py` | bridge server to the SUPLA process (contract C3 v2) |
 | `gateway/admin/` | admin socket for the CLI (contract C5) |
 | `gateway/registry/` | `gateway.yaml` and `devices.panel.yaml`, channel ranges and extra channels in `/data/channels.json` |
@@ -74,7 +74,7 @@ conditioners; only the SUPLA process talks to SUPLA Cloud.
 | C4 panel API | `contracts/panel-openapi.yaml`, `docs/panel.md` |
 | C5 admin socket | `gateway/admin/server.py` (module docstring) |
 | C6 `gateway.yaml` | `contracts/gateway-config.schema.json` |
-| C7 core API | `gateway/core.py` |
+| C7 core API | `gateway/core/` |
 
 Details: `docs/architecture.md`, `docs/ipc-protocol.md`, `docs/panel.md`,
 `docs/adr/index.md`.

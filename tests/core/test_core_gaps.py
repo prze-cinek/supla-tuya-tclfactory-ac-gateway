@@ -25,7 +25,8 @@ from typing import Any
 
 import pytest
 
-import gateway.core as core_module
+import gateway.core.diagnostics as core_diagnostics
+import gateway.core.history as core_history
 from core.conftest import FakeClock, tick, wait_for
 from core.test_core_api import GATEWAY_YAML, REPO_ROOT, Setup
 from gateway.core import (
@@ -119,8 +120,8 @@ async def test_history_on_records_online_devices_and_flushes(core: CoreRuntime) 
 async def test_the_background_recorder_samples_and_flushes(
     setup: Setup, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(core_module, "SAMPLE_S", 0.01)  # real seconds: a fast loop
-    monkeypatch.setattr(core_module, "FLUSH_S", 0.02)
+    monkeypatch.setattr(core_history, "SAMPLE_S", 0.01)  # real seconds: a fast loop
+    monkeypatch.setattr(core_history, "FLUSH_S", 0.02)
     core = await setup.open()
     try:
         store = core.history
@@ -491,8 +492,8 @@ async def test_a_check_that_does_not_bring_the_device_back_is_still_offline(
         resets.append(device_id)
 
     monkeypatch.setattr(core._sync(), "reset_device", no_reset)
-    monkeypatch.setattr(core_module, "CHECK_WAIT_FACTOR", 0)
-    monkeypatch.setattr(core_module, "CHECK_POLL_S", 0.001)
+    monkeypatch.setattr(core_diagnostics, "CHECK_WAIT_FACTOR", 0)
+    monkeypatch.setattr(core_diagnostics, "CHECK_POLL_S", 0.001)
     result = await core.check_connection(DEVICE)
     assert resets == [DEVICE]
     assert (result["outcome"], result["ok"]) == ("still_offline", False)

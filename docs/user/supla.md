@@ -33,7 +33,13 @@ values never appear in the logs.
 ## 3. Switch the device to its working profile
 
 A device on `diagnostic-only` gets no SUPLA channels. When the air
-conditioner has a working profile, change it in `config/gateway.yaml`:
+conditioner has a working profile, switch it to that profile.
+
+**A device added in the panel** (as in the quick start): open **New device**
+for this air conditioner, click **Use the profile …** and confirm **Switch**. No
+restart is needed.
+
+**A device written in `config/gateway.yaml`**: change the profile in the file:
 
 ```yaml
 devices:
@@ -42,8 +48,8 @@ devices:
     profile: AC-like-Fresh
 ```
 
-`AC-like-Fresh` is the profile of family B (mode as one value, protocol
-3.3). The channel numbers stay the same when you change the profile.
+`AC-like-Fresh` is the profile of family B (Fresh, protocol 3.3) and
+`AC-like-Teta` of family A (Teta, protocol 3.5). The channel numbers stay the same when you change the profile.
 
 Then restart with the new configuration:
 
@@ -79,6 +85,11 @@ app.
 | Fresh-air fan | `<name> - świeże powietrze` | slider (dimmer) |
 | Humidity | `<name> - wilgotność` | humidity sensor |
 
+Fresh has all the channels of the table. Teta has the thermostat, thermometer,
+fan speed and swing, plus an eco switch and a quiet slider. Other functions
+(for example gentle wind) can get a channel in the panel: **Devices**,
+**Settings**, "Channels in SUPLA".
+
 <!-- section: app -->
 ## 5. What each channel does in the SUPLA app
 
@@ -87,15 +98,15 @@ the device does not confirm goes back in the app after a few seconds. If you
 change a channel again while the gateway still waits for the result of your
 previous change, the newer value is kept and sent right after that result.
 
-Only on/off was written and checked on a real unit so far; the other
-functions were checked by reading them while the remote control and Smart
-Life changed them (README, section "Checked on a real device"). Try each one
-once and watch the air conditioner.
+On Fresh and Teta units the gateway wrote these and they were checked: on/off,
+temperature, mode, fan speed and swing; on Fresh also fresh air, on Teta eco
+and quiet (README, section "Checked on a real device"). On your own unit, try
+each function once and watch the air conditioner.
 
 - **Thermostat.** On/off, mode cool (`COOL`), heat (`HEAT`) or auto (shown
   as `HEAT_COOL` with two set points; the gateway sends their middle), and
-  the target temperature 16–31 °C in 0.5 °C steps. The app gets
-  this range from the profile. A weekly schedule program outside it (for
+  the target temperature 16–31 °C: 0.5 °C steps on Fresh, 1 °C steps on Teta.
+  The app gets this range from the profile. A weekly schedule program outside it (for
   example 10 °C) runs at the nearest limit. Dry and fan-only modes show as `OFF` (see section 7).
 - **Thermometer.** Room temperature from the air conditioner. It is the main
   thermometer of the thermostat.
@@ -104,9 +115,11 @@ once and watch the air conditioner.
   of the remote control are these fan speeds. There is no "off": the slider
   at 0 % picks auto.
 - **Swing.** Slider off = swing off, middle = horizontal, full = vertical.
-- **Fresh-air fan.** Slider off = fresh air off; 25 % low, 50 % medium,
+- **Fresh-air fan** (Fresh). Slider off = fresh air off; 25 % low, 50 % medium,
   75 % high, 100 % auto. It is also off while the unit is off.
-- **Humidity.** Room humidity as the unit reports it (read only). The tested
+- **Eco** (Teta). The switch of the eco mode.
+- **Quiet** (Teta). Slider off = normal, on = quiet mode.
+- **Humidity** (Fresh). Room humidity as the unit reports it (read only). The tested
   unit reported 0, so the value may be missing on some models.
 
 For the sliders, the value `off` in the profile means "slider turned off".

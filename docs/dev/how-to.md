@@ -171,7 +171,7 @@ types, never rename, remove or change the meaning of an existing one.
 | C3 bridge v2 | `contracts/bridge-v2.schema.json`, a case in `contracts/bridge-cases/*.jsonl`, `docs/ipc-protocol.md` and `.pl.md` (section `msg-<type>` for a new type), `gateway/bridge.py`, `supla/src/bridge_client.*` | `tests/contract/`, `tests/core/test_bridge_v2.py`, `supla/tests/contract_cases_test.cc`, `make repo` |
 | C4 panel API | `contracts/panel-openapi.yaml` (version `"1"`), `gateway/panel/routes.py`, `gateway/panel/api.py`, `docs/panel.md` and `.pl.md` | `tests/panel/test_api.py`, `make panel-browser` |
 | C5 admin socket | `gateway/admin/server.py` (requests in the module docstring, `v` 1), `gateway/diagnostics/client.py`, `gateway/cli.py` | `tests/core/test_admin_socket.py`, `tests/diagnostics/` |
-| C7 core API | `gateway/core.py` (additive, like the panel extensions E1–E9) | `tests/core/test_core_api.py`, `tests/core/test_core_panel_extensions.py` |
+| C7 core API | `gateway/core/` (additive, like the panel extensions E1–E9) | `tests/core/test_core_api.py`, `tests/core/test_core_panel_extensions.py` |
 
 Both sides of C3 run the same contract cases, so a case added for Python is
 also checked in C++. `tools/check_doc_sections.py` requires a contract case

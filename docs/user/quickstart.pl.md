@@ -223,7 +223,7 @@ kolejne polecenia wykonuj w tym katalogu.**
 ### D2. Pobranie plików z GitHuba
 
 Sprawdź numer najnowszej wersji na
-<https://github.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/releases>
+<https://github.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/tags>
 albo w `CHANGELOG.md` (w przykładach `0.1.35`). Potem:
 
 ```bash

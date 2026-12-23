@@ -69,7 +69,7 @@ Why two processes in one container: ADR 0003. Why C++ for SUPLA: ADR 0002.
 | TuyaTransport | `gateway/transport/` | one connection per air conditioner (TinyTuya); `FakeTuyaTransport` for tests and the simulator |
 | DeviceProfiles | `gateway/profiles/`, `profiles/` | mapping DPS to the HVAC model, access per function (`writable` only with evidence levels 1-3) |
 | StateSync | `gateway/state/` | confirmed state, commands and batches, one supervisor thread per device, hang watchdog, events |
-| CoreRuntime | `gateway/core.py` | core API (C7) used by the bridge, the admin socket and later the panel |
+| CoreRuntime | `gateway/core/` | core API (C7) used by the bridge, the admin socket and later the panel |
 | GatewayBridge | `gateway/bridge.py` | C3 v2 server: validation, handshake, snapshot, events, commands |
 | SuplaGateway | `supla/src/` | SUPLA process: `BridgeClient`, `StartupGuard`, `GatewayConfig`, `ChannelRegistry`, HVAC channels (`GatewayHvac`, `ModeMap`, `CommandDeduper`), thermometers, extra channels (`switch`, `level`, `measurement`), identity store, link to SUPLA Cloud |
 | SuplaSupervisor, IdentityResetter | `gateway/runtime.py`, `gateway/supla_identity.py` | start, restart, `pause()`/`resume()` of the SUPLA process by exit code; `gateway supla-identity reset` with a journal and recovery |
