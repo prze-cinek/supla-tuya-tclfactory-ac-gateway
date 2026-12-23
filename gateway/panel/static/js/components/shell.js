@@ -2,6 +2,7 @@
 // S0b and S0c, the main region and the BottomNav for phones
 // (frontend-components.md section 3, BR2.7, BR1.2, BR2.6, BR5.2).
 
+import { LANGUAGES } from "../services/languages.js";
 import { h, icon, timeText, toggleAttr, uid } from "./dom.js";
 
 /** @typedef {import("../context.js").AppContext} AppContext */
@@ -136,6 +137,41 @@ function createPrefSwitch(ctx, name, options) {
   };
 }
 
+/** With more languages than this the switch in the header is a list. */
+const MAX_LANGUAGE_BUTTONS = 3;
+
+/** @param {AppContext} ctx */
+function createLanguageSwitch(ctx) {
+  if (LANGUAGES.length <= MAX_LANGUAGE_BUTTONS) {
+    return createPrefSwitch(
+      ctx,
+      "lang",
+      LANGUAGES.map(({ code }) => ({ value: code, text: code.toUpperCase() })),
+    );
+  }
+  const select = /** @type {HTMLSelectElement} */ (
+    h(
+      "select",
+      {
+        class: "pref-select",
+        "aria-label": ctx.i18n.t("pref.lang"),
+        "data-testid": "pref-lang",
+        onchange: () => ctx.setPref("lang", select.value),
+      },
+      ...LANGUAGES.map(({ code, name }) => h("option", { value: code, lang: code, text: name })),
+    )
+  );
+  return {
+    el: select,
+    /** @param {string} value */
+    update(value) {
+      if (select.value !== value) {
+        select.value = value;
+      }
+    },
+  };
+}
+
 /** @param {AppContext} ctx */
 function createBanners(ctx) {
   const { i18n } = ctx;
@@ -212,10 +248,7 @@ export function createShell(ctx) {
   const { i18n } = ctx;
   const mainNav = createNav(ctx, i18n.t("nav.main_label"), "main-nav");
   const bottomNav = createNav(ctx, i18n.t("nav.bottom_label"), "bottom-nav");
-  const lang = createPrefSwitch(ctx, "lang", [
-    { value: "pl", text: "PL" },
-    { value: "en", text: "EN" },
-  ]);
+  const lang = createLanguageSwitch(ctx);
   const unit = createPrefSwitch(ctx, "unit", [
     { value: "C", text: "°C" },
     { value: "F", text: "°F" },

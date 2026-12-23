@@ -4,7 +4,7 @@
 /**
  * @typedef {"open" | "protected" | "misconfigured" | "unknown" | "unreachable"} PanelMode
  * @typedef {"Connecting" | "Syncing" | "Live" | "Reconnecting" | "Lost" | "LoginRequired" | "Stopped"} StreamState
- * @typedef {"pl" | "en"} Lang
+ * @typedef {string} Lang a code from services/languages.js
  * @typedef {"C" | "F"} Unit
  * @typedef {"dark" | "light"} Theme
  * @typedef {{ lang: Lang, unit: Unit, theme: Theme }} Prefs

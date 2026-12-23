@@ -3,11 +3,12 @@
 // language choice and stored preferences (BR8.1).
 
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { SCREEN_TEXTS } from "../../gateway/panel/static/js/app.js";
 import { I18n, loadDictionary, loadParts } from "../../gateway/panel/static/js/services/i18n.js";
+import { FALLBACK, LANGUAGES, languageOf, localeOf } from "../../gateway/panel/static/js/services/languages.js";
 import { KEYS, Preferences, browserLanguage } from "../../gateway/panel/static/js/services/prefs.js";
 
 const STATIC = new URL("../../gateway/panel/static/", import.meta.url);
@@ -17,7 +18,7 @@ const partNames = (lang) =>
     .filter((file) => file.endsWith(".json"))
     .map((file) => file.slice(0, -".json".length))
     .sort();
-const PARTS = partNames("pl");
+const PARTS = partNames("en");
 const PL = read("pl");
 const EN = read("en");
 const PL_PARTS = Object.fromEntries(PARTS.map((part) => [part, read(`pl/${part}`)]));
@@ -30,20 +31,46 @@ const ERROR_CODES = [
   "confirm_mismatch", "reset_refused", "channel_range_full", "pause_refused", "capture_active", "invalid_step_action", "internal_error",
 ];
 
-test("pl and en have the same files, the same keys and no empty text", () => {
-  assert.deepEqual(partNames("en"), PARTS);
-  const pairs = [["core", PL, EN], ...PARTS.map((part) => [part, PL_PARTS[part], EN_PARTS[part]])];
-  for (const [name, pl, en] of pairs) {
-    assert.deepEqual(Object.keys(pl).sort(), Object.keys(en).sort(), name);
-    for (const [key, value] of [...Object.entries(pl), ...Object.entries(en)]) {
-      assert.equal(typeof value, "string", key);
-      assert.notEqual(value.trim(), "", key);
+test("every language of the list has its files, no unknown key, no empty text; a complete one has every key", () => {
+  const codes = readdirSync(new URL("i18n/", STATIC)).filter((file) => file.endsWith(".json")).map((file) => file.slice(0, -5));
+  assert.deepEqual(LANGUAGES.map(({ code }) => code).sort(), codes.sort());
+  assert.equal(languageOf(FALLBACK)?.complete, true);
+  const params = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+  for (const { code, name, locale, complete } of LANGUAGES) {
+    assert.ok(name && Intl.NumberFormat.supportedLocalesOf(locale).length === 1, code);
+    const parts = existsSync(new URL(`i18n/${code}/`, STATIC)) ? partNames(code) : [];
+    assert.deepEqual(parts.filter((part) => !PARTS.includes(part)), [], code);
+    if (complete) {
+      assert.deepEqual(parts, PARTS, code);
     }
-    for (const key of Object.keys(pl)) {
-      const params = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
-      assert.deepEqual(params(pl[key]), params(en[key]), `placeholders of ${key}`);
+    const pairs = [["core", EN, read(code)], ...parts.map((part) => [part, EN_PARTS[part], read(`${code}/${part}`)])];
+    for (const [file, en, own] of pairs) {
+      const where = `${code} ${file}`;
+      assert.deepEqual(Object.keys(own).filter((key) => !(key in en)), [], where);
+      if (complete) {
+        assert.deepEqual(Object.keys(own).sort(), Object.keys(en).sort(), where);
+      }
+      for (const [key, value] of Object.entries(own)) {
+        assert.equal(typeof value, "string", `${where} ${key}`);
+        assert.notEqual(value.trim(), "", `${where} ${key}`);
+        assert.deepEqual(params(value), params(en[key]), `${where}: placeholders of ${key}`);
+      }
     }
   }
+});
+
+test("a language that is not complete shows English for what it misses", async () => {
+  const files = {
+    "/i18n/en.json": { a: "one", b: "two" },
+    "/i18n/xx.json": { a: "eins" },
+    "/i18n/en/diag.json": { c: "three" },
+  };
+  const fetchImpl = async (url) => ({ ok: url in files, json: async () => files[url] });
+  assert.deepEqual(await loadDictionary("xx", fetchImpl), { a: "eins", b: "two" });
+  assert.deepEqual(await loadDictionary("xx", fetchImpl, "diag"), { c: "three" });
+  await assert.rejects(loadDictionary("xx", async () => ({ ok: false, json: async () => ({}) })), /en not loaded/);
+  assert.equal(localeOf("pl"), "pl-PL");
+  assert.equal(localeOf("xx"), "xx");
 });
 
 test("a key lives in one file only and every part is used by a lazy screen", () => {

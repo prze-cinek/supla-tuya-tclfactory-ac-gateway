@@ -110,7 +110,7 @@ repository root. Before a commit, run
    (the `h()` helper in `js/components/dom.js`); never `innerHTML`,
    `outerHTML`, `insertAdjacentHTML` or `document.write`.
    `tools/check_panel_js.py` (in `make lint`) enforces both rules.
-4. **i18n.** Every new text key goes into both languages. The core
+4. **i18n.** Every new text key goes into Polish and English. The core
    dictionary `i18n/pl.json` / `i18n/en.json` is loaded at the start and holds
    what the eager modules (`app.js`, the shell, the Control, Status,
    login and help screens) use; the texts of a
@@ -136,6 +136,29 @@ repository root. Before a commit, run
    For a manual look, build the image and run it in a separate folder with
    `config/gateway.example.yaml` (simulated device `test-sim`, profile
    `test-sim-ac`) and `GATEWAY_TRANSPORT=fake`.
+
+<!-- section: panel-language -->
+## Add a panel language
+
+1. **Row.** Add the language to `LANGUAGES` in
+   `gateway/panel/static/js/services/languages.js`: code, its own name,
+   locale and `complete: false`.
+2. **Texts.** Copy `gateway/panel/static/i18n/en.json` to `<code>.json` and
+   the files of `i18n/en/` to `i18n/<code>/`, then translate the values. Keep
+   the keys and the `{placeholders}`. A key or a whole part file may be left
+   out: the panel shows the English text. Never leave an English copy or an
+   empty text for later; leave the key out.
+3. **Complete.** With every key translated set `complete: true`; then the
+   panel no longer loads the English texts, and the tests demand every key.
+   A later new key then has to be added in this language too, or the row goes
+   back to `false`.
+4. **Check.** `make panel-js`, then look at each screen at 1280 and 390 px:
+   long words are the usual problem. The header shows buttons for up to three
+   languages and a list for more.
+
+Not covered: the texts of the terminal commands and of capture sessions
+(`gateway/diagnostics/messages.py`, English and Polish; other languages get
+English) and right-to-left scripts, which the layout does not support.
 
 <!-- section: contracts -->
 ## Change a contract

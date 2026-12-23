@@ -8,6 +8,13 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Changed
+
+- Panel: a new language needs only its text files and one row in
+  `js/services/languages.js`. Texts it does not have yet are shown in English;
+  with more than three languages the switch in the header is a list. Polish
+  and English look as before.
+
 ## [0.1.33] - 2026-12-23
 
 SUPLA channels do not change. A new file `data/held-settings.json` exists only

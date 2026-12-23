@@ -25,6 +25,7 @@ from playwright.async_api import Browser, FilePayload, Request, Route, expect
 from gateway import __version__
 from gateway.core import NewDevice
 from gateway.dp_watch import BASELINE_READS, MISSING_READS
+from gateway.panel.assets import STATIC_DIR
 from panel_browser.conftest import (
     PanelServer,
     PanelServerFactory,
@@ -845,6 +846,52 @@ async def test_new_device_wizard_switches_a_diagnostic_device_to_a_profile(
         )
     finally:
         await context.close()
+
+
+async def test_more_languages_make_a_list_and_missing_texts_are_english(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    """Two more, unfinished languages: a row in languages.js and one file is enough."""
+    rows = "".join(
+        f'{{ code: "{code}", name: "{name}", locale: "{locale}", complete: false }},'
+        for code, name, locale in (("de", "Deutsch", "de-DE"), ("uk", "Українська", "uk-UA"))
+    )
+    source = (STATIC_DIR / "js/services/languages.js").read_text(encoding="utf-8")
+    assert source.count("\n]);") == 1
+
+    async def languages(route: Route) -> None:
+        body = source.replace("\n]);", f"\n{rows}]);")
+        await route.fulfill(content_type="text/javascript", body=body)
+
+    async def german(route: Route) -> None:
+        await route.fulfill(json={"nav.tiles": "Steuerung"})
+
+    server = await panel_server(mode="open")
+    for width in (1280, 390):
+        context, page = await new_page(browser, lang="pl", width=width)
+        try:
+            await context.route("**/js/services/languages.js", languages)
+            await context.route("**/i18n/de.json", german)
+            await page.goto(server.url)
+            await wait_live(page)
+            nav = page.locator("nav:visible")
+            await expect(nav.first).to_contain_text("Sterowanie")
+            if width == 390:
+                await page.get_by_test_id("more-button").click()
+            choice = page.get_by_test_id("pref-lang")
+            await expect(choice.locator("option")).to_have_text(
+                ["Polski", "English", "Deutsch", "Українська"]
+            )
+            await choice.select_option("de")
+            await expect(nav.first).to_contain_text("Steuerung")
+            await expect(nav.first).to_contain_text("Status")
+            await expect(page.get_by_test_id("pref-lang")).to_have_value("de")
+            assert await page.evaluate("document.documentElement.lang") == "de"
+            assert await page.evaluate(
+                "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+            )
+        finally:
+            await context.close()
 
 
 async def test_locked_screens_without_password(

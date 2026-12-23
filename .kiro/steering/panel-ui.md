@@ -23,7 +23,9 @@ How a screen is laid out and how to check its look (screenshots at 1280 and
   helper in `js/components/dom.js`). Never `innerHTML`, `outerHTML`,
   `insertAdjacentHTML`, `document.write`, or `setAttribute` of `style` or
   `on*`. `tools/check_panel_js.py` enforces this.
-- i18n: every key in both languages, no empty text
+- i18n: the languages are listed only in `js/services/languages.js` (recipe:
+  `docs/dev/how-to.md`); never compare `i18n.lang` with a code, use
+  `localeOf()`. Every key in Polish and English, no empty text
   (`tests/panel_js/i18n.test.mjs`). The core `i18n/<lang>.json` holds what
   the eager modules use; a lazy screen's texts go into its part
   `i18n/<lang>/<part>.json`, listed in `SCREEN_TEXTS` in `js/app.js`. Feature

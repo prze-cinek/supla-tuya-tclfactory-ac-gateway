@@ -292,7 +292,7 @@ export async function boot(doc) {
       return;
     }
     if (name === "lang" && value !== lang) {
-      const next = /** @type {"pl" | "en"} */ (value);
+      const next = value;
       const dictionary = await loadDictionary(next, (url) => globalThis.fetch(url));
       const fresh = new I18n(next, dictionary);
       await loadParts(fresh, [...i18n.parts], (url) => globalThis.fetch(url));

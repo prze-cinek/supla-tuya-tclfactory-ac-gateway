@@ -1,8 +1,10 @@
-// I18n: texts from i18n/pl.json and i18n/en.json, error codes to texts (BR8.1).
+// I18n: texts from i18n/<lang>.json (services/languages.js), error codes to texts (BR8.1).
 // The interface never shows an API `code` or the English `message` of the server.
 // The core dictionary (`i18n/<lang>.json`) is loaded at the start; the texts of
 // the screens loaded later are parts (`i18n/<lang>/<part>.json`) that come with
 // the screen module (`extend`), so the first load stays small.
+
+import { FALLBACK, languageOf } from "./languages.js";
 
 /** @typedef {import("../types.js").Lang} Lang */
 /** @typedef {Record<string, string>} Dictionary */
@@ -88,12 +90,30 @@ export class I18n {
 /**
  * Load the core dictionary of one language (`/i18n/<lang>.json`) or, with
  * `part`, the texts of one screen (`/i18n/<lang>/<part>.json`).
+ * A language that is not complete gets the English text of what it misses.
  * @param {Lang} lang
  * @param {(url: string) => Promise<{ ok: boolean, json(): Promise<unknown> }>} fetchImpl
  * @param {string} [part]
  * @returns {Promise<Dictionary>}
  */
 export async function loadDictionary(lang, fetchImpl, part) {
+  if (lang === FALLBACK || languageOf(lang)?.complete) {
+    return loadFile(lang, fetchImpl, part);
+  }
+  const [base, own] = await Promise.all([
+    loadFile(FALLBACK, fetchImpl, part),
+    loadFile(lang, fetchImpl, part).catch(() => ({})),
+  ]);
+  return { ...base, ...own };
+}
+
+/**
+ * @param {Lang} lang
+ * @param {(url: string) => Promise<{ ok: boolean, json(): Promise<unknown> }>} fetchImpl
+ * @param {string} [part]
+ * @returns {Promise<Dictionary>}
+ */
+async function loadFile(lang, fetchImpl, part) {
   const name = part ? `${lang}/${part}` : lang;
   const response = await fetchImpl(`/i18n/${name}.json`);
   if (!response.ok) {

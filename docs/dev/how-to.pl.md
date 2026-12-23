@@ -113,7 +113,7 @@ angielska to `docs/dev/how-to.md` i ma te same sekcje.
    `setAttribute` (pomocnik `h()` w `js/components/dom.js`); nigdy
    `innerHTML`, `outerHTML`, `insertAdjacentHTML` ani `document.write`.
    `tools/check_panel_js.py` (w `make lint`) pilnuje obu zasad.
-4. **i18n.** Każdy nowy klucz tekstu trafia do obu języków. Rdzeń słownika
+4. **i18n.** Każdy nowy klucz tekstu trafia do polskiego i angielskiego. Rdzeń słownika
    `i18n/pl.json` / `i18n/en.json` ładuje się od razu i ma to, czego używają
    moduły ładowane na starcie (`app.js`, powłoka, ekrany Sterowanie,
    Status, logowanie i pomoc); teksty
@@ -142,6 +142,29 @@ angielska to `docs/dev/how-to.md` i ma te same sekcje.
    Żeby obejrzeć panel ręcznie, zbuduj obraz i uruchom go w osobnym
    katalogu z `config/gateway.example.yaml` (symulowane urządzenie
    `test-sim`, profil `test-sim-ac`) i `GATEWAY_TRANSPORT=fake`.
+
+<!-- section: panel-language -->
+## Dodanie języka panelu
+
+1. **Wiersz.** Dopisz język do `LANGUAGES` w
+   `gateway/panel/static/js/services/languages.js`: kod, nazwa we własnym
+   języku, ustawienia regionalne i `complete: false`.
+2. **Teksty.** Skopiuj `gateway/panel/static/i18n/en.json` do `<kod>.json`,
+   a pliki z `i18n/en/` do `i18n/<kod>/` i przetłumacz wartości. Kluczy i
+   `{parametrów}` nie zmieniaj. Klucz albo cały plik części można pominąć:
+   panel pokaże tekst angielski. Nie zostawiaj na później angielskiej kopii
+   ani pustego tekstu, tylko pomiń klucz.
+3. **Komplet.** Gdy wszystkie klucze są przetłumaczone, ustaw
+   `complete: true`; panel nie ładuje wtedy tekstów angielskich, a testy
+   wymagają każdego klucza. Późniejszy nowy klucz trzeba dodać także w tym
+   języku albo wrócić do `false`.
+4. **Sprawdzenie.** `make panel-js`, a potem obejrzyj każdy ekran przy 1280 i
+   390 px: zwykle przeszkadzają długie słowa. Nagłówek ma przyciski dla
+   najwyżej trzech języków, a dla większej liczby listę.
+
+Poza zakresem: teksty poleceń w terminalu i sesji capture
+(`gateway/diagnostics/messages.py`, angielski i polski; inne języki dostają
+angielski) oraz pisma od prawej do lewej, których układ nie obsługuje.
 
 <!-- section: contracts -->
 ## Zmiana kontraktu

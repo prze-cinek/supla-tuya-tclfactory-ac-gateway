@@ -13,6 +13,7 @@
 // setAttribute; colours come from CSS classes (no inline styles, CSP).
 
 import { segment } from "../services/api.js";
+import { localeOf } from "../services/languages.js";
 import { temperatureText } from "../services/units.js";
 import { h, icon, render, uid } from "./dom.js";
 
@@ -318,7 +319,8 @@ export function createHistoryCard(ctx, deviceId) {
   const { i18n } = ctx;
   const titleId = uid("history-title");
   const helpId = uid("history-help");
-  const locale = i18n.lang === "pl" ? "pl-PL" : "en-GB";
+  const locale = localeOf(i18n.lang);
+  const axisFormat = new Intl.NumberFormat(locale, { useGrouping: false });
   const hourFormat = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
   const dayFormat = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
   const fullFormat = new Intl.DateTimeFormat(locale, {
@@ -726,7 +728,7 @@ export function createHistoryCard(ctx, deviceId) {
       tempSvg,
       TEMP_HEIGHT,
       scale,
-      (value) => `${String(value).replace(".", i18n.lang === "pl" ? "," : ".")}°`,
+      (value) => `${axisFormat.format(value)}°`,
       humidityBlock.hidden,
     );
     for (const [start, end, mode] of data?.periods ?? []) {

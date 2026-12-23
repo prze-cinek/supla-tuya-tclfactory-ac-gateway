@@ -428,6 +428,19 @@ button:disabled,
   background: var(--surface-raised);
 }
 
+.pref-select {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 var(--space-2);
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-button);
+  font: inherit;
+  font-size: var(--font-small);
+  font-weight: 600;
+}
+
 .pref-label {
   position: absolute;
   width: 1px;
