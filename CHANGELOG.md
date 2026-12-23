@@ -8,6 +8,8 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.33] - 2026-12-23
+
 SUPLA channels do not change. A new file `data/held-settings.json` exists only
 while settings wait for a unit to be turned on. Roll back: the image of
 0.1.32; it ignores the file.

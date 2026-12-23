@@ -63,6 +63,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Ciche komendy Tety, plan: termometr z pokoju i SupLAN (poza workflow AI-DLC) | ukończone; testy zielone (Python 1293; C++ 190/190; panel JS 97; przeglądarka 40; kontener 23) | wydanie 0.1.30 (v0.1.30) |
 | Położenie żaluzji Fresha i Tety, rysunki w ustawieniach panelu, zdjęcie wyłączonego klimatyzatora (poza workflow AI-DLC) | ukończone; testy zielone (Python 1305; C++ 190/190; panel JS 99; przeglądarka 40; kontener 23) | wydanie 0.1.31 (v0.1.31) |
 | Panel: łagodna zmiana zdjęcia i odświeżanie po aktualizacji bramki (poza workflow AI-DLC) | ukończone; testy zielone (Python 1305; C++ 190/190; panel JS 100; przeglądarka 41; kontener 23) | wydanie 0.1.32 (v0.1.32) |
+| Ustawienia przy wyłączonym klimatyzatorze czekają na jego włączenie (poza workflow AI-DLC) | ukończone; testy zielone (Python 1325; C++ 190/190; panel JS 102; przeglądarka 42; kontener 23); na urządzeniach niesprawdzone | wydanie 0.1.33 (v0.1.33) |
 
 ---
 
@@ -2002,7 +2003,7 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   strony, panel wczytuje się od nowa; nie podczas wpisywania, w oknie
   dialogowym, w S7 ani w kreatorach. Działa od następnej aktualizacji.
 
-### Ustawienia przy wyłączonym klimatyzatorze (2026-12-23, niewydane)
+### Ustawienia przy wyłączonym klimatyzatorze (2026-12-23, wydanie 0.1.33)
 
 - Zgłoszenie autora: świeże powietrze ustawione w panelu przy wyłączonym
   Freshu uruchomiło urządzenie i pokazało E0. `FACT` (log bramki): zapisany
