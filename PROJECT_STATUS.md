@@ -62,6 +62,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Informacja o nowej wersji w panelu i w SUPLA Cloud (poza workflow AI-DLC) | ukończone; testy zielone (Python 1292; C++ 190/190; panel JS 97; przeglądarka 40; kontener 23) | wydanie 0.1.29 (v0.1.29) |
 | Ciche komendy Tety, plan: termometr z pokoju i SupLAN (poza workflow AI-DLC) | ukończone; testy zielone (Python 1293; C++ 190/190; panel JS 97; przeglądarka 40; kontener 23) | wydanie 0.1.30 (v0.1.30) |
 | Położenie żaluzji Fresha i Tety, rysunki w ustawieniach panelu, zdjęcie wyłączonego klimatyzatora (poza workflow AI-DLC) | ukończone; testy zielone (Python 1305; C++ 190/190; panel JS 99; przeglądarka 40; kontener 23) | wydanie 0.1.31 (v0.1.31) |
+| Panel: łagodna zmiana zdjęcia i odświeżanie po aktualizacji bramki (poza workflow AI-DLC) | ukończone; testy zielone (Python 1305; C++ 190/190; panel JS 100; przeglądarka 41; kontener 23) | wydanie 0.1.32 (v0.1.32) |
 
 ---
 
@@ -1991,6 +1992,15 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   `POST /devices/{id}/image?power=off`); jedyne zdjęcie widać zawsze.
 - Panel S3: rysunki na kaflach „Ustawień” (`option-picture.js`), „Odczyty”
   pod „Funkcjami” na szerokim ekranie.
+
+### Łagodna zmiana zdjęcia i odświeżanie panelu (2026-12-23, wydanie 0.1.32)
+
+- Dwa zdjęcia urządzenia przenikają się przez 0,8 s (`components/picture.js`,
+  `plus-lighter`: wspólna część nie przygasa); bez animacji przy ograniczeniu
+  ruchu w systemie.
+- `services/version.js`: gdy `GET /status` poda inną wersję niż przy starcie
+  strony, panel wczytuje się od nowa; nie podczas wpisywania, w oknie
+  dialogowym, w S7 ani w kreatorach. Działa od następnej aktualizacji.
 
 ## Dokumentacja (poza AI-DLC)
 

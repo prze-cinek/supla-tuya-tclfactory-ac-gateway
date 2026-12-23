@@ -8,6 +8,19 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.32] - 2026-12-23
+
+SUPLA channels and data files do not change. Roll back: the image of 0.1.31.
+
+### Changed
+
+- Panel: the picture of an air conditioner fades into the other one when it
+  is turned on or off, instead of jumping (not with "reduce motion").
+- Panel: an open page loads itself again after an update of the gateway, so it
+  no longer runs old scripts that miss new texts and drawings. It waits while
+  you type, in a dialog, in "Devices" and in the wizards. It works from the
+  first update after this version.
+
 ## [0.1.31] - 2026-12-22
 
 SUPLA channels do not change. `data/device-settings.json` can hold a second
