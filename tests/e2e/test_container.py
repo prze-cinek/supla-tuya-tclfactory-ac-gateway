@@ -1181,7 +1181,12 @@ def test_23_restart_policy_brings_a_killed_gateway_back(gateway: Gateway) -> Non
     gateway.wait_healthy(started)
     before_identity = identity_values()
     before_allocations = allocations()
-    assert gateway.exec_python(GATEWAY_RUN_KILL_SCRIPT).startswith("killed")
+    # The container can stop before the exec answers (exit code 137, no output),
+    # so only a script that found no gateway fails here; the count below decides.
+    answer = docker(
+        "exec", "-i", gateway.name, "python", "-", check=False, stdin=GATEWAY_RUN_KILL_SCRIPT
+    )
+    assert "not found" not in answer
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         count = docker("inspect", "--format", "{{.RestartCount}}", gateway.name).strip()
