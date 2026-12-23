@@ -25,6 +25,7 @@ from typing import Any
 
 import pytest
 
+from core.conftest import SLOW_CALLBACK_S
 from gateway.core import CorePaths, CoreRuntime, NewDevice
 from gateway.healthcheck import main_health
 from gateway.observability.errors import ErrorLog
@@ -258,7 +259,7 @@ async def test_eight_devices_from_two_files_without_blocking_the_loop(
     # collection pause of that garbage is not counted against the core.
     gc.collect()
     loop.set_debug(True)
-    loop.slow_callback_duration = 0.05
+    loop.slow_callback_duration = SLOW_CALLBACK_S
     caplog.set_level(logging.WARNING, logger="asyncio")
     try:
         async with running(paths, environ) as run:
@@ -288,8 +289,9 @@ async def test_eight_devices_from_two_files_without_blocking_the_loop(
             )
     finally:
         slow = [record.getMessage() for record in caplog.records if "took" in record.getMessage()]
-        loop.call_soon(time.sleep, 0.06)  # the probe proves that the check sees a slow callback
-        await asyncio.sleep(0.1)
+        # the probe proves that the check sees a slow callback
+        loop.call_soon(time.sleep, SLOW_CALLBACK_S + 0.01)
+        await asyncio.sleep(SLOW_CALLBACK_S + 0.05)
         probe = [record.getMessage() for record in caplog.records if "took" in record.getMessage()]
         loop.set_debug(False)
     assert slow == []

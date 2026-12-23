@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from aiohttp import ClientResponse
-from core.conftest import wait_for
+from core.conftest import SLOW_CALLBACK_S, wait_for
 
 from gateway.core import CoreRuntime
 from gateway.observability.redaction import RedactionList
@@ -207,7 +207,7 @@ async def test_panel_calls_never_block_the_loop(
     # collection pause of that garbage is not counted against the panel.
     gc.collect()
     loop.set_debug(True)
-    loop.slow_callback_duration = 0.05
+    loop.slow_callback_duration = SLOW_CALLBACK_S
     caplog.set_level(logging.WARNING, logger="asyncio")
     try:
         harness = await make_panel()

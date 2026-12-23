@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import heapq
 import itertools
+import os
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -23,6 +24,11 @@ from gateway.transport.base import DiscoveredDevice, HealthResult
 from gateway.transport.fake import FakeDevice, FakeTuyaTransport
 
 FAKE_EPOCH = datetime(2026, 12, 11, 9, 0, 0, tzinfo=UTC)
+
+
+# Longest single step of the event loop in the "never blocks" tests. A shared
+# GitHub runner can pause the whole process (56 ms once stopped a release).
+SLOW_CALLBACK_S = 0.15 if os.environ.get("GITHUB_ACTIONS") == "true" else 0.05
 
 
 @dataclass(order=True)
