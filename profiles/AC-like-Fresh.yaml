@@ -86,9 +86,9 @@
 #   "1"-"5" top to bottom and left to right. The local reads saw both DPs only
 #   at "0"; the meaning and the values "1"-"5" come from tuya-local and the
 #   feature map DP 110 (bits 4 and 5 set). Panel controls by the author's
-#   decision of 2026-12-22, UNVERIFIED until the author sees the louvers move.
-#   tuya-local calls DP 113 the vertical swing, the author's check called it
-#   horizontal: the two louver names may be the other way round too.
+#   decision of 2026-12-22; device_confirmed_change: on 2026-12-23 the author set
+#   them from the panel and the louvers took the position the panel shows, so
+#   the two names are not the other way round (tuya-local swaps DP 113 and 114).
 # quiet_command: with the panel setting "quiet commands" on, every write of
 # the gateway also clears the sound bit (features.beep = false), so the unit
 # does not beep. The author checked it on 2026-12-21: with the setting on, a
@@ -248,8 +248,8 @@ datapoints:
       middle: "3"
       lower: "4"
       bottom: "5"
-    confidence: device_read
-    physical_confirmation: read
+    confidence: device_confirmed_change
+    physical_confirmation: write
   features.louver_horizontal:
     dp: "127"
     type: enum
@@ -262,8 +262,8 @@ datapoints:
       centre: "3"
       right_centre: "4"
       right: "5"
-    confidence: device_read
-    physical_confirmation: read
+    confidence: device_confirmed_change
+    physical_confirmation: write
   features.power_management:
     dp: "119"
     type: string

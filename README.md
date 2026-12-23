@@ -60,7 +60,7 @@ on simulated devices. It has a dark and a light theme, Polish and English.
 ![Temperature history chart and weekly SUPLA schedule](docs/img/history.en.png)
 
 **Energy use** (Teta): power and kWh per hour or day. The unit measures it
-itself; it is not compared with an energy meter yet.
+itself; the sums agreed with an energy meter in one check.
 
 ![Chart of power and energy use of the last day](docs/img/energy.en.png)
 
@@ -98,8 +98,8 @@ the device's own schema, read only.
 | `features.beep` | `device_read` | `read` |
 | `features.uv` | `device_read` | `read` |
 | `features.gentle_wind` | `device_read` | `read` |
-| `features.louver_vertical` | `device_read` | `read` |
-| `features.louver_horizontal` | `device_read` | `read` |
+| `features.louver_vertical` | `device_confirmed_change` | `write` |
+| `features.louver_horizontal` | `device_confirmed_change` | `write` |
 | `features.fault_code` | `hypothesis` | `none` |
 | `features.filter_dirty` | `hypothesis` | `none` |
 | `features.fresh_filter_dirty` | `hypothesis` | `none` |
@@ -107,12 +107,12 @@ the device's own schema, read only.
 | `features.pm25` | `hypothesis` | `none` |
 | `features.eco_temperature` | `hypothesis` | `none` |
 
-Every writable function of `AC-like-Fresh` except the bits of DP 123 and
-the louver positions was written by the gateway and checked on the unit (2026-12-19). Eco, light, UV
+Every writable function of `AC-like-Fresh` except the bits of DP 123
+was written by the gateway and checked on the unit (2026-12-19, louver positions 2026-12-23). Eco, light, UV
 and gentle wind (bits of DP 123, seen in capture sessions) wait for that
 check; gentle wind works in cooling only. The same check was done for
-`AC-like-Teta`: power, target temperature, mode, fan speed, swing, eco and
-quiet. On another unit of the same family, still test each function once and
+`AC-like-Teta`: power, target temperature, mode, fan speed, swing, louver
+positions, eco and quiet. On another unit of the same family, still test each function once and
 look at the panel's last change source and the air conditioner itself.
 
 <!-- section: models -->
@@ -135,7 +135,7 @@ their main writes checked on the unit:
   thermometer, fan speed and swing sliders, an eco switch and a quiet
   slider. Anti-mould and gentle wind are panel switches (each can get a
   SUPLA channel in S7). Light, beep, Health and self-cleaning are shown in
-  the panel only, and so are the readings marked "not confirmed": energy use,
+  the panel only, and so are the readings: energy use, and marked "not confirmed" the
   dirty filter and outdoor temperature.
 
 Any other model starts with the `diagnostic-only` profile; the capture wizard in the panel helps you
@@ -156,8 +156,7 @@ use it at your own risk (see the disclaimer below).
 - **Eco, light, UV and gentle wind on Fresh** are panel switches (bits of
   DP 123); their writes through the gateway are not checked on a unit yet.
   Gentle wind works in cooling only.
-- **Louver positions** (Fresh and Teta) are in the panel only. Their values
-  come from tuya-local and are not checked on a unit yet. On Teta the swing
+- **Louver positions** (Fresh and Teta) are in the panel only. On Teta the swing
   and the positions share one setting: turning the swing on or off clears
   the chosen positions.
 - **Fan slider at 0 %.** Fan speed has no `off` value; moving the slider to
@@ -171,8 +170,7 @@ use it at your own risk (see the disclaimer below).
 - **Delay.** A change usually reaches the air conditioner about 0.9 s after
   your last tap. When the device was just being read, it can take about
   1.15–1.4 s.
-- **Energy use** (Teta) is not compared with an energy meter yet and leaves out
-  the time while the gateway is stopped.
+- **Energy use** (Teta) leaves out the time while the gateway is stopped.
 - Only two models (Fresh and Teta) have a working profile so far. Others
   start with the `diagnostic-only` profile and need a capture session first.
 - The image is built for amd64 (x86_64) and arm64 (64-bit ARM, for example a

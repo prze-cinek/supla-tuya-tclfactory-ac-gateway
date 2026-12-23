@@ -152,8 +152,8 @@ Good to know:
   days in kWh. The unit reports its use every 2 minutes in steps of 0.01 kWh
   and the gateway adds it up, so counting begins with the version that has it,
   and what the unit uses while the gateway is stopped or offline is missing.
-  Keep `poll_interval_s` below 120. "Not confirmed": nobody has compared it
-  with an energy meter yet.
+  Keep `poll_interval_s` below 120. A comparison with an energy meter
+  (2026-12-23, one unit) agreed.
 - **"Dirty filter" stays after cleaning.** The gateway only reads this
   message and cannot clear it. On a family A unit, cutting its power for a
   moment cleared it (seen once, on one unit).

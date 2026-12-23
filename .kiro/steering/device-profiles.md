@@ -87,7 +87,7 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
   energy (kWh = value / 10**scale), start and end (unix time). It is no
   function. `gateway/energy.py` adds each window once from status reads (never
   from pushes, which can carry half a window) and the panel shows the days in
-  "Readings". Used by `AC-like-Teta` (DP 127-129, hypothesis).
+  "Readings". Used by `AC-like-Teta` (DP 127-129, `device_read`: agreed with an energy meter on 2026-12-23).
 - `profile.known_dps` (optional) names DPs that are no function (a limit, a
   copy, a window time) or carry several functions: `"113": {meaning:
   target_maximum, confidence: device_read}`. Only a name in the raw DPS table
@@ -173,7 +173,7 @@ channels are added in its range). A useful saved profile still goes into
 | `features.beep` | 123 bit `0x0010` | boolean, `mask`, `local_only` | no | `device_read` |
 | `features.uv` | 123 bit `0x0020` | boolean, `mask`, `local_only` (UV sterilisation, "health") | yes | `device_read` |
 | `features.gentle_wind` | 123 bit `0x8000` | boolean, `mask`, `local_only`, cooling only | yes | `device_read` |
-| `features.louver_vertical`, `louver_horizontal` | 126, 127 | enum off=`"0"`, `"1"`–`"5"` (values from tuya-local), `local_only` | yes | `device_read`, `UNVERIFIED` |
+| `features.louver_vertical`, `louver_horizontal` | 126, 127 | enum off=`"0"`, `"1"`–`"5"`, `local_only` | yes | `device_confirmed_change` |
 
 `quiet_command`: `features.beep` = false (bit `0x0010` of DP 123, read
 only, because the quiet commands set it in every write). The author checked on 2026-12-21 that with "Quiet commands"
@@ -231,7 +231,7 @@ flags 7, 9, 12 from the cloud schema) was wrong.
 | `features.light`, `beep`, `health`, `cleaning` | 13, 16, 26, 27 | boolean, `local_only` (panel only) | no | `device_read` |
 | `features.anti_mould` | 9 | boolean, `local_only` | yes | `device_read` (capture 2026-12-21) |
 | `features.gentle_wind` | 123 | enum off=`"0"`, on=`"1"`, `local_only`, seen in cooling | yes | `device_read` (capture 2026-12-21) |
-| `features.louver_vertical`, `louver_horizontal` | 31, 34 (shared with `swing`) | enum off=`"8"`, `"9"`–`"13"` (values from tuya-local), `local_only`, `read_as` | yes | `device_read`, `UNVERIFIED` |
+| `features.louver_vertical`, `louver_horizontal` | 31, 34 (shared with `swing`) | enum off=`"8"`, `"9"`–`"13"`, `local_only`, `read_as` | yes | `device_confirmed_change` |
 
 - DP 111 copies eco, DP 137/138 copy the swings, DP 24 is the target in °F:
   none is written. DP 39 (not in the local read) is left out. Read-only

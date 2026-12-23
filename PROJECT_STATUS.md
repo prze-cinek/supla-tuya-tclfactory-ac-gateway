@@ -38,16 +38,9 @@ poziom dowodu w profilu.
 
 ### Teta
 
-- [ ] **Energia (DP 127-129).** Zapisz stan licznika albo gniazdka z pomiarem i
-  „Dzisiaj” z karty „Odczyty”, zostaw klimatyzator włączony co najmniej 3
-  godziny, zapisz oba stany jeszcze raz i porównaj przyrosty. Różnica do 10 %:
-  etykieta „niepotwierdzona” znika. Większa, ale stała: popraw skalę w profilu.
 - [ ] **Ciche komendy (DP 16).** Włącz „Ciche komendy” w S7, zmień temperaturę
   z panelu. Urządzenie ma nie pisnąć. Jeśli piszczy, w `quiet_command` trzeba
   ustawić `value: true`.
-- [ ] **Żaluzje (DP 31 i 34).** Wybierz w panelu po kolei wszystkie położenia
-  góra-dół i lewo-prawo i porównaj z rysunkiem. Potem włącz wachlowanie:
-  położenie ma się skasować.
 - [ ] **Ochrona przed pleśnią (DP 9) i łagodny nawiew (DP 123).** Włącz i wyłącz
   oba z panelu.
 - [ ] **Zestaw DP.** Po wyłączeniu i włączeniu urządzenia nie ma komunikatu o
@@ -55,12 +48,6 @@ poziom dowodu w profilu.
 
 ### Fresh
 
-- [ ] **Ustawienia przy wyłączonym urządzeniu.** Wyłącz klimatyzator, ustaw w
-  panelu świeże powietrze. Urządzenie ma zostać wyłączone, bez `E0`, a panel ma
-  pokazać, co czeka. Włącz je: ustawienie ma się zapisać po ok. 2 s. Powtórz,
-  włączając z SUPLI i pilotem.
-- [ ] **Żaluzje (DP 126 i 127).** Jak na Tecie. tuya-local nazywa osie
-  odwrotnie, więc sprawdź najpierw, czy „góra-dół” nie rusza lewo-prawo.
 - [ ] **Eco, podświetlenie, UV i łagodny nawiew (bity DP 123).** Włącz i wyłącz
   każdy z panelu; łagodny nawiew tylko w chłodzeniu.
 
@@ -74,6 +61,13 @@ poziom dowodu w profilu.
 - [ ] **Tryb TV** (`#/tv`) na prawdziwym telewizorze.
 - [ ] **Raspberry Pi 4 lub 5** z systemem 64-bitowym (obraz arm64 testuje tylko
   serwer GitHuba).
+
+### Sprawdzone przez autora 2026-12-23
+
+- Energia Tety zgadza się z licznikiem (DP 127-129: `device_read`).
+- Żaluzje Fresha i Tety ustawiają się tak jak na rysunku w panelu
+  (`device_confirmed_change`, `write`).
+- Ustawienie wybrane przy wyłączonym Freshu czeka na włączenie, bez `E0`.
 
 ## Otwarte decyzje
 

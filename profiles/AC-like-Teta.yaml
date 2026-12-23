@@ -43,7 +43,8 @@
 #   positions, so read_as reads a position as swing off and a swing as no
 #   position. The DPs are confirmed by T1, the values "9"-"13" come from three
 #   tuya-local devices of this family. Panel controls by the author's decision
-#   of 2026-12-22, UNVERIFIED until the author sees the louvers move.
+#   of 2026-12-22; device_confirmed_change: on 2026-12-23 the author set them from
+#   the panel and the louvers took the position the panel shows.
 # The author's write check of 2026-12-19: the gateway wrote power,
 # target_temperature, mode, fan_speed, swing, features.eco and
 # features.quiet and the air conditioner changed, so these are
@@ -66,7 +67,8 @@
 # energy (profile.energy): DP 127 is the energy of the window from DP 128 to
 # DP 129 (unix time, 120 s long). tuya-local names them so (kWh x 100); the
 # author saw 0 with the unit off and 2 (0.02 kWh in 2 minutes, about 600 W)
-# while it heated. Hypothesis until it is compared with an energy meter.
+# while it heated. device_read: the
+# author compared the sums with an energy meter on 2026-12-23 and they agree.
 # quiet_command (panel setting "quiet commands", off by default): every write
 # also carries DP 16 = false. The cloud schema calls DP 16 "beep", and three of
 # the four closest tuya-local devices (one with the same product id) read true
@@ -86,7 +88,7 @@ profile:
     start_dp: "128"
     end_dp: "129"
     scale: 2
-    confidence: hypothesis
+    confidence: device_read
   # names for the raw DPS table of the panel only: no functions, never written
   known_dps:
     "24": {meaning: target_temperature_f, confidence: device_read}
@@ -95,9 +97,9 @@ profile:
     "111": {meaning: eco_copy, confidence: device_read}
     "113": {meaning: target_maximum, confidence: device_read}
     "114": {meaning: target_minimum, confidence: device_read}
-    "127": {meaning: energy_window, confidence: hypothesis}
-    "128": {meaning: energy_window_start, confidence: hypothesis}
-    "129": {meaning: energy_window_end, confidence: hypothesis}
+    "127": {meaning: energy_window, confidence: device_read}
+    "128": {meaning: energy_window_start, confidence: device_read}
+    "129": {meaning: energy_window_end, confidence: device_read}
     "137": {meaning: swing_vertical_copy, confidence: device_read}
     "138": {meaning: swing_horizontal_copy, confidence: device_read}
 datapoints:
@@ -272,8 +274,8 @@ datapoints:
       lower: "12"
       bottom: "13"
     read_as: {"1": "8", "2": "8", "3": "8", "4": "8"}
-    confidence: device_read
-    physical_confirmation: read
+    confidence: device_confirmed_change
+    physical_confirmation: write
   features.louver_horizontal:
     dp: "34"
     type: enum
@@ -287,5 +289,5 @@ datapoints:
       right_centre: "12"
       right: "13"
     read_as: {"1": "8", "2": "8", "3": "8", "4": "8"}
-    confidence: device_read
-    physical_confirmation: read
+    confidence: device_confirmed_change
+    physical_confirmation: write

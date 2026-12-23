@@ -50,7 +50,6 @@ bez kluczy i adresów. Na jego podstawie da się zrobić profil nowego modelu.
 
 **Czego jeszcze nie wiem**
 
-- czy zużycie energii z Tety zgadza się z licznikiem
 - jak bramka działa na Raspberry Pi (obraz jest, ale testowany tylko na serwerze)
 
 To hobbystyczny, nieoficjalny projekt, niezwiązany z SUPLĄ, Tuya ani Rotenso.

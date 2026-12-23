@@ -13,7 +13,7 @@ from gateway.energy import ENERGY_FILE, KEEP_DAYS, EnergyStore, Measured
 from gateway.profiles import EnergyMeter, ProfileLibrary
 
 DEVICE = "test-ac-1"
-METER = EnergyMeter("127", "128", "129", 2, True)
+METER = EnergyMeter("127", "128", "129", 2, False)
 DAY = date(2026, 12, 23)
 T0 = 1_800_000_000
 

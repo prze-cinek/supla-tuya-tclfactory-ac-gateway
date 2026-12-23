@@ -8,6 +8,14 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Confirmed on real units (2026-12-23)
+
+- Energy use of `AC-like-Teta` agrees with an energy meter; its tile no longer
+  says "not confirmed".
+- Louver positions of `AC-like-Fresh` and `AC-like-Teta` move as the panel shows.
+- A setting chosen while a Fresh unit is off waits for the unit to be turned on,
+  without the error E0.
+
 ### Changed
 
 - Code: `gateway/core.py` is the package `gateway/core/`, one file per area. The

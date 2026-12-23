@@ -541,7 +541,7 @@ async def test_readings_and_energy_change_on_an_open_page(
         await expect(readings).not_to_contain_text("Hz")
         energy = page.get_by_test_id("detail-energy")
         today = page.get_by_test_id("detail-energy-today")
-        await expect(energy).to_contain_text("niepotwierdzona")
+        await expect(energy).not_to_contain_text("niepotwierdzona")  # agreed with a meter
         await expect(energy).to_contain_text("Czeka na pierwszy pomiar")
         core._observe_status("ac-1", window(0, 4), "3.5")
         await expect(today).to_have_text("0,00", timeout=5_000)

@@ -62,8 +62,8 @@ przełączniki, które ma dane urządzenie.
 
 ![Wykres historii temperatury i tygodniowy harmonogram SUPLA](docs/img/history.pl.png)
 
-**Zużycie energii** (Teta): moc i kWh na godzinę albo dzień. Liczy je sam
-klimatyzator; z licznikiem energii jeszcze ich nie porównano.
+**Zużycie energii** (Teta): moc i kWh na godzinę albo dzień. Mierzy je sam
+klimatyzator; w jednym porównaniu zgadzały się z licznikiem energii.
 
 ![Wykres mocy i zużycia energii z ostatniej doby](docs/img/energy.pl.png)
 
@@ -100,8 +100,8 @@ nie sprawdzono na urządzeniu. `device_schema`: ze schematu samego urządzenia, 
 | `features.beep` | `device_read` | `read` |
 | `features.uv` | `device_read` | `read` |
 | `features.gentle_wind` | `device_read` | `read` |
-| `features.louver_vertical` | `device_read` | `read` |
-| `features.louver_horizontal` | `device_read` | `read` |
+| `features.louver_vertical` | `device_confirmed_change` | `write` |
+| `features.louver_horizontal` | `device_confirmed_change` | `write` |
 | `features.fault_code` | `hypothesis` | `none` |
 | `features.filter_dirty` | `hypothesis` | `none` |
 | `features.fresh_filter_dirty` | `hypothesis` | `none` |
@@ -109,12 +109,12 @@ nie sprawdzono na urządzeniu. `device_schema`: ze schematu samego urządzenia, 
 | `features.pm25` | `hypothesis` | `none` |
 | `features.eco_temperature` | `hypothesis` | `none` |
 
-Każdą zapisywalną funkcję `AC-like-Fresh` poza bitami DP 123 i położeniem
-żaluzji bramka zapisała i sprawdzono ją na urządzeniu (2026-12-19). Eco, podświetlenie, UV
+Każdą zapisywalną funkcję `AC-like-Fresh` poza bitami DP 123 bramka
+zapisała i sprawdzono ją na urządzeniu (2026-12-19, położenie żaluzji 2026-12-23). Eco, podświetlenie, UV
 i łagodny nawiew (bity DP 123 widziane w sesjach capture) czekają na takie
 sprawdzenie; łagodny nawiew działa tylko w chłodzeniu. To samo sprawdzono dla `AC-like-Teta`:
-zasilanie, temperaturę zadaną, tryb, wentylator, wachlowanie, eco i tryb
-cichy. Na innym egzemplarzu tej samej rodziny i tak sprawdź raz każdą
+zasilanie, temperaturę zadaną, tryb, wentylator, wachlowanie, położenie
+żaluzji, eco i tryb cichy. Na innym egzemplarzu tej samej rodziny i tak sprawdź raz każdą
 funkcję i porównaj źródło ostatniej zmiany w panelu z samym
 klimatyzatorem.
 
@@ -139,8 +139,9 @@ sprawdzonymi na urządzeniu, mają dwa modele:
   suwaki wentylatora i wachlowania, przełącznik eco i suwak trybu cichego.
   Ochrona przed pleśnią i łagodny nawiew są przełącznikami w panelu (każdy
   może dostać kanał SUPLA w S7). Podświetlenie, sygnał dźwiękowy, Health i
-  samoczyszczenie są widoczne tylko w panelu, tak samo odczyty z etykietą
-  „niepotwierdzona”: zużycie energii, brudny filtr i temperatura na zewnątrz.
+  samoczyszczenie są widoczne tylko w panelu, tak samo odczyty: zużycie
+  energii oraz, z etykietą „niepotwierdzona”, brudny filtr i temperatura na
+  zewnątrz.
 
 Każdy inny model startuje z profilem `diagnostic-only`; kreator capture w panelu pomaga
 go opisać (zob. `docs/user/device-discovery-and-capture.pl.md`).
@@ -160,8 +161,7 @@ używasz go na własną odpowiedzialność (zob. zastrzeżenie niżej).
 - **Eco, podświetlenie, UV i łagodny nawiew na Freshu** to przełączniki w
   panelu (bity DP 123); ich zapisu przez bramkę nie sprawdzono jeszcze na
   urządzeniu. Łagodny nawiew działa tylko w chłodzeniu.
-- **Położenie żaluzji** (Fresh i Teta) ustawisz tylko w panelu. Wartości
-  pochodzą z tuya-local i nie sprawdzono ich jeszcze na urządzeniu. Na Tecie
+- **Położenie żaluzji** (Fresh i Teta) ustawisz tylko w panelu. Na Tecie
   wachlowanie i położenie to jedno ustawienie: włączenie albo wyłączenie
   wachlowania kasuje wybrane położenia.
 - **Suwak wentylatora na 0 %.** Prędkość wentylatora nie ma wartości `off`;
@@ -175,8 +175,7 @@ używasz go na własną odpowiedzialność (zob. zastrzeżenie niżej).
 - **Opóźnienie.** Zmiana zwykle dociera do klimatyzatora ok. 0,9 s po
   ostatnim stuknięciu. Gdy urządzenie było właśnie odczytywane, trwa to ok.
   1,15–1,4 s.
-- **Zużycie energii** (Teta) nie było jeszcze porównane z licznikiem i nie
-  obejmuje czasu, gdy bramka nie działa.
+- **Zużycie energii** (Teta) nie obejmuje czasu, gdy bramka nie działa.
 - Na razie działający profil mają tylko dwa modele (Fresh i Teta). Inne
   startują z profilem `diagnostic-only` i najpierw potrzebują sesji capture.
 - Obraz jest budowany dla amd64 (x86_64) i arm64 (64-bitowy ARM, np.

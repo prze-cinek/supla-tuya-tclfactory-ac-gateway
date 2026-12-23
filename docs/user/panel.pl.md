@@ -153,8 +153,8 @@ Warto wiedzieć:
   30 dni w kWh. Klimatyzator podaje zużycie co 2 minuty z krokiem 0,01 kWh, a
   bramka je sumuje, więc liczenie zaczyna się od wersji z tą funkcją i nie
   obejmuje czasu, gdy bramka stoi albo nie ma połączenia. `poll_interval_s`
-  musi być mniejsze niż 120. „Niepotwierdzona”: nikt jeszcze nie porównał tego
-  z licznikiem energii.
+  musi być mniejsze niż 120. Porównanie z licznikiem energii (2026-12-23,
+  jedna jednostka) było zgodne.
 - **„Brudny filtr” zostaje po czyszczeniu.** Bramka tylko odczytuje ten
   komunikat i nie może go skasować. Na jednostce z rodziny A skasowało go
   odcięcie zasilania na chwilę (sprawdzone raz, na jednej jednostce).
