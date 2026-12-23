@@ -276,6 +276,16 @@ async def wait_for(predicate: Callable[[], bool], timeout: float = 3.0) -> None:
         await asyncio.sleep(0.005)
 
 
+async def quiet(core: Any) -> None:
+    """Every device is online and the files saved after that are written.
+
+    The save of the DP baseline ends with a ``DeviceUpdated`` event; on a slow
+    disk it came in the middle of a test that counted the events.
+    """
+    await wait_for(lambda: set(core.connection_states().values()) == {"online"})
+    await wait_for(lambda: not core._background)
+
+
 async def turn_on(sync: Any, transport: ManualTransport, device_id: str = "salon") -> None:
     """The unit reports that it is on (from the remote): its settings are written, not held."""
     transport.dps["1"] = True

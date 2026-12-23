@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from core.conftest import FakeClock, wait_for
+from core.conftest import FakeClock, quiet
 from gateway.admin import AdminServer
 from gateway.core import CorePaths, CoreRuntime
 from gateway.observability.errors import ErrorLog
@@ -120,7 +120,7 @@ async def setup(tmp_path: Path, clock: FakeClock) -> AsyncIterator[Setup]:
     path = tmp_path / "run" / "admin.sock"
     server = AdminServer(path, core, redaction)
     await server.start()
-    await wait_for(lambda: set(core.connection_states().values()) == {"online"})
+    await quiet(core)
     try:
         yield Setup(core, path, ids)
     finally:

@@ -26,7 +26,7 @@ from typing import Any
 import pytest
 from aiohttp import ClientResponse, web
 from aiohttp.test_utils import TestClient, TestServer
-from core.conftest import FakeClock, settle, wait_for
+from core.conftest import FakeClock, quiet, settle
 
 from gateway.core import CorePaths, CoreRuntime
 from gateway.observability.errors import ErrorLog
@@ -42,7 +42,6 @@ from gateway.panel.routes import build_app
 from gateway.panel.secrets import PasswordInput
 from gateway.panel.settings import PublicOrigins
 from gateway.panel.tokens import RevocationList, TokenService
-from gateway.state.model import ConnectionState
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 JWT_KEY_BYTES = 32
@@ -270,9 +269,7 @@ async def make_panel(
         clients.append((client, context))
         return Harness(panel_setup, target, context, client)
 
-    await wait_for(
-        lambda: panel_core.connection_states().get(DEVICE_ID) == ConnectionState.ONLINE.value
-    )
+    await quiet(panel_core)
     try:
         yield make
     finally:
