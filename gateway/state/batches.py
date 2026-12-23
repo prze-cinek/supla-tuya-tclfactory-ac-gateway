@@ -86,6 +86,12 @@ class BatchBook:
                 pending[name] = watch.value
         return pending
 
+    def wanted(self, name: str) -> Any:
+        """The newest value of a field not confirmed yet, ``None`` without one."""
+        if self.collecting is not None and name in self.collecting.merged_changes:
+            return self.collecting.merged_changes[name]
+        return self.pending_state().get(name)
+
     def busy(self) -> bool:
         return self.collecting is not None or any(batch.watches for batch in self.in_flight)
 

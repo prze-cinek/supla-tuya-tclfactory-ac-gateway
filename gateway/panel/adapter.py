@@ -54,6 +54,7 @@ from gateway.state.model import (
     ResetResult,
     UnconfirmedFunctionError,
     UnknownDeviceError,
+    nest_state,
 )
 from gateway.state.statesync import PrecheckResult, Subscription
 from gateway.transport.base import DiscoveredDevice
@@ -198,6 +199,8 @@ class PanelCore(Protocol):
     async def set_device_image(
         self, device_id: str, fmt: str, data: bytes, off: bool = False
     ) -> DeviceConfigView: ...
+
+    def drop_held(self, device_id: str) -> None: ...
 
     async def remove_device_image(self, device_id: str, off: bool = False) -> DeviceConfigView: ...
 
@@ -355,7 +358,8 @@ def device_dto(
         "connection_state": connection,
         "config_error": config_error(status),
         "capabilities": {k: dict(v) for k, v in view.capabilities.items()} if view else {},
-        "state": view.bridge_entry()["state"] if view else {},
+        "state": nest_state(view.state) if view else {},
+        "held": nest_state(view.held) if view else {},
         "state_revision": view.state_revision if view else 0,
         "diagnostic_only": view.diagnostic_only if view else False,
         "protocol_version": config.protocol_version if config else None,

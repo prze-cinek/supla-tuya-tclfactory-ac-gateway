@@ -54,6 +54,7 @@ components:
         config_error: {type: ["object", "null"], properties: {field: {type: string}, value: {type: string}, expected: {type: string}}}
         capabilities: {type: object}
         state: {type: object}
+        held: {type: object, description: "HvacState fields chosen while the unit is off (power false): kept, also over a restart, and written about 2 s after the unit reports it is on. The command that set them ends with status held"}
         state_revision: {type: integer}
         diagnostic_only: {type: boolean}
         protocol_version: {type: ["string", "null"]}
@@ -320,6 +321,13 @@ paths:
         "409": {$ref: "#/components/responses/Error"}
         "422": {description: "unconfirmed_function, out_of_range, validation_error"}
         "429": {description: "rate_limited, with Retry-After"}
+  /devices/{id}/held:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    delete:
+      summary: "Forget the settings that wait for the unit to be turned on (Device.held); nothing is written to the unit"
+      responses:
+        "200": {description: "the device", content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "404": {$ref: "#/components/responses/Error"}
   /devices/{id}/reset:
     parameters: [{$ref: "#/components/parameters/id"}]
     post:
@@ -742,7 +750,7 @@ paths:
         - {name: raw_device, in: query, required: false, schema: {type: string}, description: "adds raw_dps of this device (password only)"}
       responses: {"200": {description: "text/event-stream"}, "401": {$ref: "#/components/responses/Error"}, "403": {$ref: "#/components/responses/Error"}, "503": {$ref: "#/components/responses/Error"}}
 x-events:
-  state_update: {device_id: string, state: HvacState, connection_state: ConnectionState, state_revision: integer, source: "supla|panel|external|unknown", last_change_at: "string|null"}
+  state_update: {device_id: string, state: HvacState, connection_state: ConnectionState, state_revision: integer, source: "supla|panel|external|unknown", last_change_at: "string|null", held: "HvacState, see Device.held"}
   command_result: {command_id: string, device_id: string, status: CommandStatus, state: HvacState, superseded_by: "string (optional)", reason: "string (optional)"}
   connection: {device_id: string, connection_state: ConnectionState, retry_at: "string|null"}
   device_list: {devices: "array of Device, after an add, a removal, a new name or a new picture"}

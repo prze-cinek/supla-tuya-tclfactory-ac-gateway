@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from core.conftest import FakeClock, settle, tick, wait_for
+from core.conftest import FakeClock, settle, tick, turn_on, wait_for
 from core.test_core_api import GATEWAY_YAML, REPO_ROOT, Setup, new_device
 from core.test_state_sync import FAST, PROFILE, Harness, device_spec, start_harness
 from gateway.core import (
@@ -92,6 +92,7 @@ async def test_first_full_read_is_unknown_and_not_a_change(one: Harness) -> None
 
 @pytest.mark.parametrize("source", [CommandSource.PANEL, CommandSource.SUPLA])
 async def test_confirmed_command_gives_its_source(one: Harness, source: CommandSource) -> None:
+    await turn_on(one.sync, one.transports["salon"])
     command_id = await one.submit(
         "salon", {"target_temperature": 22}, source=source.value, command_id="c-1"
     )
@@ -114,23 +115,25 @@ async def test_device_change_is_external(one: Harness) -> None:
 
 
 async def test_one_unconfirmed_field_makes_the_read_external(one: Harness) -> None:
+    await turn_on(one.sync, one.transports["salon"])
     transport = one.transports["salon"]
     transport.echo = False
     await one.submit("salon", {"target_temperature": 22}, source="panel")
     await tick(one.clock, 0.3)
     await wait_for(lambda: transport.writes == [{"2": 22}])
-    transport.push({"2": 22, "1": True})
-    await wait_for(lambda: last_update(one).state["power"] is True)
+    transport.push({"2": 22, "1": False})
+    await wait_for(lambda: last_update(one).state["power"] is False)
     assert last_update(one).source is ChangeSource.EXTERNAL
 
 
 async def test_newest_confirmed_command_decides(one: Harness) -> None:
-    await one.submit("salon", {"power": True}, source="supla", command_id="old")
+    await turn_on(one.sync, one.transports["salon"])
+    await one.submit("salon", {"target_temperature": 23}, source="supla", command_id="old")
     await tick(one.clock, 0.1)
-    await one.submit("salon", {"target_temperature": 23}, source="panel", command_id="new")
+    await one.submit("salon", {"power": False}, source="panel", command_id="new")
     await tick(one.clock, 0.3)
     await wait_for(lambda: {"old", "new"} <= set(one.results()))
-    assert one.transports["salon"].writes == [{"1": True, "2": 23}]
+    assert one.transports["salon"].writes == [{"2": 23, "1": False}]
     assert last_update(one).source is ChangeSource.PANEL
 
 
@@ -150,6 +153,7 @@ async def test_read_without_a_change_keeps_the_last_change(one: Harness) -> None
 
 
 async def test_pending_lists_the_fields_a_command_still_waits_for(one: Harness) -> None:
+    await turn_on(one.sync, one.transports["salon"])
     transport = one.transports["salon"]
     transport.echo = False
     await one.submit("salon", {"target_temperature": 22}, source="panel", command_id="p-1")
@@ -170,6 +174,7 @@ async def test_pending_lists_the_fields_a_command_still_waits_for(one: Harness) 
 
 
 async def test_bridge_entry_keeps_the_c3_shape(one: Harness) -> None:
+    await turn_on(one.sync, one.transports["salon"])
     await one.submit("salon", {"target_temperature": 22}, source="panel")
     view = one.sync.snapshot()[0]
     assert view.pending
@@ -180,6 +185,7 @@ async def test_bridge_entry_keeps_the_c3_shape(one: Harness) -> None:
         "pending",
         "last_change_source",
         "last_change_at",
+        "held",
     }
 
 

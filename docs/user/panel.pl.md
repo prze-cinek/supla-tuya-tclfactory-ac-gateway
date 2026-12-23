@@ -80,6 +80,13 @@ Warto wiedzieć:
 
 - Przyciski temperatury wysyłają komendę 600 ms po ostatnim stuknięciu, więc
   kilka stuknięć daje jedną komendę.
+- Ustawienie zmienione przy wyłączonym klimatyzatorze nie jest do niego
+  wysyłane. Bramka je zapamiętuje (także po restarcie), panel pokazuje je z
+  dopiskiem „zastosuję po włączeniu”, a zapis następuje około 2 sekundy po
+  tym, jak klimatyzator zgłosi, że jest włączony: z panelu, z SUPLI albo z
+  pilota. „Anuluj zmiany” na ekranie urządzenia kasuje wszystko, co czeka.
+  Od razu działa tylko wyłączenie świeżego powietrza, które pracuje przy
+  wyłączonym klimatyzatorze.
 - Każde urządzenie przyjmuje najwyżej 10 komend w 10 sekund i jedną zmianę
   zasilania co 3 sekundy; potem panel wraca do potwierdzonej wartości.
 - Klucze wpisane w S7 są zapisywane w zaszyfrowanym magazynie w

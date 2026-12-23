@@ -38,6 +38,9 @@ follow it as well. Full text: `docs/dev/rules.md`.
   `device_schema`, `device_confirmed_change`).
 - The state confirmed by the device wins; channels and the panel show only
   confirmed values.
+- A unit that is off gets no settings: every writable function goes through
+  `StateSync`, which holds it until the unit is on. Never write around it for
+  a new function (the fresh air fan started a unit that was off, error E0).
 - The panel never uses `raw_write`. A panel failure never stops the core or
   the SUPLA process. The verify mode of capture (`--write`, panel "Verify
   the writing") writes only through the normal command path (C5 `command`,

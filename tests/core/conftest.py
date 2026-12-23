@@ -221,3 +221,10 @@ async def wait_for(predicate: Callable[[], bool], timeout: float = 3.0) -> None:
         if loop.time() > deadline:
             raise AssertionError("condition not reached")
         await asyncio.sleep(0.005)
+
+
+async def turn_on(sync: Any, transport: ManualTransport, device_id: str = "salon") -> None:
+    """The unit reports that it is on (from the remote): its settings are written, not held."""
+    transport.dps["1"] = True
+    transport.push({"1": True})
+    await wait_for(lambda: sync.device_state(device_id).confirmed_state.get("power") is True)

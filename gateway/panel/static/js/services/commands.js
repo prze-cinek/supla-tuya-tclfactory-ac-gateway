@@ -9,7 +9,8 @@
 //   device. The browser makes the `command_id` (UUID) and retries a network
 //   failure once with the same id.
 // - A sent value stays pending until `command_result` with its id. Only
-//   `confirmed` keeps it; every other result, an error answer and no result
+//   `confirmed` keeps it (and `held`: the unit is off, the gateway keeps the
+//   value until it is on); every other result, an error answer and no result
 //   after `command_confirm_s` + 5 s bring back the confirmed value with a
 //   message for 8 s or until the next interaction with the device.
 
@@ -191,6 +192,10 @@ export class CommandDispatcher {
     }
     if (data.status === "confirmed") {
       this.finish(commandId, null, "cmd.confirmed");
+      return;
+    }
+    if (data.status === "held") {
+      this.finish(commandId, null, "cmd.held");
       return;
     }
     if (data.status === "superseded") {

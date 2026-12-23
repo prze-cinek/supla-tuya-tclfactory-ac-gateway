@@ -39,6 +39,7 @@ Changes stay backward compatible (additive only).
 | CLI command | `gateway/cli.py`, `gateway/diagnostics/` |
 | device connection, discovery | `gateway/transport/` |
 | state, commands, batches | `gateway/state/` (a queued write of a batch whose commands all ended is cancelled: `StateSync._drop_stale_write`) |
+| settings of a unit that is off (held, written 2 s after `power` is true) | `gateway/state/statesync.py` (`_to_hold`, `_apply_held`, `START_FIELDS`, `RUNS_WHEN_OFF`), file `gateway/held.py`, core `drop_held`, API `DELETE /devices/{id}/held`, panel `components/held.js` and `shownValue().held`; the bridge shows held values as the state |
 | SUPLA process commands (one pending per device, user change kept after the result) | `supla/src/app.cc` (`PollUserChanges`, `FinishCommand`, `ApplyConfirmedAfterCommand`) |
 | config, channel ranges, extra channels | `gateway/registry/` |
 | secrets | `gateway/secrets/` |
@@ -74,6 +75,6 @@ Profile type → kind: `boolean` switch, `enum`/`composite` level,
 blocked-reason, identity backups), `secrets/` (encrypted store),
 `config/devices.panel.yaml`, `panel/jwt.key`, `diagnostics/`, `logs/`,
 `history.sqlite3` (temperature history), `profiles/` (profiles saved from
-the panel), `device-settings.json` and `device-images/` (names of
+the panel), `held-settings.json` (only while settings wait), `device-settings.json` and `device-images/` (names of
 `gateway.yaml` devices and pictures from the panel).
 `/config/gateway.yaml` is mounted read-only.

@@ -36,6 +36,15 @@ datapoints:
     writable: true
     confidence: device_schema
     physical_confirmation: none
+  target_temperature:
+    dp: "2"
+    type: integer
+    writable: true
+    minimum: 16
+    maximum: 31
+    step: 1
+    confidence: device_schema
+    physical_confirmation: none
   features.eco:
     dp: "8"
     type: boolean
@@ -75,7 +84,7 @@ async def _with_flags(core: CoreRuntime, flags: str) -> Any:
     """The simulated device reports DP 8; the state then has ``features.eco``."""
     fake = _fake(core)
     await wait_for(lambda: core.connection_states().get(DEVICE_ID) == "online")
-    fake.inject_external_change({"8": flags})
+    fake.inject_external_change({"1": True, "8": flags})
     await wait_for(lambda: "features.eco" in core.snapshot()[0].state)
     return fake
 
@@ -102,7 +111,7 @@ async def test_eco_is_one_bit_and_quiet_commands_clear_the_beep_bit(
 
     # Without quiet commands: only the eco bit changes, the other flags stay.
     assert await _write(harness, fake, {"features.eco": True}, 1) == {"8": "0099"}
-    assert await _write(harness, fake, {"power": True}, 2) == {"1": True}
+    assert await _write(harness, fake, {"power": False}, 2) == {"1": False}
 
     answer = await harness.post(f"{BASE}/quiet-commands", {"enabled": True})
     assert answer.status == 200, await answer.text()
@@ -112,7 +121,8 @@ async def test_eco_is_one_bit_and_quiet_commands_clear_the_beep_bit(
     sent = len(fake.recorded_writes())
 
     # Every write carries DP 8 with the beep bit cleared, together with eco.
-    assert await _write(harness, fake, {"power": True}, sent + 1) == {"1": True, "8": "0089"}
+    temperature = await _write(harness, fake, {"target_temperature": 22}, sent + 1)
+    assert temperature == {"2": 22, "8": "0089"}
     assert await _write(harness, fake, {"features.eco": False}, sent + 2) == {"8": "0088"}
 
     answer = await harness.post(f"{BASE}/quiet-commands", {"enabled": False})
@@ -170,3 +180,28 @@ async def test_a_profile_without_quiet_command_has_no_setting(panel_core: CoreRu
     assert panel_core.list_devices()[0].quiet_commands is None
     with pytest.raises(CoreValidationError):
         await panel_core.set_quiet_commands(DEVICE_ID, True)
+
+
+async def test_settings_of_a_unit_that_is_off_are_kept_and_can_be_cancelled(
+    make_panel: PanelFactory, panel_core: CoreRuntime
+) -> None:
+    harness = await make_panel()
+    await harness.login()
+    await wait_for(lambda: panel_core.connection_states().get(DEVICE_ID) == "online")
+    answer = await harness.post(COMMANDS, {"changes": {"target_temperature": 22}})
+    assert answer.status == 202
+    device = (await (await harness.client.get("/api/v1/devices")).json())[0]
+    assert device["held"] == {"target_temperature": 22}
+    assert device["state"]["target_temperature"] == 24
+    comparison = panel_core.device_comparison(DEVICE_ID)["fields"]
+    row = next(item for item in comparison if item["field"] == "target_temperature")
+    assert (row["status"], row["desired"]) == ("held", 22)
+    await wait_for(panel_core.held_store.path.exists)
+    assert set(panel_core.held_store.load()[DEVICE_ID]) == {"target_temperature"}
+
+    answer = await harness.delete(f"{BASE}/held")
+    assert answer.status == 200, await answer.text()
+    assert (await answer.json())["held"] == {}
+    await wait_for(lambda: not panel_core.held_store.path.exists())
+    assert _fake(panel_core).recorded_writes() == []
+    assert (await harness.delete("/api/v1/devices/no-such/held")).status == 404

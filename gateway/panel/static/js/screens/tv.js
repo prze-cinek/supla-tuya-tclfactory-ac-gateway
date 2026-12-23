@@ -292,6 +292,7 @@ function createTvCard(ctx, device) {
       temperature.update({
         value: target.value,
         pending: target.pending,
+        held: target.held,
         range: targetCap ?? {},
         unit,
         disabled: !enabled || targetCap?.access !== "writable",

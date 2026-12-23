@@ -191,7 +191,32 @@ async def test_very_long_line_in_many_chunks_is_reported_once(setup: Setup) -> N
     await client.close()
 
 
+async def test_a_setting_of_a_unit_that_is_off_stays_on_its_channel(setup: Setup) -> None:
+    client = await setup.connect()
+    await client.send(
+        {
+            "v": 2,
+            "type": "command",
+            "command_id": "h1",
+            "device_id": "test-sim",
+            "changes": {"target_temperature": 22},
+        }
+    )
+    result = await client.receive_type("command_result")
+    assert (result["command_id"], result["status"]) == ("h1", "confirmed")
+    assert result["state"]["target_temperature"] == 22
+    assert validate(message_validator("command_result"), result) == []
+    update = await client.receive_type("state_update")
+    assert update["state"]["target_temperature"] == 22
+    assert update["state"]["power"] is False
+    assert setup.transport.recorded_writes() == []
+    await client.close()
+
+
 async def test_command_gives_state_update_then_confirmed_result(setup: Setup) -> None:
+    setup.transport.inject_external_change({"1": True})
+    while not setup.sync.device_state("test-sim").confirmed_state["power"]:
+        await asyncio.sleep(0.01)
     client = await setup.connect()
     other = await setup.connect()
     command = {

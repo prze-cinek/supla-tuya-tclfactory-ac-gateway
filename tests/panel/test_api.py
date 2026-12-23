@@ -493,7 +493,7 @@ async def test_busy_queue_write_delay_is_reported(
         assert core.transports is not None
         fake = core.transports.fakes[DEVICE_ID]
         await core.submit_command(DEVICE_ID, {"power": True}, source="panel")
-        await _advance_until(clock, lambda: len(fake.recorded_writes()) == 1)
+        await _advance_until(clock, lambda: core.snapshot()[0].state.get("power") is True)
         await core.submit_command(DEVICE_ID, {"target_temperature": 22}, source="panel")
         waited = await _advance_until(clock, lambda: len(fake.recorded_writes()) == 2)
         LOG.info("busy queue: second write %.2f s of fake time after the command", waited)

@@ -51,6 +51,11 @@
 
   "cmd.waiting": "czekam na klimatyzator",
   "cmd.confirmed": "potwierdzono",
+  "cmd.held": "Zapamiętano. Zastosuję po włączeniu klimatyzatora.",
+  "held.title": "Czeka na włączenie klimatyzatora",
+  "held.note": "zastosuję po włączeniu",
+  "held.cancel": "Anuluj zmiany",
+  "held.cancelled": "Anulowano zapamiętane zmiany.",
   "cmd.timeout": "Klimatyzator nie potwierdził zmiany. Pokazuję stan z urządzenia.",
   "cmd.unconfirmed": "Ta funkcja nie jest jeszcze potwierdzona dla tego modelu.",
   "cmd.offline": "Klimatyzator jest offline. Zmiana nie została wysłana.",

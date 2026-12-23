@@ -70,6 +70,7 @@ from gateway.bridge import (
 from gateway.clock import Clock, RandomSource, SystemClock, system_random
 from gateway.device_settings import NAME_MAX, DeviceNameError, DeviceSettingsStore, clean_name
 from gateway.dp_watch import DpChange, DpWatchStore
+from gateway.held import HeldStore
 from gateway.history import (
     FLUSH_S,
     HISTORY_FILE,
@@ -154,6 +155,7 @@ from gateway.state.model import (
     DeviceBusyError,
     DeviceOfflineError,
     DeviceView,
+    HeldValue,
     RawDpsSnapshot,
     ResetResult,
     SubscriptionOverflowError,
@@ -511,6 +513,7 @@ class CoreRuntime:
         self._history_retry: asyncio.Task[None] | None = None
         self._history_task: asyncio.Task[None] | None = None
         self.device_settings = DeviceSettingsStore(paths.data_dir)
+        self.held_store = HeldStore(paths.data_dir)
         self.dp_watch = DpWatchStore(paths.data_dir)
         self._background: set[asyncio.Task[None]] = set()
         self._pauses: dict[str, _Pause] = {}
@@ -598,6 +601,8 @@ class CoreRuntime:
         specs = await self.writer.run(lambda: [self._extra_channels(spec) for spec in specs])
         specs = self._apply_budget(specs)
         self.sync = StateSync(specs, SyncSettings.from_config(config), self.clock, self.random)
+        self.sync.restore_held(await self.writer.run(self.held_store.load))
+        self.sync.held_observer = self._save_held
 
     # --- extra channels and the snapshot budget (U5: BR2.1, SD-U5-3) ----------------------
 
@@ -800,7 +805,7 @@ class CoreRuntime:
         for pause in self._pauses.values():
             pause.task.cancel()
         self._pauses.clear()
-        if self._background:  # DP watch saves: let them end
+        if self._background:  # saves of the DP watch and held settings: let them end
             await asyncio.gather(*self._background, return_exceptions=True)
         for task in (self._history_retry, self._history_task, self._journal_task):
             if task is not None:
@@ -1020,6 +1025,21 @@ class CoreRuntime:
     async def wait_result(self, command_id: str, timeout_s: float | None = None) -> CommandResult:
         return await self._sync().wait_result(command_id, timeout_s)
 
+    def drop_held(self, device_id: str) -> None:
+        """Forget the settings that wait for the device to be turned on."""
+        self._sync().drop_held(device_id)
+
+    def _save_held(self, devices: dict[str, dict[str, HeldValue]]) -> None:
+        async def save() -> None:
+            try:
+                await self.writer.run(lambda: self.held_store.save(devices))
+            except OSError as error:
+                LOG.warning("held settings not saved error=%s", error.strerror)
+
+        task = asyncio.get_running_loop().create_task(save())
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
     # --- C7 DeviceRegistry -----------------------------------------------------------
 
     def list_devices(self) -> list[DeviceConfigView]:
@@ -1185,11 +1205,15 @@ class CoreRuntime:
         """The device, the gateway and SUPLA side by side (the panel's comparison card)."""
         sync = self._sync()
         state = sync.full_state(device_id)
+        held = {name: item.value for name, item in sync.held(device_id).items()}
         view = next((item for item in self.snapshot() if item.device_id == device_id), None)
         raw = sync.last_raw(device_id)
         published = state.last_published_state
         names = sorted(
-            set(state.confirmed_state) | set(state.pending_state) | set(state.desired_state)
+            set(state.confirmed_state)
+            | set(state.pending_state)
+            | set(state.desired_state)
+            | set(held)
         )
         fields = []
         for name in names:
@@ -1197,6 +1221,8 @@ class CoreRuntime:
             sent = None if published is None else published.get(name)
             if name in state.pending_state:
                 status = "pending"
+            elif name in held:
+                status = "held"
             elif published is None or sent != confirmed:
                 status = "not_published"
             elif name in state.desired_state and state.desired_state[name] != confirmed:
@@ -1207,7 +1233,7 @@ class CoreRuntime:
                 {
                     "field": name,
                     "device": confirmed,
-                    "desired": state.desired_state.get(name),
+                    "desired": held.get(name, state.desired_state.get(name)),
                     "pending": state.pending_state.get(name),
                     "published": sent,
                     "status": status,
@@ -1590,8 +1616,9 @@ class CoreRuntime:
             return
         profile = self._chosen(device.device_id, self._library().get(device.profile_id))
         spec = await self.writer.run(lambda: self._extra_channels(replace(old, profile=profile)))
+        held = sync.held(device.device_id)
         await sync.remove_device(device.device_id, publish=False)
-        sync.add_device(spec)
+        sync.add_device(spec, held)
 
     def _renamed_from(self, device: DeviceConfig) -> str | None:
         original = self._file_names.get(device.device_id)

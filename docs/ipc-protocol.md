@@ -286,6 +286,11 @@ still running when the bridge connection breaks are finished by the core;
 their results are not repeated, and the next `snapshot` shows the confirmed
 state.
 
+While `power` is `false`, a setting is held in the core and written after the
+unit is turned on. The bridge reports such a command as `confirmed`, and
+`state` in `command_result`, `state_update` and `snapshot` shows the held
+values, so the SUPLA channels keep what the user set.
+
 There is no message for "accepted" or "written": `command_result` is the
 only answer, and its status is final. Two rules keep it honest:
 

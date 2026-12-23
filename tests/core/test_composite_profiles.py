@@ -205,6 +205,8 @@ async def test_composite_command_writes_the_set_through_the_core(
         assert core.transports is not None
         fake = core.transports.fakes["living-room"]
         fake.device.confirm_delay = 0.0
+        fake.inject_external_change({"1": True})
+        await wait_for(lambda: core.snapshot()[0].state.get("power") is True)
         await core.submit_command("living-room", {"mode": "heat"}, "panel", "c1")
         await tick(clock, 1.0)
         await wait_for(lambda: bool(fake.recorded_writes()))

@@ -26,6 +26,7 @@ from gateway import __version__
 from gateway.core import NewDevice
 from gateway.dp_watch import BASELINE_READS, MISSING_READS
 from panel_browser.conftest import (
+    PanelServer,
     PanelServerFactory,
     axe_source,
     login,
@@ -70,10 +71,54 @@ async def test_login_wrong_then_right_password_and_logout(
         await context.close()
 
 
+def turn_on(server: PanelServer) -> None:
+    """Every simulated unit is turned on (from its remote): settings are not held."""
+    assert server.core.transports is not None
+    for fake in server.core.transports.fakes.values():
+        fake.inject_external_change({"1": True})
+
+
+async def test_settings_of_a_unit_that_is_off_wait_until_it_is_on(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    server = await panel_server(mode="open")
+    assert server.core.transports is not None
+    fake = server.core.transports.fakes["ac-1"]
+    context, page = await new_page(browser)
+    try:
+        await page.goto(server.url)
+        await wait_live(page)
+        await page.goto(server.url + "#/device/ac-1")
+        target = page.get_by_test_id("detail-target")
+        await expect(target).to_have_text("24 °C")
+        held = page.get_by_test_id("held")
+        await expect(held).to_be_hidden()
+        await page.get_by_test_id("detail-temp-up").click()
+        await expect(held).to_be_visible()
+        await expect(held).to_contain_text("temperatura zadana")
+        await expect(target).to_have_text("25 °C")
+        note = page.get_by_test_id("detail-hero").locator(".pending-note.is-held")
+        await expect(note).to_be_visible()
+        await page.get_by_test_id("held-cancel").click()
+        await expect(held).to_be_hidden()
+        await expect(target).to_have_text("24 °C")
+
+        await page.get_by_test_id("detail-temp-up").click()
+        await expect(held).to_be_visible()
+        assert fake.recorded_writes() == []
+        await page.get_by_test_id("detail-power").click()
+        await expect(held).to_be_hidden(timeout=15_000)
+        await expect(target).to_have_text("25 °C")
+        assert [record.values for record in fake.recorded_writes()] == [{"1": True, "2": 25}]
+    finally:
+        await context.close()
+
+
 async def test_temperature_tap_is_pending_then_confirmed(
     browser: Browser, panel_server: PanelServerFactory
 ) -> None:
     server = await panel_server(mode="open")
+    turn_on(server)
     context, page = await new_page(browser)
     posts: list[tuple[float, str]] = []
 
@@ -907,6 +952,7 @@ async def test_tv_mode_is_driven_by_the_remote_alone(
         profile=TV_PROFILE_ID,
         profiles={TV_PROFILE_ID: TV_PROFILE},
     )
+    turn_on(server)
     context, page = await new_page(browser, width=1920)
     await page.set_viewport_size({"width": 1920, "height": 1080})
     try:

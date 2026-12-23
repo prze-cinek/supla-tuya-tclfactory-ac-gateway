@@ -112,6 +112,10 @@ once and watch the air conditioner.
 For the sliders, the value `off` in the profile means "slider turned off".
 A slider position between two steps goes to the nearest step.
 
+A temperature or slider changed while the air conditioner is off stays as you
+set it, but the gateway writes it only after the unit is turned on. The panel
+shows what waits and can cancel it.
+
 <!-- section: schedule -->
 ## 6. Weekly schedule
 

@@ -47,6 +47,7 @@ def data(tmp_path: Path) -> Path:
     root = tmp_path / "data"
     root.mkdir()
     (root / "channels.json").write_text('{"format": 3}\n', encoding="utf-8")
+    (root / "held-settings.json").write_text('{"format": 1}\n', encoding="utf-8")
     (root / "device-settings.json").write_text('{"format": 1}\n', encoding="utf-8")
     for folder, name, text in (
         ("supla", "identity", "guid=<guid>\n"),

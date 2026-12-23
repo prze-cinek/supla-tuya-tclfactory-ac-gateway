@@ -38,6 +38,8 @@ class CommandStatus(StrEnum):
     DEVICE_OFFLINE = "device_offline"
     INVALID = "invalid"
     DUPLICATE = "duplicate"
+    HELD = "held"
+    """The unit is off: the setting is kept and written after it is turned on."""
 
 
 class ErrorKind(StrEnum):
@@ -231,6 +233,8 @@ class CommandResult:
     state: dict[str, Any] | None = None
     superseded_by: str | None = None
     reason: str | None = None
+    held: Mapping[str, Any] = field(default_factory=dict)
+    """The settings (flat) waiting for the unit to be turned on, for the bridge."""
 
 
 @dataclass(eq=False)
@@ -324,6 +328,14 @@ class ExtraChannel:
 
 
 @dataclass(frozen=True)
+class HeldValue:
+    """A setting chosen while the unit is off; it is written after the unit is on."""
+
+    value: Any
+    source: CommandSource
+
+
+@dataclass(frozen=True)
 class PendingCommand:
     """A command of a device without a final result (U7 E1, BR4.4).
 
@@ -374,6 +386,8 @@ class DeviceView:
     pending: tuple[PendingCommand, ...] = ()
     last_change_source: ChangeSource = ChangeSource.UNKNOWN
     last_change_at: str | None = None
+    held: Mapping[str, Any] = field(default_factory=dict)
+    """Settings (flat) waiting for the unit to be turned on."""
 
     @property
     def on_bridge(self) -> bool:
@@ -381,7 +395,10 @@ class DeviceView:
         return not (self.diagnostic_only or self.bridge_excluded)
 
     def bridge_entry(self) -> dict[str, Any]:
-        """The C3 v2 ``DeviceEntry`` of this device."""
+        """The C3 v2 ``DeviceEntry`` of this device.
+
+        SUPLA has no "waiting" state, so its channels show the held settings.
+        """
         return {
             "device_id": self.device_id,
             "name": self.name,
@@ -389,7 +406,7 @@ class DeviceView:
             "subdevice_id": self.subdevice_id,
             "capabilities": {key: dict(value) for key, value in self.capabilities.items()},
             "extra_channels": [channel.to_dict() for channel in self.extra_channels],
-            "state": nest_state(self.state),
+            "state": nest_state({**self.state, **self.held}),
             "connection_state": self.connection_state.value,
             "state_revision": self.state_revision,
         }
@@ -398,6 +415,8 @@ class DeviceView:
         """The C7 view: the C3 entry plus ``diagnostic_only``, ``bridge_excluded`` and E1."""
         return {
             **self.bridge_entry(),
+            "state": nest_state(self.state),
+            "held": nest_state(self.held),
             "diagnostic_only": self.diagnostic_only,
             "bridge_excluded": self.bridge_excluded,
             "pending": [command.to_dict() for command in self.pending],
@@ -479,6 +498,7 @@ class StateUpdateEvent(Event):
     state_revision: int
     source: ChangeSource = ChangeSource.UNKNOWN
     last_change_at: str | None = None
+    held: Mapping[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -489,6 +509,7 @@ class StateUpdateEvent(Event):
             "state_revision": self.state_revision,
             "source": self.source.value,
             "last_change_at": self.last_change_at,
+            "held": nest_state(self.held),
         }
 
 

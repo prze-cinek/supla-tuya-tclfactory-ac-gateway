@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from core.conftest import FakeClock, ManualTransport, settle, tick, wait_for
+from core.conftest import FakeClock, ManualTransport, settle, tick, turn_on, wait_for
 from gateway.profiles import ProfileLibrary
 from gateway.registry import AllocationStatus, ChannelAllocation
 from gateway.registry.config import DeviceConfig, SecretSource
@@ -232,6 +232,8 @@ async def test_s1_unresponsive_device_does_not_delay_the_others(clock: FakeClock
     )
     await wait_for(lambda: gateway.sync.connection_states()["bedroom"] == "online")
     await wait_for(lambda: gateway.sync.connection_states()["office"] == "online")
+    for name in names[1:]:
+        await turn_on(gateway.sync, gateway.transport(name), name)
     started = clock.monotonic()
     ids = [
         await gateway.sync.submit_command(name, {"target_temperature": 19})

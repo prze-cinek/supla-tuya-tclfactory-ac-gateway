@@ -22,6 +22,7 @@ import {
   valueLabel,
 } from "../components/controls.js";
 import { h, icon, timeText, toggleAttr } from "../components/dom.js";
+import { createHeldNotice } from "../components/held.js";
 import { createHistoryCard } from "../components/history.js";
 import { createScheduleCard } from "../components/schedule.js";
 import { configErrorText, lastReadAt } from "../components/tile.js";
@@ -200,6 +201,7 @@ function createFieldPart(ctx, device, field, label, group, look = {}) {
         toggle.update({
           pressed: shown.value === (asBoolean ? true : "on"),
           pending: shown.pending,
+          held: shown.held,
           disabled: !enabled,
           accent: accentFor(shownValue(state, next, "mode").value),
         });
@@ -221,6 +223,7 @@ function createFieldPart(ctx, device, field, label, group, look = {}) {
         values: next.capabilities[field]?.values ?? [],
         value: shown.value,
         pending: shown.pending,
+        held: shown.held,
         disabled: !enabled,
       });
     },
@@ -277,6 +280,7 @@ function buildParts(ctx, device) {
         control.update({
           value: shown.value,
           pending: shown.pending,
+          held: shown.held,
           range: next.capabilities.target_temperature ?? {},
           unit: state.prefs.unit,
           disabled: !enabled,
@@ -345,6 +349,7 @@ export function createDeviceScreen(ctx, params) {
   const configText = h("p");
   const configPanel = h("div", { class: "config-error", hidden: true }, icon("alert-triangle"), configText);
   const dpChange = createDpChangeNotice(ctx, deviceId);
+  const held = createHeldNotice(ctx, deviceId);
   const modeIcon = h("span", { class: "mode-icon" });
   const modeText = h("span");
   const modePill = h("p", { class: "mode-pill", "data-testid": "detail-mode-pill" }, modeIcon, modeText);
@@ -377,6 +382,7 @@ export function createDeviceScreen(ctx, params) {
     message.el,
     configPanel,
     dpChange.el,
+    held.el,
     top,
     h("div", { class: "detail-grid" }, settings, h("div", { class: "detail-side" }, extras, readings)),
     history.el,
@@ -465,6 +471,7 @@ export function createDeviceScreen(ctx, params) {
       toggleAttr(configPanel, "hidden", !device.config_error);
       configText.textContent = device.config_error ? configErrorText(i18n, device.config_error) : "";
       dpChange.update(device);
+      held.update(device);
       const enabled = controlsEnabled(state, device);
       for (const part of parts) {
         part.update(state, device, enabled);

@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from core.conftest import FakeClock, ManualTransport, settle, tick, wait_for
+from core.conftest import FakeClock, ManualTransport, settle, tick, turn_on, wait_for
 from gateway.profiles import ProfileLibrary
 from gateway.registry import AllocationStatus, ChannelAllocation
 from gateway.registry.config import DeviceConfig, SecretSource
@@ -133,6 +133,7 @@ async def test_start_publishes_snapshot_then_full_sync(one: Harness) -> None:
 
 
 async def test_s3_five_commands_in_the_quiet_window_give_one_write(one: Harness) -> None:
+    await turn_on(one.sync, one.transports["salon"])
     ids = []
     for step, value in enumerate([22, 23, 24, 25, 26]):
         if step:
@@ -153,6 +154,7 @@ async def test_s3_five_commands_in_the_quiet_window_give_one_write(one: Harness)
 
 
 async def test_s3a_batch_closes_after_one_second_and_the_next_supersedes(one: Harness) -> None:
+    await turn_on(one.sync, one.transports["salon"])
     transport = one.transports["salon"]
     transport.echo = False
     ids = []
@@ -176,6 +178,7 @@ async def test_s3a_batch_closes_after_one_second_and_the_next_supersedes(one: Ha
 
 
 async def test_s4_external_value_during_confirmation_supersedes(one: Harness) -> None:
+    await turn_on(one.sync, one.transports["salon"])
     transport = one.transports["salon"]
     transport.echo = False
     command_id = await one.submit("salon", {"target_temperature": 22})
@@ -245,6 +248,7 @@ async def test_validation_order_and_errors(one: Harness) -> None:
 
 
 async def test_s17_return_to_the_confirmed_value_is_sent(one: Harness) -> None:
+    await turn_on(one.sync, one.transports["salon"])
     transport = one.transports["salon"]
     transport.echo = False
     transport.dps["2"] = 22
@@ -269,6 +273,7 @@ async def test_s17_return_to_the_confirmed_value_is_sent(one: Harness) -> None:
 
 
 async def test_s18_old_value_on_first_read_then_new_value_confirms(one: Harness) -> None:
+    await turn_on(one.sync, one.transports["salon"])
     transport = one.transports["salon"]
     transport.echo = False
     command_id = await one.submit("salon", {"target_temperature": 20})
@@ -335,6 +340,7 @@ async def test_subscriber_overflow_disconnects_only_that_subscriber(clock: FakeC
 
 async def test_two_devices_with_one_profile_have_separate_state(clock: FakeClock) -> None:
     harness = await start_harness(clock, ["salon", "bedroom"])
+    await turn_on(harness.sync, harness.transports["salon"])
     command_id = await harness.submit("salon", {"target_temperature": 18})
     await tick(clock, 0.3)
     await wait_for(lambda: command_id in harness.results())
@@ -419,6 +425,7 @@ async def _slow_poll_then_failed_reconnect(harness: Harness, command_id: str) ->
 
 
 async def test_stale_write_is_dropped_after_its_command_timed_out(one: Harness) -> None:
+    await turn_on(one.sync, one.transports["salon"])
     transport = one.transports["salon"]
     transport.echo = False
     await _slow_poll_then_failed_reconnect(one, "late-1")
@@ -437,15 +444,16 @@ async def test_write_of_a_batch_with_a_live_command_is_kept(clock: FakeClock) ->
     one = await start_harness(clock, ["salon"], settings)
     transport = one.transports["salon"]
     transport.echo = False
+    await turn_on(one.sync, transport)
     gate = threading.Event()
     transport.hold = gate
     supervisor = one.sync.supervisor("salon")
     assert supervisor is not None
     supervisor.read(JobKind.POLL)
     await settle()
-    first = await one.submit("salon", {"power": True})
+    first = await one.submit("salon", {"target_temperature": 21})
     await tick(one.clock, 0.25)
-    second = await one.submit("salon", {"target_temperature": 22})
+    second = await one.submit("salon", {"power": False})
     await tick(one.clock, 0.3)  # one batch with both commands, its WRITE queued
     await tick(one.clock, 9.6)  # first command: 10.15 s old, second: 9.9 s old
     await wait_for(lambda: first in one.results())
@@ -453,7 +461,7 @@ async def test_write_of_a_batch_with_a_live_command_is_kept(clock: FakeClock) ->
     assert second not in one.results()
     transport.hold = None
     gate.set()
-    await wait_for(lambda: transport.writes == [{"1": True, "2": 22}])
+    await wait_for(lambda: transport.writes == [{"2": 21, "1": False}])
     await one.sync.stop()
     if one.collector is not None:
         await one.collector

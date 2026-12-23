@@ -269,6 +269,10 @@ async def test_eight_devices_from_two_files_without_blocking_the_loop(
             views = core.snapshot()
             assert [view.subdevice_id for view in views] == list(range(1, 9))
             assert {view.device_id for view in views} == set(yaml_ids + panel_ids)
+            assert core.transports is not None
+            for name in yaml_ids + panel_ids:
+                core.transports.fakes[name].inject_external_change({"1": True})
+            await wait_until(lambda: all(view.state["power"] for view in core.snapshot()))
             ids = []
             for round_number in range(3):
                 for name in yaml_ids + panel_ids:

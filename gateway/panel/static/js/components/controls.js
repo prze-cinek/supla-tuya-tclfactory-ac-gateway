@@ -82,6 +82,27 @@ export function valueGroup(field) {
   return "value";
 }
 
+/**
+ * The line under a control: the unit has not confirmed yet, or it is off and
+ * the setting waits until it is turned on.
+ * @param {I18n} i18n
+ */
+function waitingNote(i18n) {
+  const el = h("p", { class: "pending-note", hidden: true });
+  return {
+    el,
+    /**
+     * @param {boolean} pending
+     * @param {boolean} held
+     */
+    update(pending, held) {
+      toggleAttr(el, "hidden", !pending && !held);
+      el.classList.toggle("is-held", held && !pending);
+      el.textContent = pending ? i18n.t("cmd.waiting") : held ? i18n.t("held.note") : "";
+    },
+  };
+}
+
 /** @returns {HTMLSpanElement} */
 function pendingMark() {
   return h("span", { class: "pending-mark", hidden: true }, icon("loader-2"));
@@ -183,7 +204,7 @@ export function createTemperatureControl(i18n, options) {
   const valueText = h("span", { class: "target-value", "data-testid": `${options.testid}-target` });
   const mark = pendingMark();
   const label = h("span", { class: "target-label", text: i18n.t("temp.target") });
-  const note = h("p", { class: "pending-note", hidden: true, text: i18n.t("cmd.waiting") });
+  const note = waitingNote(i18n);
   const row = h("div", { class: "temp-row" }, down, h("p", { class: "target" }, label, valueText, mark), up);
   const el = h("div", { class: "temp-control" }, row);
   /** @type {HTMLInputElement | null} */
@@ -214,7 +235,7 @@ export function createTemperatureControl(i18n, options) {
     input.addEventListener("change", release);
     el.append(sliderLabel, input);
   }
-  el.append(note);
+  el.append(note.el);
 
   /** @param {1 | -1} direction */
   function step(direction) {
@@ -231,7 +252,7 @@ export function createTemperatureControl(i18n, options) {
     el,
     step,
     /**
-     * @param {{ value: unknown, pending: boolean, range: Capability, unit: Unit, disabled: boolean }} props
+     * @param {{ value: unknown, pending: boolean, held?: boolean, range: Capability, unit: Unit, disabled: boolean }} props
      */
     update(props) {
       const value = typeof props.value === "number" ? props.value : null;
@@ -246,7 +267,7 @@ export function createTemperatureControl(i18n, options) {
       };
       valueText.textContent = temperatureText(value, formatOptions);
       toggleAttr(mark, "hidden", !props.pending);
-      toggleAttr(note, "hidden", !props.pending);
+      note.update(props.pending, props.held === true);
       el.classList.toggle("is-pending", props.pending);
       down.disabled = current.disabled || (value !== null && value <= (props.range.minimum ?? -Infinity));
       up.disabled = current.disabled || (value !== null && value >= (props.range.maximum ?? Infinity));
@@ -285,8 +306,8 @@ export function createSelector(i18n, options) {
     "data-testid": options.testid,
   });
   const unknown = h("p", { class: "unknown-value", hidden: true });
-  const note = h("p", { class: "pending-note", hidden: true, text: i18n.t("cmd.waiting") });
-  const el = h("div", { class: "selector-field" }, caption, group, unknown, note);
+  const note = waitingNote(i18n);
+  const el = h("div", { class: "selector-field" }, caption, group, unknown, note.el);
   /** @type {HTMLButtonElement[]} */
   let buttons = [];
   let signature = "";
@@ -349,7 +370,7 @@ export function createSelector(i18n, options) {
 
   return {
     el,
-    /** @param {{ values: string[], value: unknown, pending: boolean, disabled: boolean }} props */
+    /** @param {{ values: string[], value: unknown, pending: boolean, held?: boolean, disabled: boolean }} props */
     update(props) {
       const nextSignature = props.values.join("|");
       if (nextSignature !== signature) {
@@ -362,7 +383,7 @@ export function createSelector(i18n, options) {
       for (const button of buttons) {
         const isOn = button.dataset.value === selected;
         button.setAttribute("aria-checked", String(isOn));
-        button.classList.toggle("is-pending", isOn && props.pending);
+        button.classList.toggle("is-pending", isOn && (props.pending || props.held === true));
         if (props.disabled) {
           button.setAttribute("aria-disabled", "true");
         } else {
@@ -379,7 +400,7 @@ export function createSelector(i18n, options) {
       const isUnknown = props.value !== undefined && props.value !== null && !props.values.includes(selected);
       toggleAttr(unknown, "hidden", !isUnknown);
       unknown.textContent = isUnknown ? i18n.t("value.unknown", { value: selected }) : "";
-      toggleAttr(note, "hidden", !props.pending);
+      note.update(props.pending, props.held === true);
     },
   };
 }
@@ -417,12 +438,12 @@ export function createToggleButton(i18n, options) {
     options.card ? h("span", { class: "switch-track", "aria-hidden": "true" }, h("span", { class: "switch-thumb" })) : null,
     mark,
   );
-  const note = h("p", { class: "pending-note", hidden: true, text: i18n.t("cmd.waiting") });
-  const el = h("div", { class: options.round ? "toggle-field toggle-field-round" : "toggle-field" }, button, caption, note);
+  const note = waitingNote(i18n);
+  const el = h("div", { class: options.round ? "toggle-field toggle-field-round" : "toggle-field" }, button, caption, note.el);
   return {
     el,
     button,
-    /** @param {{ pressed: boolean, pending: boolean, disabled: boolean, accent?: string }} props */
+    /** @param {{ pressed: boolean, pending: boolean, held?: boolean, disabled: boolean, accent?: string }} props */
     update(props) {
       button.setAttribute("aria-pressed", String(props.pressed));
       stateText.textContent = i18n.t(props.pressed ? "toggle.on" : "toggle.off");
@@ -434,7 +455,7 @@ export function createToggleButton(i18n, options) {
       button.disabled = props.disabled;
       button.classList.toggle("is-pending", props.pending);
       toggleAttr(mark, "hidden", !props.pending);
-      toggleAttr(note, "hidden", !props.pending);
+      note.update(props.pending, props.held === true);
     },
   };
 }

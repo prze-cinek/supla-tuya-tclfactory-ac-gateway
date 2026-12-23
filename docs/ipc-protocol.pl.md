@@ -286,6 +286,11 @@ dostaje `rejected_unconfirmed_function`. Komendy w toku przy zerwaniu
 połączenia mostu dokańcza rdzeń; ich wyniki nie są powtarzane, a następny
 `snapshot` pokazuje stan potwierdzony.
 
+Gdy `power` ma wartość `false`, rdzeń zapamiętuje ustawienie i zapisuje je po
+włączeniu urządzenia. Most zgłasza taką komendę jako `confirmed`, a `state` w
+`command_result`, `state_update` i `snapshot` pokazuje zapamiętane wartości,
+więc kanały SUPLA zostają przy tym, co ustawił użytkownik.
+
 Nie ma wiadomości „przyjęto” ani „zapisano”: `command_result` to jedyna
 odpowiedź, a jej status jest końcowy. Pilnują tego dwie zasady:
 

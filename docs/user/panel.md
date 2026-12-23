@@ -81,6 +81,12 @@ Good to know:
 
 - The temperature buttons send 600 ms after your last tap, so several taps
   become one command.
+- A setting changed while the air conditioner is off is not sent to it. The
+  gateway keeps it (also over a restart), the panel shows it with "applied
+  after turning on", and it is written about 2 seconds after the unit reports
+  it is on, whether you turn it on in the panel, in SUPLA or with the remote.
+  "Cancel changes" on the device screen forgets everything that waits. Only
+  stopping a fresh air fan that runs while the unit is off works at once.
 - Each device accepts at most 10 commands in 10 seconds and one power change
   every 3 seconds; the panel then shows the confirmed value again.
 - Keys typed in S7 are stored encrypted in `data/secrets/`. Set

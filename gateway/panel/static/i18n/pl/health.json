@@ -45,6 +45,7 @@
   "health.col_status": "Wynik",
   "health.status.ok": "zgodne",
   "health.status.pending": "czeka na potwierdzenie",
+  "health.status.held": "czeka na włączenie",
   "health.status.not_published": "jeszcze nie wysłane",
   "health.status.differs": "inne niż oczekiwane",
   "health.status.missing": "brak kanału w SUPLI",
@@ -91,5 +92,6 @@
   "health.command_status.rejected_unconfirmed_function": "odrzucone: funkcja niepotwierdzona",
   "health.command_status.device_offline": "urządzenie rozłączone",
   "health.command_status.invalid": "błędna wartość",
-  "health.command_status.duplicate": "powtórzona"
+  "health.command_status.duplicate": "powtórzona",
+  "health.command_status.held": "zapamiętana do włączenia"
 }

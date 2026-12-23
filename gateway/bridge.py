@@ -63,6 +63,7 @@ from gateway.state.model import (
     StateUpdateEvent,
     SubscriptionOverflowError,
     UnknownDeviceError,
+    flatten_changes,
     nest_state,
 )
 from gateway.updates import AVAILABLE, CHANGELOG_URL, ERROR, UP_TO_DATE, UpdateInfo
@@ -485,7 +486,7 @@ class BridgeServer:
                     "v": PROTOCOL_VERSION,
                     "type": "state_update",
                     "device_id": event.device_id,
-                    "state": nest_state(event.state),
+                    "state": nest_state({**event.state, **event.held}),
                     "connection_state": event.connection_state.value,
                     "state_revision": event.state_revision,
                 }
@@ -498,7 +499,7 @@ class BridgeServer:
                         "v": PROTOCOL_VERSION,
                         "type": "state_update",
                         "device_id": view.device_id,
-                        "state": nest_state(view.state),
+                        "state": nest_state({**view.state, **view.held}),
                         "connection_state": event.connection_state.value,
                         "state_revision": view.state_revision,
                     }
@@ -528,12 +529,18 @@ class BridgeServer:
 
 
 def command_result_message(result: CommandResult) -> dict[str, Any]:
+    """C3 ``command_result``; a setting held for a unit that is off counts as done.
+
+    SUPLA has no "waiting" state: its channels keep the held setting, which
+    is written when the unit is turned on.
+    """
+    status = CommandStatus.CONFIRMED if result.status is CommandStatus.HELD else result.status
     message: dict[str, Any] = {
         "v": PROTOCOL_VERSION,
         "type": "command_result",
         "command_id": result.command_id,
-        "status": result.status.value,
+        "status": status.value,
     }
     if result.state is not None:
-        message["state"] = result.state
+        message["state"] = nest_state({**flatten_changes(result.state), **result.held})
     return message

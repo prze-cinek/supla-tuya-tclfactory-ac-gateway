@@ -8,6 +8,21 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+SUPLA channels do not change. A new file `data/held-settings.json` exists only
+while settings wait for a unit to be turned on. Roll back: the image of
+0.1.32; it ignores the file.
+
+### Changed
+
+- A setting changed while an air conditioner is off no longer goes to the unit
+  at once: the fresh air fan set this way started a unit that was off and it
+  showed error E0. The gateway keeps the setting, the panel marks it "applied
+  after turning on" (with "Cancel changes"), and it is written about 2 s after
+  the unit reports it is on, whoever turned it on. This holds for all settings
+  and for the SUPLA sliders too. Only turning on (from the panel or SUPLA it
+  takes the kept mode and temperature along) and stopping a running fresh air
+  fan go at once.
+
 ## [0.1.32] - 2026-12-23
 
 SUPLA channels and data files do not change. Roll back: the image of 0.1.31.

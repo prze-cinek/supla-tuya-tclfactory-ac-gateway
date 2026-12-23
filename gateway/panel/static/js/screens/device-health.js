@@ -32,6 +32,7 @@ const BAR_WIDTH = 1000;
 const LOOK = Object.freeze({
   ok: ["badge-ok", "circle-check"],
   pending: ["badge-info", "loader-2"],
+  held: ["badge-info", "info-circle"],
   not_published: ["badge-warn", "alert-triangle"],
   differs: ["badge-warn", "alert-triangle"],
   missing: ["badge-danger", "alert-triangle"],

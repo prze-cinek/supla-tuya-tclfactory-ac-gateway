@@ -20,6 +20,17 @@ cancelled, so the device never gets a change already reported as failed.
 Every command is logged when accepted (or rejected) and when finished
 (BR6.5, OD-U4-2).
 
+Settings of a unit that is off: some units start a function (the fresh-air
+fan) or show an error when they get a setting while off, so a change of a unit
+whose ``power`` is ``false`` (confirmed, or on its way) is held, not written (``HeldValue``).
+Only ``power`` itself, the mode and target temperature that come with
+``power: true`` (held ones are added to it), and stopping a function that runs
+without the unit are written. A command with nothing to write ends with
+``held``. When a read shows the unit on, whoever turned it on, the held
+settings are written ``held_delay_s`` later as normal commands of their
+source; they stay held until those commands end, also over a lost connection
+and a restart (``held_observer``, ``restore_held``).
+
 Events (WF9): ``subscribe`` gives a stream that starts with ``Snapshot``;
 each subscriber has its own bounded queue (1000) and is disconnected when it
 overflows (BR4.14). ``StateUpdate`` is published only when the confirmed
@@ -73,6 +84,7 @@ from gateway.state.model import (
     DeviceUpdatedEvent,
     DeviceView,
     Event,
+    HeldValue,
     JobKind,
     PendingCommand,
     RawDpsEvent,
@@ -97,6 +109,10 @@ from gateway.transport.base import Dps, TransportError, TuyaTransport
 LOG = logging.getLogger("gateway.state.sync")
 
 SUBSCRIBER_CAPACITY = 1000
+START_FIELDS = frozenset({"power", "mode", "target_temperature"})
+"""Written together with ``power: true``; every other field waits for the unit."""
+RUNS_WHEN_OFF = {"features.fresh_fan": "off"}
+"""Functions that can run while the unit is off, with the value that stops them."""
 TransportFactory = Callable[[], TuyaTransport]
 PrecheckResult = Literal["ok", "duplicate"]
 
@@ -114,6 +130,8 @@ class SyncSettings:
     batch_max_s: float = 1.0
     first_confirm_read_s: float = 1.0
     confirm_read_every_s: float = 2.0
+    held_delay_s: float = 2.0
+    """From the read that shows the unit on to the write of its held settings."""
     subscriber_capacity: int = SUBSCRIBER_CAPACITY
 
     @classmethod
@@ -151,12 +169,14 @@ def device_view(
     spec: DeviceSpec,
     state: DeviceState | None = None,
     pending: tuple[PendingCommand, ...] = (),
+    held: Mapping[str, Any] | None = None,
 ) -> DeviceView | None:
     """The C7 view of a device; ``None`` without a channel range (BR1.12).
 
     Without ``state`` the view carries the initial connection state and no
     confirmed values (the core uses it for the ``snapshot`` budget).
-    ``pending`` lists the commands without a final result (U7 E1).
+    ``pending`` lists the commands without a final result (U7 E1), ``held``
+    the settings waiting for the unit to be turned on.
     """
     allocation = spec.allocation
     if allocation is None or allocation.subdevice_id is None:
@@ -179,6 +199,7 @@ def device_view(
         pending=pending,
         last_change_source=state.last_change_source if state else ChangeSource.UNKNOWN,
         last_change_at=state.last_change_at if state else None,
+        held=dict(held or {}),
     )
 
 
@@ -248,6 +269,14 @@ class _Device:
     """Write jobs of closed batches by ``batch_id`` until they end (cancelled when stale)."""
     stats: CallStats = field(default_factory=CallStats)
     """Transport call statistics across supervisor generations (connection quality)."""
+    held: dict[str, HeldValue] = field(default_factory=dict)
+    """Settings chosen while the unit is off (flat), oldest first."""
+    held_timer: asyncio.Task[None] | None = None
+    applying: set[str] = field(default_factory=set)
+    """Ids of the commands that write the held settings now."""
+
+    def held_values(self) -> dict[str, Any]:
+        return {name: item.value for name, item in self.held.items()}
 
     @property
     def device_id(self) -> str:
@@ -287,6 +316,8 @@ class StateSync:
         """Called with every finished command and its duration (the core's journal)."""
         self.status_observer: Callable[[str, Dps, str | None], None] | None = None
         """Called with every full status read (connect, poll) and the protocol (DP watch)."""
+        self.held_observer: Callable[[dict[str, dict[str, HeldValue]]], None] | None = None
+        """Called with the held settings of every device after a change (the core saves them)."""
         self._timers: set[asyncio.Task[None]] = set()
         self.abandoned = AbandonedThreads()
         self.watchdog = HangWatchdog(
@@ -425,7 +456,7 @@ class StateSync:
         return sorted(views, key=lambda view: view.channel_first)
 
     def _view(self, record: _Device) -> DeviceView | None:
-        return device_view(record.spec, record.state, self._pending(record))
+        return device_view(record.spec, record.state, self._pending(record), record.held_values())
 
     def _pending(self, record: _Device) -> tuple[PendingCommand, ...]:
         """Commands of the device without a final result, oldest first (U7 E1).
@@ -492,6 +523,7 @@ class StateSync:
                 state.state_revision,
                 source,
                 state.last_change_at,
+                record.held_values(),
             )
         )
 
@@ -504,8 +536,12 @@ class StateSync:
         source: str = CommandSource.SUPLA.value,
         command_id: str | None = None,
     ) -> str:
-        """Validate and queue a command; return its id (C7). Raises the C7 errors."""
-        command_id = command_id or uuid.uuid4().hex
+        """Validate and queue (or hold) a command; return its id. Raises the C7 errors."""
+        return self._submit(device_id, changes, source, command_id or uuid.uuid4().hex)
+
+    def _submit(
+        self, device_id: str, changes: Mapping[str, Any], source: str, command_id: str
+    ) -> str:
         record = self._devices.get(device_id)
         if record is None:
             LOG.info("command rejected id=%s device=%s code=unknown_device", command_id, device_id)
@@ -533,11 +569,40 @@ class StateSync:
             command.source.value,
             _fields(flat),
         )
-        record.state.desired_state.update(flat)
-        self._apply_outcomes(record, record.book.add(command, now))
+        start: dict[str, Any] = {}
+        if flat.get("power") is True:
+            # The unit starts in the mode and with the temperature that wait for it.
+            start = {
+                name: item.value
+                for name, item in record.held.items()
+                if name in START_FIELDS and name not in flat
+            }
+            if start and self._accepted_now(record, {**flat, **start}):
+                flat.update(start)
+                record.applying.add(command_id)
+        held = self._to_hold(record, flat)
+        self._update_held(
+            record,
+            {name: HeldValue(value, command.source) for name, value in held.items()},
+            written=set(flat) - set(held) - set(start),
+        )
+        if held:
+            command.changes = {name: flat[name] for name in flat if name not in held}
+            if not command.changes:
+                command.changes = flat
+                waits = any(name in record.held for name in held)
+                command.status = CommandStatus.HELD if waits else CommandStatus.CONFIRMED
+                self._finalize(record, command)
+                return command_id
+        self._queue(record, command)
+        return command_id
+
+    def _queue(self, record: _Device, command: Command) -> None:
+        """Put an accepted command into the collecting batch of its device."""
+        record.state.desired_state.update(command.changes)
+        self._apply_outcomes(record, record.book.add(command, command.created_monotonic))
         self._later(self.settings.command_confirm_s, self._command_deadline, record, command)
         self._schedule_close(record)
-        return command_id
 
     def precheck_command(
         self,
@@ -583,7 +648,158 @@ class StateSync:
                 f"device {record.device_id} is {state.connection_state.value}",
                 command_id=command.command_id,
             )
-        validate_command(profile, command.changes, state.confirmed_state, command.command_id)
+        known = {**state.confirmed_state, **record.held_values()}
+        validate_command(profile, command.changes, known, command.command_id)
+
+    # --- settings of a unit that is off ------------------------------------------------
+
+    @staticmethod
+    def _to_hold(record: _Device, changes: Mapping[str, Any]) -> dict[str, Any]:
+        """The part of ``changes`` that must wait until the unit is on."""
+        confirmed = record.state.confirmed_state
+        asked = record.book.wanted("power")
+        if confirmed.get("power") is not False and asked is not False:
+            return {}
+        sent = START_FIELDS if changes.get("power") is True else frozenset({"power"})
+        return {
+            name: value
+            for name, value in changes.items()
+            if name not in sent
+            and not (RUNS_WHEN_OFF.get(name) == value and confirmed.get(name) != value)
+        }
+
+    @staticmethod
+    def _accepted_now(record: _Device, changes: Mapping[str, Any]) -> bool:
+        profile = record.spec.profile
+        if profile is None:
+            return False
+        try:
+            validate_command(profile, changes, record.state.confirmed_state, "held")
+        except CoreError:
+            return False
+        return True
+
+    def _update_held(
+        self, record: _Device, held: Mapping[str, HeldValue], written: Iterable[str] = ()
+    ) -> None:
+        """Hold ``held``; forget the fields now ``written`` and values the unit already has."""
+        before = dict(record.held)
+        for name in written:
+            record.held.pop(name, None)
+        for name, item in held.items():
+            record.held.pop(name, None)
+            if record.state.confirmed_state.get(name) != item.value:
+                record.held[name] = item
+        if record.held != before:
+            LOG.info(
+                "held settings device=%s fields=%s", record.device_id, _fields(record.held_values())
+            )
+            self._held_changed(record)
+
+    def _held_changed(self, record: _Device) -> None:
+        record.state.state_revision += 1
+        self._publish_state(record, ChangeSource.UNKNOWN)
+        self._save_held()
+
+    def _save_held(self) -> None:
+        if self.held_observer is not None:
+            self.held_observer({key: dict(item.held) for key, item in self._devices.items()})
+
+    def restore_held(self, devices: Mapping[str, Mapping[str, HeldValue]]) -> None:
+        """The held settings of the last run (call it before ``start``)."""
+        for device_id, fields in devices.items():
+            record = self._devices.get(device_id)
+            if record is None:
+                continue
+            self._take_held(record, fields)
+
+    @staticmethod
+    def _take_held(record: _Device, fields: Mapping[str, HeldValue]) -> None:
+        known = record.spec.profile.datapoints if record.spec.profile is not None else {}
+        record.held = {name: item for name, item in fields.items() if name in known}
+
+    def held(self, device_id: str) -> dict[str, HeldValue]:
+        """The settings of the device waiting for the unit to be turned on."""
+        return dict(self._require(device_id).held)
+
+    def drop_held(self, device_id: str) -> None:
+        """Forget the settings waiting for the unit; a write already under way goes on."""
+        record = self._require(device_id)
+        self._update_held(record, {}, written=list(record.held))
+
+    def _schedule_held(self, record: _Device) -> None:
+        """After a read: write the held settings soon when the unit is on."""
+        if (
+            record.held
+            and record.held_timer is None
+            and not record.applying
+            and record.state.confirmed_state.get("power") is True
+        ):
+            record.held_timer = self._later(self.settings.held_delay_s, self._apply_held, record)
+
+    def _apply_held(self, record: _Device) -> None:
+        record.held_timer = None
+        state = record.state
+        profile = record.spec.profile
+        if (
+            self._devices.get(record.device_id) is not record
+            or profile is None
+            or record.supervisor is None
+            or not self._accepting
+            or state.connection_state is not ConnectionState.ONLINE
+            or state.confirmed_state.get("power") is not True
+        ):
+            return  # the next read of a unit that is on tries again
+        known = {**state.confirmed_state, **record.held_values()}
+        groups: dict[str, dict[str, Any]] = {}
+        refused: list[str] = []
+        for name, item in record.held.items():
+            try:
+                validate_command(profile, {name: item.value}, known, "held")
+            except CoreError as error:
+                LOG.warning("held setting dropped device=%s %s", record.device_id, error)
+                refused.append(name)
+            else:
+                groups.setdefault(item.source.value, {})[name] = item.value
+        commands = [(uuid.uuid4().hex, source, changes) for source, changes in groups.items()]
+        record.applying = {command_id for command_id, _, _ in commands}
+        if refused:
+            self._update_held(record, {}, written=refused)
+        for command_id, source, changes in commands:
+            self._write_held(record, command_id, source, changes)
+
+    def _write_held(
+        self, record: _Device, command_id: str, source: str, changes: dict[str, Any]
+    ) -> None:
+        """One command with held settings; they stay held until it ends (``_held_done``)."""
+        now = self.clock.monotonic()
+        command = Command(
+            command_id, record.device_id, CommandSource(source), changes, self._now_iso(), now
+        )
+        self._memory.add(command, now)
+        LOG.info(
+            "held settings sent id=%s device=%s source=%s fields=%s",
+            command_id,
+            record.device_id,
+            source,
+            _fields(changes),
+        )
+        self._queue(record, command)
+
+    def _held_done(self, record: _Device, command: Command) -> None:
+        """A command with held settings ended: they are applied, or given up."""
+        if command.command_id not in record.applying:
+            return
+        record.applying.discard(command.command_id)
+        if command.status is CommandStatus.DEVICE_OFFLINE or not self._accepting:
+            return  # kept: written when the unit is back, or after a restart
+        done = [
+            name
+            for name, value in command.changes.items()
+            if name in record.held and record.held[name].value == value
+        ]
+        self._update_held(record, {}, written=done)
+        self._schedule_held(record)
 
     async def wait_result(self, command_id: str, timeout_s: float | None = None) -> CommandResult:
         """The final result; ``UnknownCommandError`` or ``ResultTimeoutError`` (C7)."""
@@ -726,12 +942,14 @@ class StateSync:
         command.completed_at = self._now_iso()
         command.live_fields.clear()
         command.unresolved.clear()
+        self._held_done(record, command)
         result = CommandResult(
             command.command_id,
             command.status,
             nest_state(record.state.confirmed_state),
             command.superseded_by,
             command.reason,
+            record.held_values(),
         )
         command.result = result
         for waiter in command.waiters:
@@ -895,6 +1113,7 @@ class StateSync:
             self._publish_state(record, source)
         self._apply_outcomes(record, record.book.on_reading(reported))
         state.pending_state = record.book.pending_state()
+        self._schedule_held(record)
 
     def _change_source(
         self, record: _Device, changed: Mapping[str, Any], *, full: bool
@@ -1019,13 +1238,21 @@ class StateSync:
 
     # --- devices added and removed at run time (BR1.9, BR1.10) ----------------------
 
-    def add_device(self, spec: DeviceSpec) -> DeviceView | None:
-        """Register a new device, start its supervisor and publish ``DeviceAdded``."""
+    def add_device(
+        self, spec: DeviceSpec, held: Mapping[str, HeldValue] | None = None
+    ) -> DeviceView | None:
+        """Register a new device, start its supervisor and publish ``DeviceAdded``.
+
+        ``held``: the held settings of the same device before it was rebuilt.
+        """
         device_id = spec.config.device_id
         if device_id in self._devices:
             raise ValueError(f"device {device_id} is already registered")
         record = self._record(spec)
         self._devices[device_id] = record
+        if held:
+            self._take_held(record, held)
+            self._save_held()
         if record.runnable and self._started:
             self._start_supervisor(record, fresh=True)
         view = self._view(record)
@@ -1045,6 +1272,8 @@ class StateSync:
         self._end_pending(record, CommandStatus.DEVICE_OFFLINE)
         supervisor, record.supervisor = record.supervisor, None
         del self._devices[device_id]
+        if record.held:
+            self._save_held()
         if supervisor is not None:
             with contextlib.suppress(Exception):
                 await supervisor.stop()

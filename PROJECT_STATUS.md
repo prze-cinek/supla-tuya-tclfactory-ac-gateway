@@ -2002,6 +2002,17 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
   strony, panel wczytuje się od nowa; nie podczas wpisywania, w oknie
   dialogowym, w S7 ani w kreatorach. Działa od następnej aktualizacji.
 
+### Ustawienia przy wyłączonym klimatyzatorze (2026-12-23, niewydane)
+
+- Zgłoszenie autora: świeże powietrze ustawione w panelu przy wyłączonym
+  Freshu uruchomiło urządzenie i pokazało E0. `FACT` (log bramki): zapisany
+  został tylko DP 102, a DP 1 został `false`. Przyczyna E0: `UNVERIFIED`.
+- Decyzja autora: wszystkie ustawienia czekają na włączenie. `StateSync`
+  zapamiętuje je (`HeldValue`, `data/held-settings.json`) i zapisuje 2 s po
+  odczycie `power` = `true`; SUPLA pokazuje zapamiętane wartości.
+- Do sprawdzenia na urządzeniach: Fresh i Teta, włączenie z panelu, SUPLI i
+  pilota.
+
 ## Dokumentacja (poza AI-DLC)
 
 Nowe dokumenty (EN i PL): `README.md`, `docs/user/` (index, install, tuya-keys, device-discovery-and-capture, supla, panel, operations, troubleshooting), `docs/dev/` (index, development, how-to, rules) i pliki steering Kiro `.kiro/steering/{project-rules,architecture-map,testing-and-checks,device-profiles,panel-ui}.md`.

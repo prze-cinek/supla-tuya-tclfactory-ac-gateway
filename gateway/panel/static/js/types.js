@@ -32,6 +32,7 @@
  *   config_error?: ConfigError | null,
  *   capabilities: Record<string, Capability>,
  *   state: Record<string, unknown>,
+ *   held?: Record<string, unknown>,
  *   state_revision: number,
  *   diagnostic_only?: boolean,
  *   protocol_version?: string | null,

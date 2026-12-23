@@ -55,6 +55,7 @@ from typing import IO, Any
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from gateway.held import HELD_FILE
 from gateway.registry.storage import DIR_MODE, FILE_MODE, write_atomic
 
 LOG = logging.getLogger("gateway.backup")
@@ -95,7 +96,7 @@ STORE_KINDS = {1: "password", 2: "keyfile"}
 
 LEFT_OUT = frozenset({"logs", BACKUPS_DIR, PENDING_DIR, "panel", "lost+found"})
 """Top-level entries that never go into a backup."""
-LEFT_OUT_FILES = frozenset({"supla/blocked-reason"})
+LEFT_OUT_FILES = frozenset({"supla/blocked-reason", HELD_FILE})
 MAX_FILES = 10_000
 MAX_TOTAL_BYTES = 2 * 1024**3
 """Limits of a backup, checked when it is read (a ZIP bomb or a foreign file is
@@ -272,6 +273,8 @@ def backup_files(data_dir: Path, options: BackupOptions) -> list[str]:
         if entry.is_symlink():
             continue
         if entry.is_file():
+            if name in LEFT_OUT_FILES:
+                continue
             found.append(name)
         elif entry.is_dir():
             for path in sorted(entry.rglob("*")):

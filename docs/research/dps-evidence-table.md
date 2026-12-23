@@ -72,6 +72,12 @@ przypuszczenie.
   poziomem `hypothesis`. Po sesji P1 (niżej) profil ma osiem wartości DP 5,
   poziom `device_read` i zapis włączony.
 
+### Świeże powietrze przy wyłączonym klimatyzatorze (2026-12-23)
+
+- `FACT` (log bramki, opis autora): zapis DP 102 = `mid` przy DP 1 = `false`
+  uruchomił urządzenie, DP 1 został `false`, a wyświetlacz pokazał E0.
+  Znaczenie E0 i związek z zapisem: `UNVERIFIED`.
+
 ### Sesja capture P1 (2026-12-13)
 
 - `FACT` (sesja P1, pilot i Smart Life): DP 1, 2, 4, 5 i 102 zmieniają się

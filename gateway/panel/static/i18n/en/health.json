@@ -45,6 +45,7 @@
   "health.col_status": "Result",
   "health.status.ok": "matches",
   "health.status.pending": "waiting for confirmation",
+  "health.status.held": "waits until turned on",
   "health.status.not_published": "not sent yet",
   "health.status.differs": "not what was wanted",
   "health.status.missing": "no channel in SUPLA",
@@ -91,5 +92,6 @@
   "health.command_status.rejected_unconfirmed_function": "rejected: function not confirmed",
   "health.command_status.device_offline": "device disconnected",
   "health.command_status.invalid": "invalid value",
-  "health.command_status.duplicate": "repeated"
+  "health.command_status.duplicate": "repeated",
+  "health.command_status.held": "kept until turned on"
 }

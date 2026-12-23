@@ -39,7 +39,7 @@ test("+/- taps are collected and sent once 600 ms after the last one", async () 
   commands.queue("living-room", "target_temperature", 24);
   await timers.advance(DEBOUNCE_MS - 1);
   assert.equal(api.calls.length, 0);
-  assert.deepEqual(shown(store, "target_temperature"), { value: 24, pending: true });
+  assert.deepEqual(shown(store, "target_temperature"), { value: 24, pending: true, held: false });
   await timers.advance(1);
   assert.equal(api.calls.length, 1);
   assert.equal(api.calls[0].path, "/devices/living-room/commands");
@@ -66,7 +66,7 @@ test("confirmed keeps the value; other results bring back the confirmed one with
 
   await commands.sendNow("living-room", "power", false);
   commands.onResult({ command_id: "cmd-2", status: "rejected_unconfirmed_function" });
-  assert.deepEqual(shown(store, "power"), { value: true, pending: false });
+  assert.deepEqual(shown(store, "power"), { value: true, pending: false, held: false });
   assert.equal(store.get().messages["living-room"].key, "cmd.unconfirmed");
 });
 
@@ -76,7 +76,7 @@ test("no result after command_confirm_s + 5 s falls back with the timeout text",
   await timers.advance(14_999);
   assert.equal(shown(store, "power").pending, true);
   await timers.advance(1);
-  assert.deepEqual(shown(store, "power"), { value: true, pending: false });
+  assert.deepEqual(shown(store, "power"), { value: true, pending: false, held: false });
   assert.equal(store.get().messages["living-room"].key, "cmd.timeout");
   await timers.advance(MESSAGE_MS);
   assert.equal(store.get().messages["living-room"], undefined, "the message goes after 8 s");
@@ -86,7 +86,7 @@ test("429 rate_limited restores the confirmed value and is not retried", async (
   const { store, api, commands } = setup(() => fail(429, "rate_limited"));
   await commands.sendNow("living-room", "power", false);
   assert.equal(api.calls.length, 1);
-  assert.deepEqual(shown(store, "power"), { value: true, pending: false });
+  assert.deepEqual(shown(store, "power"), { value: true, pending: false, held: false });
   assert.equal(store.get().messages["living-room"].key, "cmd.rate_limited");
 });
 
@@ -110,7 +110,7 @@ test("superseded: silent for a newer command of this tab, two texts otherwise (B
   await commands.sendNow("living-room", "target_temperature", 24);
   commands.onResult({ command_id: "cmd-1", status: "superseded", superseded_by: "cmd-2" });
   assert.equal(store.get().messages["living-room"], undefined);
-  assert.deepEqual(shown(store, "target_temperature"), { value: 24, pending: true });
+  assert.deepEqual(shown(store, "target_temperature"), { value: 24, pending: true, held: false });
 
   commands.onResult({ command_id: "cmd-2", status: "superseded", superseded_by: "from-supla" });
   assert.equal(store.get().messages["living-room"].key, "cmd.superseded_other");
@@ -136,4 +136,13 @@ test("devices are independent and a new interaction clears the message", async (
   commands.reset();
   await flush();
   assert.deepEqual(store.get().pending, {});
+});
+
+test("held: the unit is off, the command ends without an error message", async () => {
+  const { store, commands, announced } = setup();
+  await commands.sendNow("living-room", "target_temperature", 20);
+  commands.onResult({ command_id: "cmd-1", status: "held" });
+  assert.equal(shown(store, "target_temperature").pending, false);
+  assert.equal(store.get().messages["living-room"], undefined);
+  assert.deepEqual(announced.at(-1), ["living-room", "cmd.held"]);
 });

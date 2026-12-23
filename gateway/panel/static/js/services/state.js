@@ -90,24 +90,29 @@ export function confirmedValue(device, field) {
 }
 
 /**
- * The shown value of a field: own pending, server pending, else confirmed (BR4.4).
+ * The shown value of a field: own pending, server pending, held for a unit
+ * that is off, else confirmed (BR4.4).
  * @param {AppState} state
  * @param {Device} device
  * @param {string} field
- * @returns {{ value: unknown, pending: boolean }}
+ * @returns {{ value: unknown, pending: boolean, held: boolean }}
  */
 export function shownValue(state, device, field) {
   const own = state.pending[device.id]?.[field];
   if (own !== undefined) {
-    return { value: own.value, pending: true };
+    return { value: own.value, pending: true, held: false };
   }
   for (const command of device.pending_commands ?? []) {
     const changes = flatten(/** @type {Record<string, unknown>} */ (command.changes ?? {}));
     if (field in changes) {
-      return { value: changes[field], pending: true };
+      return { value: changes[field], pending: true, held: false };
     }
   }
-  return { value: confirmedValue(device, field), pending: false };
+  const held = flatten(device.held);
+  if (field in held) {
+    return { value: held[field], pending: false, held: true };
+  }
+  return { value: confirmedValue(device, field), pending: false, held: false };
 }
 
 /**
@@ -194,6 +199,9 @@ function applyStateUpdate(device, data) {
     connection_state:
       typeof data.connection_state === "string" ? data.connection_state : device.connection_state,
   };
+  if (isObject(data.held)) {
+    next.held = data.held;
+  }
   const source = typeof data.source === "string" ? data.source : "unknown";
   if (source !== "unknown" || valuesChanged) {
     next.last_change_source = source;

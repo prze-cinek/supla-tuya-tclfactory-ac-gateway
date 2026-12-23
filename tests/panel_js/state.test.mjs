@@ -59,10 +59,10 @@ test("features are nested in the state and flat in the field names", () => {
 test("command_result removes the server-side pending command", () => {
   const pending = { command_id: "other-tab", source: "panel", changes: { power: false } };
   const state = stateOf([device({ pending_commands: [pending], pending })]);
-  assert.deepEqual(shownValue(state, state.devices[0], "power"), { value: false, pending: true });
+  assert.deepEqual(shownValue(state, state.devices[0], "power"), { value: false, pending: true, held: false });
   const next = applyEvent(state, "command_result", { device_id: "living-room", command_id: "other-tab" });
   assert.deepEqual(next.devices[0].pending_commands, []);
-  assert.deepEqual(shownValue(next, next.devices[0], "power"), { value: true, pending: false });
+  assert.deepEqual(shownValue(next, next.devices[0], "power"), { value: true, pending: false, held: false });
   assert.equal(applyEvent(next, "command_result", { device_id: "living-room", command_id: "x" }), next);
 });
 
@@ -70,8 +70,8 @@ test("own pending value wins over the server pending and the confirmed value", (
   const state = stateOf([device()], {
     pending: { "living-room": { target_temperature: { value: 26, commandId: "c1" } } },
   });
-  assert.deepEqual(shownValue(state, state.devices[0], "target_temperature"), { value: 26, pending: true });
-  assert.deepEqual(shownValue(state, state.devices[0], "power"), { value: true, pending: false });
+  assert.deepEqual(shownValue(state, state.devices[0], "target_temperature"), { value: 26, pending: true, held: false });
+  assert.deepEqual(shownValue(state, state.devices[0], "power"), { value: true, pending: false, held: false });
 });
 
 test("device_list replaces the list and drops pending values of removed devices", () => {
@@ -95,4 +95,15 @@ test("controls work only online, with a live stream and without a configuration 
   assert.equal(controlsEnabled(stateOf([broken]), broken), false);
   const connection = applyEvent(stateOf([online]), "connection", { device_id: "living-room", connection_state: "offline" });
   assert.equal(connection.devices[0].connection_state, "offline");
+});
+
+test("a held value is shown until the unit is on; state_update brings and clears it", () => {
+  const state = stateOf([device()]);
+  const update = (revision, held) => ({ device_id: "living-room", state: {}, state_revision: revision, source: "unknown", held });
+  const next = applyEvent(state, "state_update", update(900, { target_temperature: 20, features: { eco: true } }));
+  assert.deepEqual(shownValue(next, next.devices[0], "target_temperature"), { value: 20, pending: false, held: true });
+  assert.deepEqual(shownValue(next, next.devices[0], "features.eco"), { value: true, pending: false, held: true });
+  assert.equal(next.devices[0].last_change_source, state.devices[0].last_change_source);
+  const after = applyEvent(next, "state_update", update(901, {}));
+  assert.equal(shownValue(after, after.devices[0], "target_temperature").held, false);
 });

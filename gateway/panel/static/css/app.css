@@ -597,6 +597,24 @@ button:disabled,
   border-left-color: var(--success);
 }
 
+.held-notice {
+  flex-wrap: wrap;
+  margin-bottom: var(--space-4);
+  border-left-color: var(--accent-cool);
+}
+
+.held-text {
+  flex: 1 1 220px;
+}
+
+.held-text p {
+  margin: 0;
+}
+
+.held-text p:empty {
+  display: none;
+}
+
 .cmd-message {
   display: flex;
   align-items: flex-start;
@@ -970,6 +988,10 @@ button:disabled,
   font-size: var(--font-small);
   color: var(--text-muted);
   margin: var(--space-1) 0 0;
+}
+
+.temp-control .pending-note {
+  text-align: center;
 }
 
 .temp-slider {

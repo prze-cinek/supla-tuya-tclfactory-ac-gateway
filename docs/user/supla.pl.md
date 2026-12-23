@@ -115,6 +115,10 @@ patrz na klimatyzator.
 Dla suwaków wartość `off` w profilu oznacza „suwak wyłączony”. Pozycja
 suwaka między dwoma stopniami przechodzi na najbliższy stopień.
 
+Temperatura albo suwak zmienione przy wyłączonym klimatyzatorze zostają tak,
+jak je ustawisz, ale bramka zapisze je dopiero po włączeniu urządzenia. Panel
+pokazuje, co czeka, i pozwala to anulować.
+
 <!-- section: schedule -->
 ## 6. Harmonogram tygodniowy
 

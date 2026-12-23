@@ -51,6 +51,11 @@
 
   "cmd.waiting": "waiting for the air conditioner",
   "cmd.confirmed": "confirmed",
+  "cmd.held": "Kept. It will be applied when the air conditioner is turned on.",
+  "held.title": "Waiting for the air conditioner to be turned on",
+  "held.note": "applied after turning on",
+  "held.cancel": "Cancel changes",
+  "held.cancelled": "The kept changes are cancelled.",
   "cmd.timeout": "The air conditioner did not confirm the change. Showing the state from the device.",
   "cmd.unconfirmed": "This function is not confirmed for this model yet.",
   "cmd.offline": "The air conditioner is offline. The change was not sent.",

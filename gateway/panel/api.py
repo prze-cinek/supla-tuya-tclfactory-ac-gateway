@@ -910,6 +910,15 @@ async def set_supla_channel(request: web.Request) -> web.StreamResponse:
     return json_response(_device_dict(context, device_id), context.redaction)
 
 
+async def drop_held(request: web.Request) -> web.StreamResponse:
+    """Forget the settings that wait for the unit to be turned on."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _configured(context, device_id)
+    context.core.drop_held(device_id)
+    return json_response(_device_dict(context, device_id), context.redaction)
+
+
 async def set_quiet_commands(request: web.Request) -> web.StreamResponse:
     """Every write of the device with or without the profile's no-beep value."""
     context = _context(request)
