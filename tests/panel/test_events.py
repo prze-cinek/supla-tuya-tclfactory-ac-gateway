@@ -9,12 +9,12 @@ from __future__ import annotations
 import asyncio
 import gc
 import json
-import logging
+import time
 from typing import Any
 
 import pytest
 from aiohttp import ClientResponse
-from core.conftest import SLOW_CALLBACK_S, wait_for
+from core.conftest import SLOW_CALLBACK_S, slow_steps, wait_for
 
 from gateway.core import CoreRuntime
 from gateway.observability.redaction import RedactionList
@@ -202,14 +202,7 @@ def test_mapper_and_frame_cache_run_once_per_event(panel_core: CoreRuntime) -> N
 async def test_panel_calls_never_block_the_loop(
     make_panel: PanelFactory, panel_core: CoreRuntime, caplog: pytest.LogCaptureFixture
 ) -> None:
-    loop = asyncio.get_running_loop()
-    # Garbage left by the earlier tests of a full run is collected first, so a
-    # collection pause of that garbage is not counted against the panel.
-    gc.collect()
-    loop.set_debug(True)
-    loop.slow_callback_duration = SLOW_CALLBACK_S
-    caplog.set_level(logging.WARNING, logger="asyncio")
-    try:
+    async def scenario(attempt: int) -> None:
         harness = await make_panel()
         await harness.login()
         frames = await _open(harness)
@@ -217,16 +210,28 @@ async def test_panel_calls_never_block_the_loop(
             await harness.client.get("/api/v1/status")
             await harness.client.get("/api/v1/devices")
         await harness.post(f"/api/v1/devices/{DEVICE_ID}/commands", {"changes": {"power": True}})
-        _fake(panel_core).inject_external_change({"3": 26})
+        _fake(panel_core).inject_external_change({"3": 26 + attempt})
         await frames.until("state_update")
         logins = [harness.login() for _ in range(2)]
         await asyncio.gather(*logins)
-    finally:
-        loop.set_debug(False)
-    slow = [
-        r.getMessage() for r in caplog.records if r.name == "asyncio" and "took" in r.getMessage()
-    ]
-    assert slow == []
+
+    assert await slow_steps(scenario, caplog) == []
+
+
+async def test_slow_steps_reports_only_what_blocks_every_time(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def always(_attempt: int) -> None:
+        time.sleep(SLOW_CALLBACK_S + 0.02)
+
+    async def once(attempt: int) -> None:
+        if attempt == 0:
+            time.sleep(SLOW_CALLBACK_S + 0.02)
+        await asyncio.sleep(0)
+
+    assert len(await slow_steps(always, caplog, attempts=3)) == 1
+    assert await slow_steps(once, caplog, attempts=3) == []
+    assert len(await slow_steps(once, caplog, attempts=1)) == 1
 
 
 class _Sink:

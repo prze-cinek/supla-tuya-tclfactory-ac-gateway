@@ -9,11 +9,14 @@ secret: every key and device id is a fake test value.
 from __future__ import annotations
 
 import asyncio
+import gc
 import heapq
 import itertools
+import logging
 import os
 import threading
-from collections.abc import Callable, Mapping
+import time
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -27,8 +30,52 @@ FAKE_EPOCH = datetime(2026, 12, 11, 9, 0, 0, tzinfo=UTC)
 
 
 # Longest single step of the event loop in the "never blocks" tests. A shared
-# GitHub runner can pause the whole process (56 ms once stopped a release).
-SLOW_CALLBACK_S = 0.15 if os.environ.get("GITHUB_ACTIONS") == "true" else 0.05
+# GitHub runner can pause the whole process or start a child process slowly
+# (56 and 168 ms were seen): there the limit is higher and a scenario fails
+# only when every attempt has a slow step, as code that really blocks does.
+_ON_GITHUB = os.environ.get("GITHUB_ACTIONS") == "true"
+SLOW_CALLBACK_S = 0.15 if _ON_GITHUB else 0.05
+LOOP_ATTEMPTS = 3 if _ON_GITHUB else 1
+
+
+async def slow_steps(
+    scenario: Callable[[int], Awaitable[None]],
+    caplog: pytest.LogCaptureFixture,
+    attempts: int = LOOP_ATTEMPTS,
+) -> list[str]:
+    """Run ``scenario(attempt)`` until one attempt has no slow step; the last slow steps."""
+    loop = asyncio.get_running_loop()
+
+    def seen() -> list[str]:
+        messages = [r.getMessage() for r in caplog.records if r.name == "asyncio"]
+        return [message for message in messages if "took" in message]
+
+    caplog.set_level(logging.WARNING, logger="asyncio")
+    slow: list[str] = []
+    for attempt in range(attempts):
+        # Garbage left by the earlier tests of a full run is collected first, so a
+        # collection pause of that garbage is not counted against the gateway; the
+        # new step keeps it out of the last measured step of the attempt before.
+        await asyncio.sleep(0)
+        gc.collect()
+        caplog.clear()
+        loop.set_debug(True)
+        loop.slow_callback_duration = SLOW_CALLBACK_S
+        try:
+            # A step is measured and logged only as a whole: start and end with a new one.
+            await asyncio.sleep(0)
+            await scenario(attempt)
+            await asyncio.sleep(0)
+            slow = seen()
+            # the probe proves that the check sees a slow callback
+            loop.call_soon(time.sleep, SLOW_CALLBACK_S + 0.01)
+            await asyncio.sleep(SLOW_CALLBACK_S + 0.05)
+            assert len(seen()) > len(slow)
+        finally:
+            loop.set_debug(False)
+        if not slow:
+            break
+    return slow
 
 
 @dataclass(order=True)

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import gc
 import io
 import json
 import logging
@@ -17,7 +16,6 @@ import os
 import secrets
 import signal
 import sys
-import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,7 +23,7 @@ from typing import Any
 
 import pytest
 
-from core.conftest import SLOW_CALLBACK_S
+from core.conftest import slow_steps
 from gateway.core import CorePaths, CoreRuntime, NewDevice
 from gateway.healthcheck import main_health
 from gateway.observability.errors import ErrorLog
@@ -251,17 +249,13 @@ async def test_eight_devices_from_two_files_without_blocking_the_loop(
     yaml_ids = [f"yaml-{n}" for n in range(5)]
     panel_ids = [f"panel-{n}" for n in range(3)]
     config = HEADER + "".join(device_entry(name, n) for n, name in enumerate(yaml_ids))
-    paths = runtime_paths(tmp_path, config)
     environ = {"GATEWAY_TRANSPORT": "fake", "GATEWAY_SECRET_STORE_PASSWORD": fake_secret("pw")}
-    await add_panel_devices(paths, environ, panel_ids)
-    loop = asyncio.get_running_loop()
-    # Garbage left by the earlier tests of a full run is collected first, so a
-    # collection pause of that garbage is not counted against the core.
-    gc.collect()
-    loop.set_debug(True)
-    loop.slow_callback_duration = SLOW_CALLBACK_S
-    caplog.set_level(logging.WARNING, logger="asyncio")
-    try:
+
+    async def scenario(attempt: int) -> None:
+        folder = tmp_path / str(attempt)
+        folder.mkdir()
+        paths = runtime_paths(folder, config)
+        await add_panel_devices(paths, environ, panel_ids)
         async with running(paths, environ) as run:
             core = run.core
             await wait_until(
@@ -287,15 +281,8 @@ async def test_eight_devices_from_two_files_without_blocking_the_loop(
                 and core.sync.device_state(name).confirmed_state["target_temperature"] == 20
                 for name in yaml_ids + panel_ids
             )
-    finally:
-        slow = [record.getMessage() for record in caplog.records if "took" in record.getMessage()]
-        # the probe proves that the check sees a slow callback
-        loop.call_soon(time.sleep, SLOW_CALLBACK_S + 0.01)
-        await asyncio.sleep(SLOW_CALLBACK_S + 0.05)
-        probe = [record.getMessage() for record in caplog.records if "took" in record.getMessage()]
-        loop.set_debug(False)
-    assert slow == []
-    assert len(probe) == 1
+
+    assert await slow_steps(scenario, caplog) == []
 
 
 async def test_admin_reset_and_gateway_health_in_a_running_gateway(
