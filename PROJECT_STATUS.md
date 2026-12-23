@@ -93,6 +93,7 @@ poziom dowodu w profilu.
 | Ustawienia przy wyłączonym klimatyzatorze czekają na jego włączenie (poza workflow AI-DLC) | ukończone; testy zielone (Python 1325; C++ 190/190; panel JS 102; przeglądarka 42; kontener 23); na urządzeniach niesprawdzone | wydanie 0.1.33 (v0.1.33) |
 | Panel: nowy język to pliki tekstów i jeden wiersz (poza workflow AI-DLC) | ukończone; testy zielone (Python 1326; C++ 190/190; panel JS 103; przeglądarka 43; kontener 23) | wydanie 0.1.34 (v0.1.34) |
 | Energia Tety: kafel i wykres; nazwy znanych DP; bez fałszywego ostrzeżenia o DP (poza workflow AI-DLC) | ukończone; testy zielone (Python 1342; C++ 190/190; panel JS 105; przeglądarka 44; kontener 23) | wydanie 0.1.35 (v0.1.35) |
+| Podział `core.py` na pakiet, krótszy stan projektu, dokumenty przed forum; energia Tety i żaluzje potwierdzone (poza workflow AI-DLC) | ukończone; testy zielone (Python 1342; C++ 190/190; panel JS 105; przeglądarka 44; kontener 23) | wydanie 0.1.36 (v0.1.36) |
 
 ### Poprawki po przeglądzie projektu (2026-12-22, wydanie 0.1.24)
 
@@ -241,6 +242,16 @@ poziom dowodu w profilu.
   nie odnawia tych wartości podczas pracy.
 - `profile.known_dps`: nazwy DP, które nie są funkcjami, w tabeli surowych DP.
 - Brak DP w odczycie wyłączonej jednostki nie jest już zmianą zestawu DP.
+
+### Porządki w kodzie i potwierdzone próby (2026-12-23, wydanie 0.1.36)
+
+- `gateway/core.py` jest pakietem `gateway/core/`: jeden plik na obszar, części
+  składają się na `CoreRuntime`. Treść metod, API i nazwy w logach bez zmian.
+- `PROJECT_STATUS.md` ma obecny stan i listę sprawdzeń; wpisy do 0.1.23 są w
+  `docs/archive/`.
+- Próby autora na urządzeniach: energia Tety, położenie żaluzji Fresha i Tety,
+  ustawienie przy wyłączonym Freshu.
+- Szkic posta na forum: `docs/next-steps/forum-post.md`.
 
 ---
 

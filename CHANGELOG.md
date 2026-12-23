@@ -8,6 +8,10 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.36] - 2026-12-23
+
+SUPLA channels and the data do not change. Roll back: the image of 0.1.35.
+
 ### Confirmed on real units (2026-12-23)
 
 - Energy use of `AC-like-Teta` agrees with an energy meter; its tile no longer
