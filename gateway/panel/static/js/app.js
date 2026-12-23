@@ -19,6 +19,7 @@ import { SessionManager } from "./services/session.js";
 import { applyEvent, applySnapshot, findDevice, initialState } from "./services/state.js";
 import { Store } from "./services/store.js";
 import { newCommandId, systemTimers } from "./services/timers.js";
+import { PageVersion } from "./services/version.js";
 
 /** @typedef {import("./context.js").AppContext} AppContext */
 /** @typedef {import("./context.js").Screen} Screen */
@@ -146,6 +147,23 @@ async function screenFactory(name, loadTexts) {
   return /** @type {ScreenFactory} */ (SCREENS[name]);
 }
 
+/** Screens where a reload would lose what the user has filled in or started. */
+const KEEP_OPEN = new Set(["devices", "capture", "new-device"]);
+
+/**
+ * Whether the user is in the middle of something a reload would lose.
+ * @param {Document} doc
+ * @param {string} screenName
+ * @returns {boolean}
+ */
+function userIsBusy(doc, screenName) {
+  return (
+    KEEP_OPEN.has(screenName) ||
+    doc.querySelector("dialog[open]") !== null ||
+    (doc.activeElement?.matches("input:not([type=range]), select, textarea") ?? false)
+  );
+}
+
 /** @returns {string} */
 function currentHash() {
   const hash = globalThis.location.hash;
@@ -171,6 +189,10 @@ export async function boot(doc) {
   let shell = null;
   let shownKey = "";
   let renderToken = 0;
+  const pageVersion = new PageVersion({
+    busy: () => userIsBusy(doc, shownKey.split(":")[0]),
+    reload: () => globalThis.location.reload(),
+  });
 
   const api = new ApiClient({ fetch: fetchImpl, onUnauthorized: () => session.expire() });
   const session = new SessionManager({
@@ -343,6 +365,7 @@ export async function boot(doc) {
     screen.update(store.get());
     doc.title = `${screen.title} - ${i18n.t("app.name")}`;
     screen.focusTarget()?.focus();
+    pageVersion.check();
   }
 
   function syncStream() {
@@ -366,6 +389,7 @@ export async function boot(doc) {
     }
     shell?.update(state, currentHash());
     screen?.update(state);
+    pageVersion.seen(state.status?.version);
   });
 
   applyDocument();

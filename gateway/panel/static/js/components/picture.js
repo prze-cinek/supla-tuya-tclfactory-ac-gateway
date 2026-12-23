@@ -66,34 +66,77 @@ export function pictureFormat(name) {
 
 /**
  * A device picture that shows itself only when the device has one: the one
- * for the power of the device, or always the one of `slot`.
+ * for the power of the device, or always the one of `slot`. Another picture of
+ * the same device fades in.
  * @param {{ className: string, testid: string, alt?: string, slot?: PictureSlot }} options
  * @returns {{ el: HTMLElement, update: (device: Pictured | null | undefined) => void }}
  */
 export function createDevicePicture(options) {
-  const img = h("img", {
-    alt: options.alt ?? "",
-    decoding: "async",
-    loading: "lazy",
-    "data-testid": options.testid,
-  });
-  const el = h("div", { class: `device-picture ${options.className}`, hidden: true }, img);
+  /** @param {object} [attrs] */
+  const image = (attrs) =>
+    /** @type {HTMLImageElement} */ (h("img", { alt: options.alt ?? "", decoding: "async", ...attrs }));
+  let img = image({ loading: "lazy", "data-testid": options.testid });
+  const stack = h("div", { class: "device-picture-stack" }, img);
+  const el = h("div", { class: `device-picture ${options.className}`, hidden: true }, stack);
   let shown = "";
-  img.addEventListener("error", () => el.setAttribute("hidden", ""));
+  let shownDevice = "";
+  /** @type {HTMLImageElement | null} the next picture while it loads; the old one stays until then */
+  let loading = null;
+  const hide = () => el.setAttribute("hidden", "");
+  img.addEventListener("error", hide);
+
+  /**
+   * Fade from the picture on screen to the loaded one.
+   * @param {HTMLImageElement} next
+   */
+  function fadeTo(next) {
+    const old = img;
+    img = next;
+    old.removeAttribute("data-testid");
+    next.setAttribute("data-testid", options.testid);
+    old.className = "is-leaving";
+    next.className = "is-entering";
+    stack.append(next);
+    // Without an animation (reduced motion, a hidden page part) there is nothing to wait for.
+    void Promise.allSettled(old.getAnimations().map((animation) => animation.finished)).then(() => old.remove());
+  }
+
   return {
     el,
     update(device) {
-      const url = !device ? null : options.slot ? pictureUrl(device, options.slot) : currentPictureUrl(device);
+      const url =
+        (!device ? null : options.slot ? pictureUrl(device, options.slot) : currentPictureUrl(device)) ?? "";
       if (url === shown) {
         return;
       }
-      shown = url ?? "";
-      if (url) {
+      const sameDevice = device?.id === shownDevice;
+      const visible = shown !== "" && !el.hasAttribute("hidden");
+      shown = url;
+      shownDevice = device?.id ?? "";
+      loading = null;
+      if (!url) {
+        img.removeAttribute("src");
+        hide();
+      } else if (img.getAttribute("src") === url) {
+        el.removeAttribute("hidden"); // back to the picture on screen before the other one loaded
+      } else if (visible && sameDevice) {
+        const next = image();
+        loading = next;
+        next.addEventListener("load", () => {
+          if (loading === next) {
+            loading = null;
+            fadeTo(next);
+          }
+        });
+        next.addEventListener("error", () => {
+          if (loading === next || img === next) {
+            hide();
+          }
+        });
+        next.src = url;
+      } else {
         img.setAttribute("src", url);
         el.removeAttribute("hidden");
-      } else {
-        img.removeAttribute("src");
-        el.setAttribute("hidden", "");
       }
     },
   };

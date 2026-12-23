@@ -171,6 +171,8 @@ device is updating. Update with the steps below.
 5. `docker compose up -d`, then check with `docker compose ps` and
    `gateway status`. The image labels show the version and the commit (see
    `docs/user/install.md`, section 7).
+   An open panel page loads itself again with the new version; in "Devices"
+   and in a wizard it does so when you leave the screen.
 
 What changed in each version: `CHANGELOG.md`. Steps for older images are in
 `docs/next-steps/nas-deployment.md` (in Polish).

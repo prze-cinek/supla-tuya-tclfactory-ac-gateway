@@ -3164,11 +3164,43 @@ button:disabled,
   display: none;
 }
 
+/* Two pictures lie on each other while one fades into the other. */
+.device-picture-stack {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  isolation: isolate;
+}
+
 .device-picture img {
   display: block;
+  grid-area: 1 / 1;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
+}
+
+/* plus-lighter adds the two halves up: what is the same in both does not dim midway. */
+.device-picture img.is-entering {
+  mix-blend-mode: plus-lighter;
+  animation: picture-in 0.8s linear both;
+}
+
+.device-picture img.is-leaving {
+  mix-blend-mode: plus-lighter;
+  animation: picture-in 0.8s linear reverse both;
+}
+
+@keyframes picture-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 /* S3: the picture is a card of its own, left of the main card (stacked on narrow screens). */

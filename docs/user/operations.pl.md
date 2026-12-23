@@ -168,6 +168,8 @@ aktualizuje. Zaktualizuj bramkę według kroków poniżej.
 5. `docker compose up -d`, potem sprawdzenie przez `docker compose ps` i
    `gateway status`. Etykiety obrazu pokazują wersję i commit (zob.
    `docs/user/install.pl.md`, sekcja 7).
+   Otwarta karta panelu sama wczyta nową wersję; w „Urządzeniach” i w
+   kreatorze dopiero po wyjściu z ekranu.
 
 Zmiany w każdej wersji: `CHANGELOG.md`. Kroki dla starszych obrazów są w
 `docs/next-steps/nas-deployment.md`.

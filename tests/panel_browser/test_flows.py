@@ -326,6 +326,9 @@ async def test_device_settings_rename_and_picture(
         for power, address in ((False, r"/image\?power=off&v="), (True, r"/image\?v=")):
             fake.inject_external_change({"1": power})
             await expect(detail).to_have_attribute("src", re.compile(address), timeout=10_000)
+            # The old picture fades out and goes.
+            await expect(page.locator(".detail-picture img")).to_have_count(1)
+            assert await detail.evaluate("(img) => getComputedStyle(img).opacity") == "1"
         await page.goto(server.url + "#/diagnostics")
         tools_picture = page.get_by_test_id("diagnostics-picture")
         await expect(tools_picture).to_be_visible(timeout=10_000)

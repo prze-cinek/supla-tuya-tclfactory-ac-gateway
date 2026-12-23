@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { REFRESH_MS, SessionManager } from "../../gateway/panel/static/js/services/session.js";
+import { PageVersion } from "../../gateway/panel/static/js/services/version.js";
 import { FakeApi, FakeTimers, fail, ok, storeWith } from "./helpers.mjs";
 
 function setup(answer) {
@@ -118,4 +119,24 @@ test("expire does nothing in the open mode", async () => {
   t.session.expire();
   assert.deepEqual(t.ended, []);
   assert.equal(t.store.get().mode, "open");
+});
+
+test("another gateway version loads the page again once, when the user is not busy", () => {
+  let busy = true;
+  let reloads = 0;
+  const page = new PageVersion({ busy: () => busy, reload: () => (reloads += 1) });
+  page.seen(undefined); // no status yet, or signed out
+  page.seen("1.0.0");
+  page.seen("1.0.0");
+  page.seen(null); // the session ended during the update
+  busy = false;
+  page.check();
+  assert.equal(reloads, 0, "the same version never reloads");
+  busy = true;
+  page.seen("1.0.1");
+  assert.equal(reloads, 0, "the user is in the middle of something");
+  busy = false;
+  page.seen("1.0.1");
+  page.seen("1.0.1");
+  assert.equal(reloads, 1);
 });
