@@ -365,6 +365,23 @@ eco”). To nie są pomiary na urządzeniu autora: wszystko poniżej to
   (jednostka pokazuje komunikat o filtrze), DP 116 = 800 (8 °C na
   zewnątrz), DP 119 = 33 także przy wyłączonym klimatyzatorze i DP 117 = 0
   (sprężarka nie pracowała): DP 110, 116, 117 i 119 zostają `HYPOTHESIS`.
+- Odcięcie zasilania Tety (obserwacja autora, 2026-12-23, bez capture):
+  komunikat o brudnym filtrze zniknął (filtr był wcześniej wyczyszczony), a
+  wyłączona jednostka przestała podawać DP 116, 117 i 119. `HYPOTHESIS`: to
+  dane jednostki zewnętrznej, które wracają po włączeniu.
+- Obserwacja autora (2026-12-23, bez capture): po włączeniu DP 116 = 4 °C,
+  DP 119 = 20 Hz i DP 117 = 100, a potem wartości stoją. `FACT`: dwie jednostki
+  przez ponad 8 minut nie odpowiedziały na UPDATEDPS (polecenie 18) dla tych
+  DP, a połączenie się nie zrywało. Częstotliwości i wentylatora nie ma więc w
+  panelu (`hidden`).
+- `HYPOTHESIS`: DP 127 to energia okna pomiaru w kWh × 100, DP 128 początek, a
+  DP 129 koniec okna (czas unixowy). `FACT`: okno ma 120 s i kolejne zaczyna
+  się tam, gdzie kończy poprzednie; DP 127 = 0 przy wyłączonej jednostce i przez
+  ok. 2 minuty po włączeniu chłodzenia (capture 2026-12-21), 2 podczas pracy 2026-12-23 (0,02 kWh w 2 minuty, ok. 600
+  W). Tuya-local opisuje je tak samo. Profil: `profile.energy`; do
+  potwierdzenia porównaniem z licznikiem energii.
+- `FACT`: DP 113 i 114 (3100, 1600) odpowiadają granicom temperatury zadanej 31
+  i 16 °C.
 - Częstotliwość sprężarki (DP 119) pozwoli pokazać, czy klimatyzator
   faktycznie chłodzi, czy czeka; najpierw musi ją potwierdzić odczyt przy
   pracującej sprężarce.

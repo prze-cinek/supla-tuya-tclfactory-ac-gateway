@@ -66,6 +66,25 @@ def test_a_dp_missing_for_an_hour_is_a_change_and_clears_when_back(tmp_path: Pat
     assert store.change(DEVICE) is None
 
 
+def test_a_dp_absent_only_while_the_unit_is_off_is_no_change(tmp_path: Path) -> None:
+    """Seen on a real unit: after a power cut, off, it left out its outdoor unit's DPs."""
+    store = _learned(tmp_path)
+
+    def off(dps: tuple[str, ...], times: int) -> list[bool]:
+        return [store.observe(DEVICE, dps, "3.5", "t", off=True) for _ in range(times)]
+
+    assert not any(off(WITHOUT_39, 3 * MISSING_READS))
+    assert store.change(DEVICE) is None
+    # on without the DP: the reads count, and time off in between does not start them again
+    assert not any(_reads(store, WITHOUT_39, MISSING_READS - 1))
+    assert not any(off(WITHOUT_39, 5))
+    assert _reads(store, WITHOUT_39, 1) == [True]
+    assert not any(off(WITHOUT_39, 5))  # a shown change stays while the unit is off
+    assert store.change(DEVICE) is not None
+    assert off(FULL, 1) == [True]  # a DP that comes back clears it, also off
+    assert store.change(DEVICE) is None
+
+
 def test_new_dps_join_quietly_or_are_listed_with_a_change(tmp_path: Path) -> None:
     store = _learned(tmp_path)
     grown = (*FULL, "140")

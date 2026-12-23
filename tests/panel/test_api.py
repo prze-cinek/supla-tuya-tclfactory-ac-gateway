@@ -13,6 +13,7 @@ import json
 import logging
 import statistics
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -638,6 +639,14 @@ async def test_reset_profiles_and_dps(make_panel: PanelFactory, panel_core: Core
     rows = {row["dp"]: row for row in dps["dps"]}
     assert rows["1"]["function"] == "power" and rows["1"]["confidence"] == "device_schema"
     assert (await harness.client.get("/api/v1/diagnostics/none/dps")).status == 404
+    # a DP that is no function still has its name; the name wins over a function
+    profile = panel_core._library().profiles()["test-sim-ac"]
+    named = replace(profile, known_dps={"1": ("option_flags", "device_read")})
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(panel_core._library(), "get", lambda _id: named)
+        dps = await (await harness.client.get(f"/api/v1/diagnostics/{DEVICE_ID}/dps")).json()
+    [row] = [row for row in dps["dps"] if row["dp"] == "1"]
+    assert (row["function"], row["confidence"]) == ("option_flags", "device_read")
     scripted = ScriptedCore(panel_core)
     other = await _logged_in(make_panel, scripted)
     scripted.failures["reset_device"] = ResetRefusedError("too many threads")

@@ -52,7 +52,7 @@ je osobno od pliku, bez niego kopii nie da się otworzyć. Kopia zawiera
 (ze `store.key`, chyba że ustawisz hasło magazynu: wtedy odtworzony magazyn
 wymaga tego samego `GATEWAY_SECRET_STORE_PASSWORD`),
 `config/devices.panel.yaml`, `device-settings.json`, `device-images/`,
-`device-dps.json` i `profiles/`. Opcjonalnie: historię temperatury i
+`device-dps.json`, `energy.json` i `profiles/`. Opcjonalnie: historię temperatury i
 `diagnostics/`. Nigdy: logów, wcześniejszych kopii, ustawień czekających na włączenie
 klimatyzatora i klucza sesji panelu (po
 odtworzeniu wszyscy logują się ponownie).

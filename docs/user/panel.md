@@ -127,7 +127,9 @@ Good to know:
 - **Changed data of an air conditioner** (S3). From its first ten reads
   the gateway learns, per device, the protocol and every DP id it sends
   (`data/device-dps.json`); later new DPs join that set by themselves. When
-  a DP of the set is absent from every read for about an hour (60 reads),
+  a DP of the set is absent from every read for about an hour of running
+  (60 reads; reads of a unit that is off do not count, because after a power
+  cut it can leave out the data of its outdoor unit until it is turned on),
   or the protocol differs in three reads in a row, often after a firmware
   update, S3 shows a warning with the missing DPs, the functions that lost
   their DP and the new DPs; the log has
@@ -135,6 +137,26 @@ Good to know:
   "verify" mode; "Accept the change" (needs a panel password) makes the new
   set the reference. A device that goes back to its old set clears the
   warning by itself.
+- **Raw DPS table** (S5): "Meaning in the profile" also names DPs that are no
+  functions, for example DP 113 and 114 of family A: the limits of the target
+  temperature × 100 (3100 = 31 °C, 1600 = 16 °C). "Unknown" means that nobody
+  has found out yet what the DP does.
+- **Energy chart** (S3, family A): "Temperature | Energy" in the history card
+  switches the chart. Above: the mean power in watts, at least 10 minutes per
+  step (the unit counts in steps of 0.01 kWh, so 2 minutes would only show
+  multiples of 300 W). Below: the use per hour, or per day in a range longer
+  than 60 hours. "Power now" is the mean of the last 2 minutes and
+  disappears when the unit has sent nothing for 5 minutes. The CSV then holds
+  the energy measurements. The chart starts with the version that has it.
+- **Energy use** (S3 "Readings", family A). Today, yesterday and the last 30
+  days in kWh. The unit reports its use every 2 minutes in steps of 0.01 kWh
+  and the gateway adds it up, so counting begins with the version that has it,
+  and what the unit uses while the gateway is stopped or offline is missing.
+  Keep `poll_interval_s` below 120. "Not confirmed": nobody has compared it
+  with an energy meter yet.
+- **"Dirty filter" stays after cleaning.** The gateway only reads this
+  message and cannot clear it. On a family A unit, cutting its power for a
+  moment cleared it (seen once, on one unit).
 - **Channels in SUPLA** (S7 "Settings", needs a panel password). One
   checkbox per extra function of the profile (`features.*`, e.g. eco,
   quiet, display light, beep): checked gives it its own SUPLA channel,

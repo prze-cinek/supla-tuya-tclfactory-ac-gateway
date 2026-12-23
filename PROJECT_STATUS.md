@@ -65,6 +65,7 @@ Oznaczenia w dokumentach badawczych i ADR:
 | Panel: łagodna zmiana zdjęcia i odświeżanie po aktualizacji bramki (poza workflow AI-DLC) | ukończone; testy zielone (Python 1305; C++ 190/190; panel JS 100; przeglądarka 41; kontener 23) | wydanie 0.1.32 (v0.1.32) |
 | Ustawienia przy wyłączonym klimatyzatorze czekają na jego włączenie (poza workflow AI-DLC) | ukończone; testy zielone (Python 1325; C++ 190/190; panel JS 102; przeglądarka 42; kontener 23); na urządzeniach niesprawdzone | wydanie 0.1.33 (v0.1.33) |
 | Panel: nowy język to pliki tekstów i jeden wiersz (poza workflow AI-DLC) | ukończone; testy zielone (Python 1326; C++ 190/190; panel JS 103; przeglądarka 43; kontener 23) | wydanie 0.1.34 (v0.1.34) |
+| Energia Tety: kafel i wykres; nazwy znanych DP; bez fałszywego ostrzeżenia o DP (poza workflow AI-DLC) | ukończone; testy zielone (Python 1342; C++ 190/190; panel JS 105; przeglądarka 44; kontener 23) | wydanie 0.1.35 (v0.1.35) |
 
 ---
 
@@ -2023,6 +2024,17 @@ Tryby diagnostyki: zrobione, zob. sekcję niżej.
 - Obrazy 0.1.32 i 0.1.33 nie trafiły na `ghcr.io`: zawiodły testy zależne od
   czasu (limit 50 ms na serwerze GitHuba, odpowiedź `docker exec` z zabijanego
   kontenera), oba poprawione.
+
+### Zużycie energii Tety i nazwy DP (2026-12-23, wydanie 0.1.35)
+
+- `gateway/energy.py` sumuje okna pomiaru z DP 127–129 (`profile.energy`):
+  dzisiaj, wczoraj i 30 dni w „Odczytach”; historia ma widok energii (średnia
+  moc, zużycie na godzinę albo dzień, CSV). `HYPOTHESIS`: skala DP 127, do
+  porównania z licznikiem energii (`REQUIRES_PHYSICAL_DEVICE`).
+- Kafle częstotliwości sprężarki i wentylatora zewnętrznego ukryte: urządzenie
+  nie odnawia tych wartości podczas pracy.
+- `profile.known_dps`: nazwy DP, które nie są funkcjami, w tabeli surowych DP.
+- Brak DP w odczycie wyłączonej jednostki nie jest już zmianą zestawu DP.
 
 ## Dokumentacja (poza AI-DLC)
 

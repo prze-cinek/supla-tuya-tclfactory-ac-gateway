@@ -53,6 +53,9 @@ on (``DeviceProfile.quiet``, ``with_quiet_commands``), every write also
 carries that value; a bit is put into the DP value this write sends or
 into the last known one. A bit without a known DP value is not sent.
 
+``profile.energy`` (optional) names the DPs of the unit's energy windows
+(``gateway.energy``); it is no function: no state, no channel, no command.
+
 ``profile.diagnostic_only`` (U3, BR8.3) marks a profile without functions
 that only connects the device for diagnostics; the bridge creates no SUPLA
 channels for such a device.
@@ -245,6 +248,17 @@ class DatapointMapping:
 
 
 @dataclass(frozen=True)
+class EnergyMeter:
+    """``profile.energy``: the energy of a window (kWh = value / 10**scale), its start and end."""
+
+    dp: str
+    start_dp: str
+    end_dp: str
+    scale: int
+    unconfirmed: bool
+
+
+@dataclass(frozen=True)
 class DeviceProfile:
     profile_id: str
     test_only: bool
@@ -255,6 +269,9 @@ class DeviceProfile:
     """The YAML document the profile was read from (``propose-profile --base``)."""
     quiet_command: tuple[str, bool] | None = None
     """``(function, value)`` that silences the device (``profile.quiet_command``)."""
+    known_dps: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+    """DP -> (meaning, confidence) of DPs that are no function: names for the raw DPS table."""
+    energy: EnergyMeter | None = None
     quiet: bool = False
     """The panel setting "quiet commands" of the device: every write carries ``quiet_command``."""
 
@@ -476,6 +493,23 @@ def parse_profile(
         source=source,
         diagnostic_only=bool(profile.get("diagnostic_only", False)),
         quiet_command=quiet_command,
+        energy=_energy(profile.get("energy")),
+        known_dps={
+            str(dp): (str(entry["meaning"]), str(entry["confidence"]))
+            for dp, entry in profile.get("known_dps", {}).items()
+        },
+    )
+
+
+def _energy(entry: Mapping[str, Any] | None) -> EnergyMeter | None:
+    if entry is None:
+        return None
+    return EnergyMeter(
+        str(entry["dp"]),
+        str(entry["start_dp"]),
+        str(entry["end_dp"]),
+        int(entry["scale"]),
+        entry["confidence"] not in WRITABLE_CONFIDENCE,
     )
 
 

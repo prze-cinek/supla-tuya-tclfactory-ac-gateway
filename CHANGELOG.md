@@ -8,6 +8,41 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.35] - 2026-12-23
+
+SUPLA channels do not change. New: the file `data/energy.json` (energy sums) and
+the table `energy` in `data/history.sqlite3`.
+Roll back: the image of 0.1.34; it ignores both.
+
+### Added
+
+- Panel: the history card of a unit with an energy meter switches between
+  temperature and energy: mean power in watts, use per hour or day, power now,
+  and a CSV of the measurements (`history/export?kind=energy`). New table
+  `energy` in `data/history.sqlite3`; an older version ignores it.
+- Panel: energy use of `AC-like-Teta` in "Readings": today, yesterday and the
+  last 30 days in kWh. The gateway adds up the 2-minute measurements the unit
+  reports (DP 127-129, `profile.energy`), marked "not confirmed" until they are
+  compared with an energy meter. What a unit uses while the gateway is stopped
+  or offline is not counted.
+
+- Panel: the raw DPS table names DPs that are no functions: of `AC-like-Teta`
+  the limits of the target temperature (DP 113, 114), the energy measurement
+  (127-129) and the copies (24, 111, 137, 138); of `AC-like-Fresh` the option
+  flags (123), the swings and others. New optional `profile.known_dps`.
+
+### Changed
+
+- `AC-like-Teta`: the tiles of the compressor frequency and the outdoor fan are
+  gone. The unit does not renew these values while it runs (and does not answer
+  a request to), so they showed an old state.
+
+### Fixed
+
+- Panel: no more false warning about missing DPs of a unit that is off. After
+  a power cut such a unit can leave out the data of its outdoor unit until it
+  is turned on; now only reads of a unit that is not off count as missing.
+
 ## [0.1.34] - 2026-12-23
 
 SUPLA channels and data files do not change. The images 0.1.32 and 0.1.33 were

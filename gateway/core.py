@@ -44,7 +44,7 @@ import re
 import sqlite3
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Concatenate
 
@@ -70,11 +70,13 @@ from gateway.bridge import (
 from gateway.clock import Clock, RandomSource, SystemClock, system_random
 from gateway.device_settings import NAME_MAX, DeviceNameError, DeviceSettingsStore, clean_name
 from gateway.dp_watch import DpChange, DpWatchStore
+from gateway.energy import EnergyStore
 from gateway.held import HeldStore
 from gateway.history import (
     FLUSH_S,
     HISTORY_FILE,
     SAMPLE_S,
+    EnergySample,
     HistorySettings,
     HistoryStore,
     availability,
@@ -179,6 +181,9 @@ HISTORY_SOURCE = "history"
 
 YAML_DEFINED = "device defined in gateway.yaml; edit the file and restart"
 DEVICE_SETTINGS_SOURCE = "device_settings"
+ENERGY_SOURCE = "energy"
+ENERGY_SAVE_S = 600.0
+POWER_FRESH_S = 300.0
 DP_WATCH_SOURCE = "dp_watch"
 REGISTERED_CHANNELS_FILE = "channels-registered.json"
 FIXED_CHANNEL_OFFSETS = 2
@@ -310,6 +315,8 @@ class DeviceConfigView:
     """For a ``gateway.yaml`` device renamed in the panel: the name in the file."""
     dp_change: dict[str, Any] | None = None
     """The device's DP set or protocol changed since its baseline (``dp_watch``)."""
+    energy: dict[str, Any] | None = None
+    """Energy use per day (``gateway.energy``); ``None`` when the profile has no meter."""
     supla_channels: tuple[dict[str, Any], ...] = ()
     """``features.*`` that may have a SUPLA channel: ``function``, ``enabled``
     (now), ``default`` (as the profile says) and ``has_channel`` (a slot
@@ -343,6 +350,7 @@ class DeviceConfigView:
             "quiet_commands": self.quiet_commands,
             "paused_until": self.paused_until,
             "dp_change": self.dp_change,
+            "energy": self.energy,
         }
 
 
@@ -514,6 +522,10 @@ class CoreRuntime:
         self._history_task: asyncio.Task[None] | None = None
         self.device_settings = DeviceSettingsStore(paths.data_dir)
         self.held_store = HeldStore(paths.data_dir)
+        self.energy = EnergyStore(paths.data_dir)
+        self._energy_saved_at: float | None = None
+        self._power: dict[str, tuple[float, int | None]] = {}
+        """When (monotonic) and what mean power the last window of a device had."""
         self.dp_watch = DpWatchStore(paths.data_dir)
         self._background: set[asyncio.Task[None]] = set()
         self._pauses: dict[str, _Pause] = {}
@@ -575,6 +587,8 @@ class CoreRuntime:
         await self._open_history()
         await self._load_device_settings()
         await self._load_dp_watch()
+        await self.writer.run(self.energy.load)
+        self.report_problem(ENERGY_SOURCE, self.energy.problem)
         config = self._named(config)
         self.config = config
         if config.panel_file_error is not None:
@@ -815,6 +829,8 @@ class CoreRuntime:
         self._history_retry = self._history_task = self._journal_task = None
         if self.sync is not None:
             await self.sync.stop()
+        if self._energy_saved_at is not None:
+            await self._write_energy()
         if self.history is not None:
             store = self.history
             try:
@@ -966,6 +982,13 @@ class CoreRuntime:
             return []
         return await asyncio.to_thread(store.export_batch, device_id, after, end)
 
+    async def energy_batch(self, device_id: str, after: int, end: int) -> list[tuple[Any, ...]]:
+        """Measuring windows of the energy meter for the CSV export."""
+        store = self.history
+        if store is None:
+            return []
+        return await asyncio.to_thread(store.energy_batch, device_id, after, end)
+
     # --- accessors ---------------------------------------------------------------------
 
     def _sync(self) -> StateSync:
@@ -1064,6 +1087,7 @@ class CoreRuntime:
                 quiet_commands=self._quiet_setting(device),
                 paused_until=self._paused_until(device.device_id),
                 dp_change=self.dp_change(device.device_id),
+                energy=self._energy_dict(device),
             )
             for device in self._devices.values()
         ]
@@ -1429,8 +1453,67 @@ class CoreRuntime:
         if device_id not in self._devices:
             return
         at = self.clock.now().astimezone(UTC).isoformat(timespec="seconds")
-        if self.dp_watch.observe(device_id, dps.keys(), protocol, at):
+        off = self._read_says_off(device_id, dps)
+        if self.dp_watch.observe(device_id, dps.keys(), protocol, at, off=off):
             self._save_dp_watch(device_id)
+        self._observe_energy(device_id, dps)
+
+    # --- energy use (profile.energy) ------------------------------------------------------
+
+    def _today(self) -> date:
+        return self.clock.now().astimezone().date()
+
+    def _energy_dict(self, device: DeviceConfig) -> dict[str, Any] | None:
+        profile = self._library().profiles().get(device.profile_id)
+        if profile is None or profile.energy is None:
+            return None
+        found = self.energy.summary(device.device_id, self._today()) or {
+            "since": None,
+            "today_kwh": None,
+            "yesterday_kwh": None,
+            "last_30_days_kwh": None,
+        }
+        at, watts = self._power.get(device.device_id, (0.0, None))
+        fresh = self.clock.monotonic() - at <= POWER_FRESH_S
+        return {
+            **found,
+            "power_w": watts if fresh else None,
+            "unconfirmed": profile.energy.unconfirmed,
+        }
+
+    def _observe_energy(self, device_id: str, dps: Mapping[str, Any]) -> None:
+        profile = self._library().profiles().get(self._devices[device_id].profile_id)
+        if profile is None or profile.energy is None:
+            return
+        measured = self.energy.observe(device_id, profile.energy, dps, self._today())
+        if measured is None:
+            return
+        now = self.clock.monotonic()
+        self._power[device_id] = (now, measured.watts)
+        if self.history is not None and measured.wh is not None:
+            start = int(self.clock.now().timestamp()) - measured.seconds
+            self.history.add_energy(EnergySample(device_id, start, measured.seconds, measured.wh))
+        self._sync().publish_updated(device_id)
+        if self._energy_saved_at is None or now - self._energy_saved_at >= ENERGY_SAVE_S:
+            self._energy_saved_at = now
+            task = asyncio.create_task(self._write_energy())
+            self._background.add(task)
+            task.add_done_callback(self._background.discard)
+
+    async def _write_energy(self) -> None:
+        content = self.energy.dump()
+        try:
+            await self.writer.run(lambda: self.energy.write(content))
+        except OSError as error:
+            LOG.warning("energy not saved error=%s", error)
+
+    def _read_says_off(self, device_id: str, dps: Mapping[str, Any]) -> bool:
+        """Only this read counts: a lost power DP must not leave the unit "off" for good."""
+        profile = self._library().profiles().get(self._devices[device_id].profile_id)
+        power = profile.datapoints.get("power") if profile else None
+        if power is None or power.dp is None or power.dp not in dps:
+            return False
+        return power.to_model(dps[power.dp]) is False
 
     def _save_dp_watch(self, device_id: str) -> None:
         async def save() -> None:
@@ -1452,7 +1535,7 @@ class CoreRuntime:
         if change is None or device is None:
             return None
         profile = self._library().profiles().get(device.profile_id)
-        by_dp: dict[str, list[str]] = {}
+        by_dp: dict[str, list[str]] = {dp: [] for dp in profile.known_dps} if profile else {}
         for name, mapping in profile.datapoints.items() if profile else ():
             if mapping.dp:
                 by_dp.setdefault(str(mapping.dp), []).append(name)
@@ -1960,6 +2043,9 @@ class CoreRuntime:
             await self._forget_history(device_id)
             await self._forget_settings(device_id)
             await self._forget_dp_watch(device_id)
+            self._power.pop(device_id, None)
+            if self.energy.forget(device_id):
+                await self._write_energy()
             self._sync().publish_removed(device_id, reserved=True)
         LOG.info("device removed device=%s range=reserved", device_id)
 

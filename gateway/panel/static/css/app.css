@@ -1315,6 +1315,34 @@ button:disabled,
   margin-top: var(--space-1);
 }
 
+.reading-grid .energy-tile {
+  grid-column: 1 / -1;
+}
+
+.energy-sums {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+}
+
+.energy-sums dt,
+.energy-note {
+  font-size: var(--font-small);
+  color: var(--text-muted);
+}
+
+.energy-sums dd {
+  margin: 0;
+}
+
+.energy-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
 /* --- S3 SUPLA weekly schedule (read only) ---------------------------------- */
 
 .schedule-card {
@@ -2617,12 +2645,14 @@ button:disabled,
    One y axis per chart (temperature above, humidity below, shared time axis).
    Series colours validated for both themes (dataviz validator: lightness band,
    chroma, colour-blind separation, 3:1 against the card): room violet, target
-   neutral dashed, work bands in the colours of the modes, humidity teal. */
+   neutral dashed, work bands in the colours of the modes, humidity teal,
+   power and energy use gold. */
 
 .history-card {
   margin-top: var(--space-4);
   gap: var(--space-3);
   --chart-room: #6a4ce2;
+  --chart-energy: #8a6a00;
   --chart-humidity: #00896f;
   --chart-heat: #b85a00;
   --chart-cool: #0b63ce;
@@ -2633,6 +2663,7 @@ button:disabled,
 
 :root:not([data-theme="light"]) .history-card {
   --chart-room: #9887ef;
+  --chart-energy: #c08c10;
   --chart-humidity: #00a888;
   --chart-heat: #e76624;
   --chart-cool: #338ced;
@@ -2645,6 +2676,14 @@ button:disabled,
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+
+.history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .history-toolbar {
@@ -2735,6 +2774,28 @@ button:disabled,
   height: 0;
   border-top: 2px dashed var(--text-muted);
   border-radius: 0;
+}
+
+.chart-key-power {
+  height: 3px;
+  background: var(--chart-energy);
+}
+
+.chart-power {
+  fill: none;
+  stroke: var(--chart-energy);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.chart-power-area {
+  fill: var(--chart-energy);
+  opacity: 0.14;
+}
+
+.chart-use,
+.dot-power {
+  fill: var(--chart-energy);
 }
 
 .chart-key-humidity {

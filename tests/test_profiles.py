@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -341,10 +342,15 @@ def test_teta_profile_follows_capture_t1() -> None:
             "local_only": True,
         }
     # tuya-local's sensors: visible read-only tiles marked "not confirmed" (2026-12-21)
-    for name in ("outdoor_temperature", "outdoor_fan_speed", "compressor_frequency"):
-        assert capabilities[f"features.{name}"]["access"] == "read_only", name
-        assert capabilities[f"features.{name}"]["local_only"] is True, name
-        assert capabilities[f"features.{name}"]["unconfirmed"] is True, name
+    outdoor = capabilities["features.outdoor_temperature"]
+    assert (outdoor["access"], outdoor["local_only"], outdoor["unconfirmed"]) == (
+        "read_only",
+        True,
+        True,
+    )
+    # they stood still while the unit ran (2026-12-23): hidden, the energy use took their place
+    for name in ("outdoor_fan_speed", "compressor_frequency"):
+        assert capabilities[f"features.{name}"]["access"] == "hidden", name
     assert capabilities["features.filter_dirty"]["unconfirmed"] is True
     assert capabilities["features.fan_auto"]["access"] == "hidden"
     # the capture session of 2026-12-21: panel switches, no SUPLA channel
@@ -358,6 +364,24 @@ def test_teta_profile_follows_capture_t1() -> None:
     assert capabilities["features.gentle_wind"]["local_only"] is True
     # Smart Life's sleep mode is DP 126; the author keeps the name quiet
     assert "features.sleep" not in capabilities
+
+
+def test_known_dps_are_names_only_and_have_a_text_in_every_language() -> None:
+    library = ProfileLibrary()
+    teta, fresh = library.get("AC-like-Teta"), library.get("AC-like-Fresh")
+    assert teta.known_dps["113"] == ("target_maximum", "device_read")
+    assert teta.known_dps["114"] == ("target_minimum", "device_read")
+    assert fresh.known_dps["123"][0] == "option_flags"  # nine functions share it
+    # no state and no write comes from a known DP
+    assert teta.state_from_dps({"113": 3100, "114": 1600, "137": "1"}) == {}
+    assert teta.energy is not None
+    assert {teta.energy.dp, teta.energy.start_dp, teta.energy.end_dp} <= set(teta.known_dps)
+    assert library.get("test-sim-ac").known_dps == {}
+    texts = Path(__file__).parents[1] / "gateway/panel/static/i18n"
+    for language in ("pl", "en"):
+        words = json.loads((texts / f"{language}.json").read_text(encoding="utf-8"))
+        for meaning, _ in (*teta.known_dps.values(), *fresh.known_dps.values()):
+            assert words.get(f"function.{meaning}"), (language, meaning)
 
 
 def test_teta_maps_the_values_seen_in_capture_t1() -> None:

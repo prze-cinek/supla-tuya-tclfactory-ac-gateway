@@ -52,7 +52,7 @@ opened. A backup holds `supla/` (GUID, AUTHKEY, registered channels),
 `channels.json`, `secrets/` (with `store.key`, unless you set a store
 password: then the restored store needs the same
 `GATEWAY_SECRET_STORE_PASSWORD`), `config/devices.panel.yaml`,
-`device-settings.json`, `device-images/`, `device-dps.json` and `profiles/`.
+`device-settings.json`, `device-images/`, `device-dps.json`, `energy.json` and `profiles/`.
 Optional: the temperature history and `diagnostics/`. Never in it: logs,
 earlier backups, settings waiting for a unit to be turned on, the panel session key (everyone logs in again after a
 restore).

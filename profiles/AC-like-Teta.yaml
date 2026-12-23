@@ -53,13 +53,20 @@
 # read), DP 7 (was mode_auto in the schema; T1 saw it turn true with fan auto
 # and stay true, meaning UNVERIFIED), turbo and i_feel (skipped in T1; turbo
 # is the fan speed 7), DP 116 and DP 127-129 (change by themselves).
+# DP 113 and 114 are the limits of the target temperature x 100 (3100, 1600).
 # Hypotheses from tuya-local (docs/research/dps-evidence-table.md,
 # comparison of 2026-12-18): DP 7 fan auto flag stays hidden (no tile, no
 # SUPLA channel, only a name in the raw DPS table of S5). The author's
 # choice of 2026-12-21: the read-only sensors (DP 110 filter, DP 116 outdoor
 # temperature x 100, DP 117 outdoor fan, DP 119 compressor frequency) are
 # visible panel tiles marked "not confirmed" (local_only, still hypothesis,
-# never a SUPLA channel).
+# never a SUPLA channel). On 2026-12-23 the author saw DP 117 and 119 stand
+# still while the unit ran, and two units did not answer UPDATEDPS, so both are
+# hidden now; energy took their place.
+# energy (profile.energy): DP 127 is the energy of the window from DP 128 to
+# DP 129 (unix time, 120 s long). tuya-local names them so (kWh x 100); the
+# author saw 0 with the unit off and 2 (0.02 kWh in 2 minutes, about 600 W)
+# while it heated. Hypothesis until it is compared with an energy meter.
 # quiet_command (panel setting "quiet commands", off by default): every write
 # also carries DP 16 = false. The cloud schema calls DP 16 "beep", and three of
 # the four closest tuya-local devices (one with the same product id) read true
@@ -74,6 +81,25 @@ profile:
   quiet_command:
     function: features.beep
     value: false
+  energy:
+    dp: "127"
+    start_dp: "128"
+    end_dp: "129"
+    scale: 2
+    confidence: hypothesis
+  # names for the raw DPS table of the panel only: no functions, never written
+  known_dps:
+    "24": {meaning: target_temperature_f, confidence: device_read}
+    "31": {meaning: airflow_vertical, confidence: device_confirmed_change}
+    "34": {meaning: airflow_horizontal, confidence: device_confirmed_change}
+    "111": {meaning: eco_copy, confidence: device_read}
+    "113": {meaning: target_maximum, confidence: device_read}
+    "114": {meaning: target_minimum, confidence: device_read}
+    "127": {meaning: energy_window, confidence: hypothesis}
+    "128": {meaning: energy_window_start, confidence: hypothesis}
+    "129": {meaning: energy_window_end, confidence: hypothesis}
+    "137": {meaning: swing_vertical_copy, confidence: device_read}
+    "138": {meaning: swing_horizontal_copy, confidence: device_read}
 datapoints:
   power:
     dp: "1"
@@ -213,14 +239,14 @@ datapoints:
     dp: "117"
     type: integer
     writable: false
-    local_only: true
+    hidden: true
     confidence: hypothesis
     physical_confirmation: none
   features.compressor_frequency:
     dp: "119"
     type: integer
     writable: false
-    local_only: true
+    hidden: true
     confidence: hypothesis
     physical_confirmation: none
   features.gentle_wind:

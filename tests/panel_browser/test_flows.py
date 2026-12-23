@@ -516,6 +516,64 @@ async def test_the_same_function_is_the_same_switch_in_every_profile(
         await context.close()
 
 
+async def test_readings_and_energy_change_on_an_open_page(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    """What the device sends reaches its tile over SSE, without a reload."""
+    server = await panel_server(mode="protected", profile="AC-like-Teta")
+    core = server.core
+    context, page = await new_page(browser)
+
+    def window(number: int, value: int) -> dict[str, object]:
+        start = 1_800_000_000 + number * 120
+        return {"1": True, "127": value, "128": start, "129": start + 120}
+
+    try:
+        await login(page, server)
+        assert core.transports is not None
+        fake = core.transports.fakes["ac-1"]
+        fake.inject_external_change({"1": True, "116": 400, "117": 100, "119": 20})
+        await page.goto(server.url + "#/device/ac-1")
+        readings = page.get_by_test_id("detail-readings")
+        await expect(readings).to_contain_text("4,0", timeout=10_000)
+        fake.inject_external_change({"116": 550})
+        await expect(readings).to_contain_text("5,5", timeout=5_000)
+        await expect(readings).not_to_contain_text("Hz")
+        energy = page.get_by_test_id("detail-energy")
+        today = page.get_by_test_id("detail-energy-today")
+        await expect(energy).to_contain_text("niepotwierdzona")
+        await expect(energy).to_contain_text("Czeka na pierwszy pomiar")
+        core._observe_status("ac-1", window(0, 4), "3.5")
+        await expect(today).to_have_text("0,00", timeout=5_000)
+        core._observe_status("ac-1", window(1, 2), "3.5")
+        await expect(today).to_have_text("0,02", timeout=5_000)
+        await expect(page.get_by_test_id("detail-energy-yesterday")).to_have_text("\u2013")
+        await expect(page.get_by_test_id("detail-energy-last-30-days")).to_have_text("0,02")
+        await expect(page.get_by_test_id("detail-energy-note")).to_contain_text("Liczone od")
+        # the same measurements on the chart, after the switch in the history card
+        await core.flush_history()
+        await page.reload()
+        history = page.get_by_test_id("detail-history")
+        switch = page.get_by_test_id("history-view-energy")
+        await expect(history).to_contain_text("Historia temperatury", timeout=10_000)
+        await switch.click()
+        await expect(switch).to_have_attribute("aria-pressed", "true")
+        await expect(history).to_contain_text("Historia energii")
+        await expect(page.get_by_test_id("history-stats")).to_contain_text("600 W")
+        await expect(page.get_by_test_id("history-stats")).to_contain_text("0,02 kWh")
+        await expect(history.locator(".chart-power")).to_have_count(1)
+        await expect(history.locator(".chart-use")).to_have_count(1)
+        await expect(page.get_by_test_id("history-export")).to_have_attribute(
+            "href", re.compile(r"kind=energy$")
+        )
+        core._observe_status("ac-1", window(2, 3), "3.5")  # live, without a new fetch
+        await expect(page.get_by_test_id("history-stats")).to_contain_text("900 W", timeout=5_000)
+        await page.get_by_test_id("history-view-temperature").click()
+        await expect(history).to_contain_text("Historia temperatury")
+    finally:
+        await context.close()
+
+
 async def test_the_quiet_section_is_hidden_without_a_quiet_command(
     browser: Browser, panel_server: PanelServerFactory
 ) -> None:
@@ -781,6 +839,7 @@ async def test_tile_schedule_line_and_history_controls(
         await page.goto(server.url + "#/device/ac-1")
         window = page.get_by_test_id("history-window")
         await expect(page.get_by_test_id("history-chart")).to_be_visible(timeout=10_000)
+        await expect(page.get_by_test_id("history-view-energy")).to_be_hidden()  # no meter
         day = await window.text_content()
         week = page.get_by_test_id("history-range-7d")
         await week.click()

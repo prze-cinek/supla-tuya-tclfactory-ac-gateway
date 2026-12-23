@@ -33,6 +33,33 @@
           },
           "description": "A boolean function of this profile (the beep: a bit of a flags DP or a DP of its own) and the value that silences the device. Used only when the panel setting quiet commands of the device is on: every write of the gateway then carries this value. Optional."
         },
+        "energy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["dp", "start_dp", "end_dp", "scale", "confidence"],
+          "properties": {
+            "dp": {"type": "string", "pattern": "^[0-9]{1,3}$"},
+            "start_dp": {"type": "string", "pattern": "^[0-9]{1,3}$"},
+            "end_dp": {"type": "string", "pattern": "^[0-9]{1,3}$"},
+            "scale": {"type": "integer", "minimum": 0, "maximum": 6},
+            "confidence": {"$ref": "#/$defs/datapoint/properties/confidence"}
+          },
+          "description": "The unit reports its energy use in short windows: the DP with the energy of a window (kWh = value / 10**scale) and the DPs with its start and end (unix time). The gateway adds the windows up per day and the panel shows the sums. Optional."
+        },
+        "known_dps": {
+          "type": "object",
+          "propertyNames": {"pattern": "^[0-9]{1,3}$"},
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["meaning", "confidence"],
+            "properties": {
+              "meaning": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+              "confidence": {"$ref": "#/$defs/datapoint/properties/confidence"}
+            }
+          },
+          "description": "DPs whose meaning is known but that are no function (a limit, a copy, a window time), or that carry several functions: only a name in the raw DPS table of the panel (text function.<meaning>), never read into the state or written. The name wins over a function on the same DP. Optional."
+        },
         "diagnostic_only": {
           "type": "boolean",
           "default": false,

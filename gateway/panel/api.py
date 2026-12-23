@@ -204,6 +204,7 @@ async def get_schedule(request: web.Request) -> web.StreamResponse:
 
 
 DAY_S = 86400
+ENERGY_COLUMNS = ("time", "seconds", "wh", "mean_power_w")
 HISTORY_COLUMNS = (
     "time",
     "room_temperature_c",
@@ -254,23 +255,37 @@ async def export_history(request: web.Request) -> web.StreamResponse:
     device_id = request.match_info["id"]
     _known_device(context, device_id)
     start, end = _window(request, int(context.clock.now().timestamp()))
+    kind = request.query.get("kind", "temperature")
+    if kind not in ("temperature", "energy"):
+        raise ApiError(422, "validation_error", "kind")
+    energy = kind == "energy"
+    batch = context.core.energy_batch if energy else context.core.history_batch
+    name = "energy" if energy else "history"
     day = datetime.fromtimestamp(end, UTC).astimezone().date().isoformat()
     safe_id = re.sub(r"[^A-Za-z0-9_-]", "_", device_id)
     response = web.StreamResponse(
         headers={
             "Content-Type": "text/csv; charset=utf-8",
-            "Content-Disposition": f'attachment; filename="history-{safe_id}-{day}.csv"',
+            "Content-Disposition": f'attachment; filename="{name}-{safe_id}-{day}.csv"',
             "Cache-Control": "no-store",
         }
     )
     await response.prepare(request)
-    await response.write(_csv_lines([HISTORY_COLUMNS]))
+    await response.write(_csv_lines([ENERGY_COLUMNS if energy else HISTORY_COLUMNS]))
     after = start - 1
-    while rows := await context.core.history_batch(device_id, after, end):
-        await response.write(_csv_lines([_csv_row(row) for row in rows]))
+    while rows := await batch(device_id, after, end):
+        await response.write(
+            _csv_lines([_energy_row(row) if energy else _csv_row(row) for row in rows])
+        )
         after = int(rows[-1][0])
     await response.write_eof()
     return response
+
+
+def _energy_row(row: tuple[Any, ...]) -> tuple[Any, ...]:
+    ts, seconds, wh = row
+    when = datetime.fromtimestamp(ts, UTC).astimezone().isoformat(timespec="seconds")
+    return (when, seconds, wh, round(wh * 3600 / max(seconds, 1)))
 
 
 def _csv_row(row: tuple[Any, ...]) -> tuple[Any, ...]:
@@ -435,7 +450,7 @@ def _dp_meanings(context: PanelContext, device_id: str) -> dict[str, tuple[str, 
         for dp in (*mapping.dps, mapping.dp):
             if dp is not None:
                 meanings[str(dp)] = (name, mapping.confidence)
-    return meanings
+    return {**meanings, **profile.known_dps}
 
 
 async def device_hypotheses(request: web.Request) -> web.StreamResponse:

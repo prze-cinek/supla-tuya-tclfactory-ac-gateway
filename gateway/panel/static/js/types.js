@@ -47,8 +47,13 @@
  *   supla_channel_room?: SuplaChannelRoom | null,
  *   quiet_commands?: boolean | null,
  *   paused_until?: string | null,
- *   dp_change?: DpChange | null
+ *   dp_change?: DpChange | null,
+ *   energy?: EnergyUse | null
  * }} Device
+ * @typedef {{
+ *   since: string | null, today_kwh: number | null, yesterday_kwh: number | null,
+ *   last_30_days_kwh: number | null, power_w: number | null, unconfirmed: boolean
+ * }} EnergyUse
  *
  * @typedef {{
  *   device_id: string, name: string, origin?: string, connection_state: string,

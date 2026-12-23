@@ -12,6 +12,9 @@ Kept for ``GATEWAY_HISTORY_DAYS`` days (default 90, 0: no history) and at
 most ``GATEWAY_HISTORY_MAX_MB`` megabytes (default 100; over it the oldest
 days go first). Temperatures are stored as tenths of a degree (integers).
 
+Units with an energy meter (``gateway.energy``) also have the table ``energy``:
+one row per measuring window (120 s) with its length and Wh.
+
 The panel reads it through ``query`` (averaged buckets, about 300 points
 for any window, so a zoomed-in chart gets finer data) and ``export_rows``
 (the raw samples, for CSV). Only the panel's device id is stored, never a
@@ -30,6 +33,7 @@ import sqlite3
 import threading
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +55,11 @@ STEPS_S = (60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
 # the gateway was stopped): no line and no band across it.
 GAP_S = 5 * SAMPLE_S
 EXPORT_BATCH = 2000
+# The unit counts in steps of 0.01 kWh (300 W over a window of 2 minutes), so
+# the power is averaged over at least 10 minutes; the use is per hour in a
+# window up to about two days, else per local day.
+POWER_STEP_S = 600
+HOUR_BARS_MAX_S = 60 * 3600
 SCALE = 10
 # The device journal (diagnostics): DP changes, state changes, commands and
 # connection changes, in milliseconds, kept JOURNAL_DAYS days.
@@ -78,6 +87,9 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS samples ("
     " device INTEGER NOT NULL, ts INTEGER NOT NULL,"
     " current INTEGER, target INTEGER, humidity INTEGER, power INTEGER, mode TEXT,"
+    " PRIMARY KEY (device, ts)) WITHOUT ROWID",
+    "CREATE TABLE IF NOT EXISTS energy ("
+    " device INTEGER NOT NULL, ts INTEGER NOT NULL, seconds INTEGER NOT NULL, wh INTEGER NOT NULL,"
     " PRIMARY KEY (device, ts)) WITHOUT ROWID",
     "CREATE TABLE IF NOT EXISTS events ("
     " device INTEGER NOT NULL, ts INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL)",
@@ -144,6 +156,15 @@ class Sample:
         )
 
 
+@dataclass(frozen=True)
+class EnergySample:
+    device_id: str
+    ts: int
+    """The start of the window."""
+    seconds: int
+    wh: int
+
+
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -169,6 +190,21 @@ def sample_from_state(device_id: str, ts: int, state: Mapping[str, Any]) -> Samp
         power if isinstance(power, bool) else None,
         mode if isinstance(mode, str) else None,
     )
+
+
+def _bar_start(ts: int, by_day: bool) -> int:
+    """The start of the hour or of the local day (``TZ``) of ``ts``."""
+    if not by_day:
+        return ts - ts % 3600
+    day = datetime.fromtimestamp(ts).astimezone().date()
+    return int(datetime(day.year, day.month, day.day).astimezone().timestamp())
+
+
+def _bar_end(start: int, by_day: bool) -> int:
+    if not by_day:
+        return start + 3600
+    day = datetime.fromtimestamp(start).astimezone().date() + timedelta(days=1)
+    return int(datetime(day.year, day.month, day.day).astimezone().timestamp())
 
 
 def _tenths(value: float | None) -> int | None:
@@ -198,6 +234,7 @@ class HistoryStore:
         self._db: sqlite3.Connection | None = None
         self._ids: dict[str, int] = {}
         self._pending: list[Sample] = []
+        self._energy: list[EnergySample] = []
         self._events: list[JournalEvent] = []
         self.dropped_events = 0
         self.problem: str | None = None
@@ -263,6 +300,11 @@ class HistoryStore:
                 self._pending.append(sample)
                 del self._pending[:-SAMPLES_PENDING_MAX]
 
+    def add_energy(self, sample: EnergySample) -> None:
+        with self._memory:
+            self._energy.append(sample)
+            del self._energy[:-SAMPLES_PENDING_MAX]
+
     def add_event(self, event: JournalEvent) -> None:
         """Keep a journal event in memory until the next ``flush``; the oldest go over the cap."""
         with self._memory:
@@ -275,10 +317,13 @@ class HistoryStore:
             del self._events[:over]
             self.dropped_events += over
 
-    def _keep_again(self, pending: list[Sample], events: list[JournalEvent]) -> None:
+    def _keep_again(
+        self, pending: list[Sample], events: list[JournalEvent], energy: list[EnergySample]
+    ) -> None:
         """Put a batch the volume did not take back before the newer entries."""
         with self._memory:
             self._pending = [*pending, *self._pending][-SAMPLES_PENDING_MAX:]
+            self._energy = [*energy, *self._energy][-SAMPLES_PENDING_MAX:]
             self._events = [*events, *self._events]
             self._cap_events()
 
@@ -299,7 +344,8 @@ class HistoryStore:
             with self._memory:
                 pending, self._pending = self._pending, []
                 events, self._events = self._events, []
-            if not (pending or events):
+                energy, self._energy = self._energy, []
+            if not (pending or events or energy):
                 return 0
             db = self._db
             try:
@@ -329,15 +375,22 @@ class HistoryStore:
                         for item in events
                     ],
                 )
+                db.executemany(
+                    "INSERT OR REPLACE INTO energy VALUES (?, ?, ?, ?)",
+                    [
+                        (self._device_key(db, item.device_id), item.ts, item.seconds, item.wh)
+                        for item in energy
+                    ],
+                )
                 db.execute("COMMIT")
             except sqlite3.Error as error:
                 if _primary_code(error) in VOLUME:
-                    self._keep_again(pending, events)
+                    self._keep_again(pending, events, energy)
                 if db.in_transaction:
                     db.execute("ROLLBACK")
                 self._ids = {}
                 raise
-            return len(rows) + len(events)
+            return len(rows) + len(events) + len(energy)
 
     def size_bytes(self) -> int:
         with self._lock:
@@ -359,6 +412,7 @@ class HistoryStore:
         with self._lock:
             db = self._conn()
             removed += self._drop_oldest(db, "samples", cutoff, 86400)
+            removed += self._drop_oldest(db, "energy", cutoff, 86400)
             journal_cutoff = (now_ts - JOURNAL_DAYS * 86400) * 1000
             removed += self._drop_oldest(db, "events", journal_cutoff, 86_400_000)
         while self.size_bytes() > self.settings.max_bytes:
@@ -368,6 +422,7 @@ class HistoryStore:
                 if oldest is None:
                     break
                 count = db.execute("DELETE FROM samples WHERE ts < ?", (oldest + 86400,)).rowcount
+                db.execute("DELETE FROM energy WHERE ts < ?", (oldest + 86400,))
                 removed += count
                 db.execute("PRAGMA incremental_vacuum")
                 LOG.info("history over its size, oldest day removed samples=%d", count)
@@ -389,12 +444,14 @@ class HistoryStore:
         with self._lock:
             with self._memory:
                 self._pending = [item for item in self._pending if item.device_id != device_id]
+                self._energy = [item for item in self._energy if item.device_id != device_id]
                 self._events = [item for item in self._events if item.device_id != device_id]
             db = self._conn()
             row = db.execute("SELECT id FROM devices WHERE name = ?", (device_id,)).fetchone()
             if row is not None:
                 db.execute("BEGIN")
                 db.execute("DELETE FROM samples WHERE device = ?", (row[0],))
+                db.execute("DELETE FROM energy WHERE device = ?", (row[0],))
                 db.execute("DELETE FROM events WHERE device = ?", (row[0],))
                 db.execute("DELETE FROM devices WHERE id = ?", (row[0],))
                 db.execute("COMMIT")
@@ -413,6 +470,7 @@ class HistoryStore:
             "first": None,
             "points": [],
             "periods": [],
+            "energy": None,
         }
         with self._lock:
             db = self._conn()
@@ -444,6 +502,7 @@ class HistoryStore:
                 "SELECT MAX(ts) FROM samples WHERE device = ? AND ts BETWEEN ? AND ?",
                 (key, start, end),
             ).fetchone()[0]
+            result["energy"] = self._energy_of(db, key, start, end, step)
         result["points"] = [
             [
                 start + int(index) * step,
@@ -457,6 +516,39 @@ class HistoryStore:
         ]
         result["periods"] = _periods(changes, last)
         return result
+
+    @staticmethod
+    def _energy_of(
+        db: sqlite3.Connection, key: int, start: int, end: int, step: int
+    ) -> dict[str, Any] | None:
+        """Mean power and the use per hour or local day; ``None`` without a measurement."""
+        step = max(step, POWER_STEP_S)
+        by_day = end - start > HOUR_BARS_MAX_S
+        begin = _bar_start(start, by_day)
+        hours = db.execute(
+            "SELECT ts / 3600, SUM(wh) FROM energy"
+            " WHERE device = ? AND ts BETWEEN ? AND ? GROUP BY 1 ORDER BY 1",
+            (key, begin, end),
+        ).fetchall()
+        if not hours:
+            return None
+        power = db.execute(
+            "SELECT (ts - :start) / :step, SUM(wh), SUM(seconds) FROM energy"
+            " WHERE device = :key AND ts BETWEEN :start AND :end GROUP BY 1 ORDER BY 1",
+            {"start": start, "end": end, "step": step, "key": key},
+        ).fetchall()
+        bars: dict[int, int] = {}
+        for hour, wh in hours:
+            bar = _bar_start(hour * 3600, by_day)
+            bars[bar] = bars.get(bar, 0) + wh
+        return {
+            "step_s": step,
+            "power": [
+                [start + int(index) * step, round(wh * 3600 / max(seconds, 1)), wh]
+                for index, wh, seconds in power
+            ],
+            "bars": [[bar, _bar_end(bar, by_day), wh] for bar, wh in bars.items()],
+        }
 
     def events(
         self,
@@ -519,6 +611,19 @@ class HistoryStore:
             )
             for ts, current, target, humidity, power, mode in rows
         ]
+
+    def energy_batch(self, device_id: str, after: int, end: int) -> list[tuple[Any, ...]]:
+        """Up to ``EXPORT_BATCH`` measuring windows ``(ts, seconds, Wh)``, oldest first."""
+        with self._lock:
+            return (
+                self._conn()
+                .execute(
+                    "SELECT e.ts, e.seconds, e.wh FROM energy e JOIN devices d ON d.id = e.device"
+                    " WHERE d.name = ? AND e.ts > ? AND e.ts <= ? ORDER BY e.ts LIMIT ?",
+                    (device_id, after, end, EXPORT_BATCH),
+                )
+                .fetchall()
+            )
 
     def export_rows(self, device_id: str, start: int, end: int) -> Iterator[tuple[Any, ...]]:
         """The raw samples of the window, oldest first, read in batches."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import pytest
 
 import gateway.history as history
 from gateway.history import (
+    EnergySample,
     HistorySettings,
     HistoryStore,
     sample_from_state,
@@ -185,3 +187,54 @@ def test_a_closed_store_refuses_to_read(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="not open"):
         store.query(DEVICE, START, START + 60)
     assert store.flush() == 0  # nothing kept, nothing written
+
+
+# --- energy ---------------------------------------------------------------------------
+
+
+def fill_energy(store: HistoryStore, windows: int, wh: int = 20, start: int = START) -> None:
+    for number in range(windows):
+        store.add_energy(EnergySample(DEVICE, start + number * 120, 120, wh))
+    store.flush()
+
+
+def test_energy_has_mean_power_and_use_per_hour(tmp_path: Path) -> None:
+    store = open_store(tmp_path)
+    assert store.query(DEVICE, START, START + 7200)["energy"] is None  # unknown device
+    fill(store, 1)
+    assert store.query(DEVICE, START, START + 7200)["energy"] is None  # no meter
+    fill_energy(store, 45)  # an hour and a half at 600 W
+    energy = store.query(DEVICE, START, START + 7200)["energy"]
+    assert energy["step_s"] == 600
+    assert energy["power"] == [[START + n * 600, 600, 100] for n in range(9)]
+    assert energy["bars"] == [[START, START + 3600, 600], [START + 3600, START + 7200, 300]]
+    # The first bar is whole, although the window starts inside it.
+    inside = store.query(DEVICE, START + 1800, START + 7200)["energy"]
+    assert inside["bars"][0] == [START, START + 3600, 600]
+
+
+def test_energy_is_per_local_day_in_a_long_window(tmp_path: Path) -> None:
+    store = open_store(tmp_path)
+    fill_energy(store, 3 * 720, wh=10)  # three days from START
+    energy = store.query(DEVICE, START - 86400, START + 4 * 86400)["energy"]
+    bars = energy["bars"]
+    assert sum(bar[2] for bar in bars) == 3 * 720 * 10
+    assert 3 <= len(bars) <= 4 and all(82800 <= end - start <= 90000 for start, end, _ in bars)
+    assert all(a[1] == b[0] for a, b in itertools.pairwise(bars))
+    assert {watts for _, watts, _ in energy["power"]} == {300}
+
+
+def test_energy_is_exported_and_goes_with_age_and_the_device(tmp_path: Path) -> None:
+    store = open_store(tmp_path, days=1)
+    fill_energy(store, 2)
+    assert store.energy_batch(DEVICE, START - 1, START + 500) == [
+        (START, 120, 20),
+        (START + 120, 120, 20),
+    ]
+    assert store.energy_batch(DEVICE, START, START + 500) == [(START + 120, 120, 20)]
+    store.prune(START + 60 + 86400)
+    assert store.energy_batch(DEVICE, 0, START + 500) == [(START + 120, 120, 20)]
+    store.add_energy(EnergySample(DEVICE, START + 240, 120, 20))  # not written yet
+    store.forget(DEVICE)
+    store.flush()
+    assert store.energy_batch(DEVICE, 0, START + 500) == []

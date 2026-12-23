@@ -159,6 +159,8 @@ class PanelCore(Protocol):
         self, device_id: str, after: int, end: int
     ) -> list[tuple[Any, ...]]: ...
 
+    async def energy_batch(self, device_id: str, after: int, end: int) -> list[tuple[Any, ...]]: ...
+
     async def device_journal(
         self, device_id: str, start_ms: int, end_ms: int, kinds: tuple[str, ...]
     ) -> list[dict[str, Any]] | None: ...
@@ -375,6 +377,7 @@ def device_dto(
         "quiet_commands": config.quiet_commands if config else None,
         "paused_until": config.paused_until if config else None,
         "dp_change": config.dp_change if config else None,
+        "energy": config.energy if config else None,
     }
 
 

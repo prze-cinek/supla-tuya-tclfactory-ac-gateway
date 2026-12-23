@@ -83,6 +83,18 @@ Format: `contracts/device-profile.schema.json` (ADR 0005). Recipe:
   /devices/{id}/quiet-commands`, password only) every non-empty write of
   the gateway also carries that value; changing the setting rebuilds the
   device's channel plan like a channel choice. Off by default.
+- `profile.energy` (optional) names the DPs of a unit's energy windows: the
+  energy (kWh = value / 10**scale), start and end (unix time). It is no
+  function. `gateway/energy.py` adds each window once from status reads (never
+  from pushes, which can carry half a window) and the panel shows the days in
+  "Readings". Used by `AC-like-Teta` (DP 127-129, hypothesis).
+- `profile.known_dps` (optional) names DPs that are no function (a limit, a
+  copy, a window time) or carry several functions: `"113": {meaning:
+  target_maximum, confidence: device_read}`. Only a name in the raw DPS table
+  (S5, it wins over a function on the same DP): no state, no write, no SUPLA
+  channel. Every meaning needs the text `function.<meaning>` in each
+  language. When a DP's meaning becomes known, add it here (or as a function)
+  so that it does not stay "unknown".
 - A read-only value shows "not confirmed" in the panel only when its
   capability has `unconfirmed: true` (access read only and level below 1).
 
@@ -224,9 +236,10 @@ flags 7, 9, 12 from the cloud schema) was wrong.
 - DP 111 copies eco, DP 137/138 copy the swings, DP 24 is the target in °F:
   none is written. DP 39 (not in the local read) is left out. Read-only
   hypotheses shown in the panel ("not confirmed", author's choice of
-  2026-12-21): DP 110 filter, 116 outdoor temperature (x 100), 117 outdoor
-  fan, 119 compressor frequency (Hz). Hidden hypothesis from tuya-local:
-  DP 7 fan auto. The capture session of 2026-12-21 saw Smart Life's sleep
+  2026-12-21): DP 110 filter, 116 outdoor temperature (x 100). Hidden
+  hypotheses from tuya-local: DP 7 fan auto, 117 outdoor fan and 119
+  compressor frequency (both stand still while the unit runs, and it does not
+  answer UPDATEDPS: do not show them again). The capture session of 2026-12-21 saw Smart Life's sleep
   mode change DP 126: `features.quiet` is the sleep mode, and the author
   keeps the name (SUPLA channel 5 unchanged). tuya-local also says DP 126 is the sleep mode.
 - The author's write check of 2026-12-19 confirmed every writable

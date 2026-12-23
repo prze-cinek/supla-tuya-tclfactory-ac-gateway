@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from dataclasses import replace
 from typing import Any
 
+import pytest
 from core.conftest import settle, wait_for
 
 from gateway.backup import verify_backup
 from gateway.core import CoreRuntime
 from gateway.dp_watch import BASELINE_READS, MISSING_READS
+from gateway.profiles import EnergyMeter
 from panel.conftest import DEVICE_ID, PanelFactory
 
 PASSWORD = "test-backup-pass"  # noqa: S105 - a test value
@@ -100,6 +104,56 @@ async def test_a_changed_dp_set_is_shown_and_can_be_accepted(
     assert (await harness.post("/api/v1/devices/no-such/dp-baseline")).status == 404
 
 
+@pytest.mark.parametrize(
+    ("power", "shown"),
+    [({"1": False}, False), ({"1": True}, True), ({}, True)],
+    ids=["off", "on", "power DP lost too"],
+)
+async def test_missing_dps_count_only_while_the_unit_is_on(
+    make_panel: PanelFactory, panel_core: CoreRuntime, power: dict[str, bool], shown: bool
+) -> None:
+    await _logged_in(make_panel)
+    await wait_for(lambda: panel_core.dp_watch.baseline(DEVICE_ID) is not None)
+    full = {"1": False, "2": 24, "3": 25}
+    for _ in range(BASELINE_READS):
+        panel_core._observe_status(DEVICE_ID, full, "3.3")
+    for _ in range(MISSING_READS):
+        panel_core._observe_status(DEVICE_ID, {**power, "3": 25}, "3.3")
+    await asyncio.gather(*panel_core._background)
+    assert (panel_core.dp_change(DEVICE_ID) is not None) is shown
+
+
 async def test_an_unknown_device_read_is_not_watched(panel_core: CoreRuntime) -> None:
     panel_core._observe_status("no-such", {"1": True}, "3.3")
     assert panel_core.dp_watch.baseline("no-such") is None
+
+
+async def test_energy_is_summed_saved_and_forgotten_with_the_device(
+    make_panel: PanelFactory, panel_core: CoreRuntime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = await _logged_in(make_panel)
+    assert (await (await harness.client.get("/api/v1/devices")).json())[0]["energy"] is None
+    profile = panel_core._library().profiles()["test-sim-ac"]
+    metered = replace(profile, energy=EnergyMeter("127", "128", "129", 2, True))
+    monkeypatch.setattr(panel_core._library(), "profiles", lambda: {"test-sim-ac": metered})
+    devices = await (await harness.client.get("/api/v1/devices")).json()
+    assert devices[0]["energy"]["today_kwh"] is None and devices[0]["energy"]["unconfirmed"] is True
+    for number, value in enumerate((7, 2, 3)):
+        start = 1_800_000_000 + number * 120
+        read = {"1": True, "127": value, "128": start, "129": start + 120}
+        panel_core._observe_status(DEVICE_ID, read, "3.3")
+    devices = await (await harness.client.get("/api/v1/devices")).json()
+    assert devices[0]["energy"]["today_kwh"] == 0.05
+    assert devices[0]["energy"]["power_w"] == 900  # 0.03 kWh in the last 2 minutes
+    await panel_core.flush_history()
+    url = f"/api/v1/devices/{DEVICE_ID}/history"
+    chart = (await (await harness.client.get(url)).json())["energy"]
+    assert sum(point[2] for point in chart["power"]) == sum(bar[2] for bar in chart["bars"]) == 30
+    export = await harness.client.get(f"{url}/export?kind=energy")
+    assert 'filename="energy-' in export.headers["Content-Disposition"]
+    lines = (await export.text()).strip().split("\r\n")
+    assert lines[0] == "time,seconds,wh,mean_power_w" and lines[1].endswith(",120,30,900")
+    assert (await harness.client.get(f"{url}/export?kind=other")).status == 422
+    await panel_core.close()  # writes what the last timed save did not have yet
+    saved = json.loads((harness.setup.paths.data_dir / "energy.json").read_text(encoding="utf-8"))
+    assert sum(saved["devices"][DEVICE_ID]["days_wh"].values()) == 50

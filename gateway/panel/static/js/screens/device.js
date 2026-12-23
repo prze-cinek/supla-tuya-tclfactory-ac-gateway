@@ -26,6 +26,7 @@ import { createHeldNotice } from "../components/held.js";
 import { createHistoryCard } from "../components/history.js";
 import { createScheduleCard } from "../components/schedule.js";
 import { configErrorText, lastReadAt } from "../components/tile.js";
+import { localeOf } from "../services/languages.js";
 import { controlsEnabled, findDevice, shownValue } from "../services/state.js";
 
 /** @typedef {import("../context.js").AppContext} AppContext */
@@ -231,6 +232,77 @@ function createFieldPart(ctx, device, field, label, group, look = {}) {
 }
 
 /**
+ * An energy sum in kWh, two decimals (the unit is in the tile's label).
+ * @param {import("../services/i18n.js").I18n} i18n
+ * @param {number | null | undefined} kwh
+ * @returns {string}
+ */
+export function energyText(i18n, kwh) {
+  if (kwh === null || kwh === undefined) {
+    return "–";
+  }
+  return kwh.toLocaleString(localeOf(i18n.lang), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/**
+ * Under the sums: since when they are counted, while that is less than 30 days.
+ * @param {import("../services/i18n.js").I18n} i18n
+ * @param {string | null} since ISO day; null before the first measurement
+ * @param {number} now ms
+ * @returns {string}
+ */
+export function energyNote(i18n, since, now) {
+  if (since === null) {
+    return i18n.t("energy.waiting");
+  }
+  if (now - new Date(`${since}T00:00:00`).getTime() >= 29 * 86_400_000) {
+    return "";
+  }
+  const day = new Date(`${since}T12:00:00`).toLocaleDateString(localeOf(i18n.lang), { day: "numeric", month: "long" });
+  return i18n.t("energy.since", { day });
+}
+
+/**
+ * The energy use in "Readings": one tile over the whole row with three sums.
+ * @param {AppContext} ctx
+ * @param {Device} device
+ * @returns {Part | null}
+ */
+function createEnergyPart(ctx, device) {
+  const { i18n } = ctx;
+  if (!device.energy) {
+    return null;
+  }
+  const sums = /** @type {const} */ (["today", "yesterday", "last_30_days"]).map((kind) => {
+    const value = h("dd", { class: "readonly-value", "data-testid": `detail-energy-${kind.replace(/_/g, "-")}` });
+    return { kind, value, el: h("div", {}, h("dt", { text: i18n.t(`energy.${kind}`) }), value) };
+  });
+  const note = h("span", { class: "energy-note", "data-testid": "detail-energy-note" });
+  const el = h(
+    "div",
+    { class: "readonly energy-tile", "data-testid": "detail-energy" },
+    h("span", { class: "readonly-icon" }, icon("bolt")),
+    h("span", { class: "readonly-label", text: i18n.t("energy.title") }),
+    h("dl", { class: "energy-sums" }, ...sums.map((sum) => sum.el)),
+    h(
+      "span",
+      { class: "energy-foot" },
+      device.energy.unconfirmed ? h("span", { class: "badge badge-muted", text: i18n.t("value.unconfirmed") }) : null,
+      note,
+    ),
+  );
+  return {
+    el,
+    update: (_state, next) => {
+      for (const { kind, value } of sums) {
+        value.textContent = energyText(i18n, next.energy?.[`${kind}_kwh`]);
+      }
+      note.textContent = energyNote(i18n, next.energy?.since ?? null, Date.now());
+    },
+  };
+}
+
+/**
  * @param {AppContext} ctx
  * @param {Device} device
  * @returns {{ parts: Part[], left: HTMLElement[], power: HTMLElement[], settings: HTMLElement[], extras: HTMLElement[], readings: HTMLElement[] }}
@@ -313,6 +385,7 @@ function buildParts(ctx, device) {
       cards[featurePlace(name, caps[field])],
     );
   }
+  add(createEnergyPart(ctx, device), readings);
   return { parts, left, power, settings, extras, readings };
 }
 
@@ -444,7 +517,7 @@ export function createDeviceScreen(ctx, params) {
       picture.update(device);
       top.classList.toggle("has-picture", !picture.el.hidden);
       document.title = `${device.name} - ${i18n.t("app.name")}`;
-      const signature = JSON.stringify(device.capabilities);
+      const signature = JSON.stringify([device.capabilities, device.energy?.unconfirmed]);
       if (signature !== built) {
         build(device);
         built = signature;
@@ -478,7 +551,7 @@ export function createDeviceScreen(ctx, params) {
       }
       lastChange.textContent = lastChangeText(device);
       schedule.update(state);
-      history.update(state);
+      history.update(state, device);
     },
     focusTarget: () => back,
     destroy: () => {

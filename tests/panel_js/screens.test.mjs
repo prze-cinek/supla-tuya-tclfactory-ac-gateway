@@ -27,7 +27,7 @@ import {
 } from "../../gateway/panel/static/js/screens/capture.js";
 import { optionText, valueGroup, valueLabel } from "../../gateway/panel/static/js/components/controls.js";
 import { optionShapes } from "../../gateway/panel/static/js/components/option-picture.js";
-import { compareFeatures, FEATURES, featureIcon, featurePlace, isSwitch } from "../../gateway/panel/static/js/screens/device.js";
+import { compareFeatures, energyNote, energyText, FEATURES, featureIcon, featurePlace, isSwitch } from "../../gateway/panel/static/js/screens/device.js";
 import { versionText } from "../../gateway/panel/static/js/components/shell.js";
 import {
   clampView,
@@ -36,6 +36,7 @@ import {
   panView,
   runs,
   summarize,
+  summarizeEnergy,
   timeTicks,
   zoomView,
 } from "../../gateway/panel/static/js/components/history.js";
@@ -281,6 +282,27 @@ test("a profile value has a text in both languages, or a readable form of the ra
   assert.equal(valueLabel(pl, "features.compressor_frequency", 42, { unit: "C" }), "42 Hz");
   assert.equal(valueLabel(pl, "features.filter_dirty", false, { unit: "C" }), "nie");
   assert.equal(valueLabel(pl, "features.eco", true, { unit: "C" }), "włączone");
+});
+
+test("energy sums have two decimals; the note says since when, for the first 30 days", () => {
+  const pl = new I18n("pl", { "energy.since": "Liczone od {day}", "energy.waiting": "Czeka" });
+  assert.equal(energyText(pl, null), "–");
+  assert.equal(energyText(pl, undefined), "–");
+  assert.equal(energyText(pl, 0), "0,00");
+  assert.equal(energyText(pl, 3.456), "3,46");
+  const now = new Date("2026-12-30T10:00:00").getTime();
+  assert.equal(energyNote(pl, "2026-12-23", now), "Liczone od 23 grudnia");
+  assert.equal(energyNote(pl, "2026-11-01", now), "");
+  assert.equal(energyNote(pl, null, now), "Czeka");
+});
+
+test("history: mean and highest power and the use of the window", () => {
+  const view = { start: 1000, end: 3000 };
+  const none = { mean: null, max: null, kwh: null };
+  assert.deepEqual(summarizeEnergy(null, view), none);
+  const power = /** @type {[number, number, number][]} */ ([[400, 9000, 1500], [1000, 600, 100], [1600, 900, 150]]);
+  assert.deepEqual(summarizeEnergy({ step_s: 600, power, bars: [] }, view), { mean: 750, max: 900, kwh: 0.25 });
+  assert.deepEqual(summarizeEnergy({ step_s: 600, power, bars: [] }, { start: 5000, end: 6000 }), none);
 });
 
 test("every feature has an icon; an unknown one gets the neutral icon", () => {

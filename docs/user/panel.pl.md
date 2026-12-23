@@ -129,14 +129,35 @@ Warto wiedzieć:
 - **Zmienione dane klimatyzatora** (S3). Z pierwszych dziesięciu odczytów
   bramka uczy się dla każdego urządzenia protokołu i wszystkich numerów DP,
   które wysyła (`data/device-dps.json`); późniejsze nowe DP same dołączają do
-  zestawu. Gdy DP z zestawu nie ma w żadnym odczycie przez około godzinę (60
-  odczytów) albo protokół różni się przez trzy odczyty z rzędu, często po
+  zestawu. Gdy DP z zestawu nie ma w żadnym odczycie przez około godzinę pracy
+  (60 odczytów; odczyty wyłączonego klimatyzatora się nie liczą, bo po zaniku
+  prądu może on nie podawać danych jednostki zewnętrznej aż do włączenia) albo protokół różni się przez trzy odczyty z rzędu, często po
   aktualizacji oprogramowania, S3 pokazuje ostrzeżenie z brakującymi DP,
   funkcjami, które straciły swój DP, i nowymi DP; w logu jest
   `device DP set changed`. „Sprawdź w kreatorze” otwiera kreator capture w
   trybie weryfikacji; „Przyjmij zmianę” (wymaga hasła panelu) robi z nowego
   zestawu punkt odniesienia. Urządzenie, które wróci do starego zestawu,
   samo kasuje ostrzeżenie.
+- **Tabela surowych DP** (S5): „Znaczenie w profilu” nazywa też DP, które nie
+  są funkcjami, na przykład DP 113 i 114 rodziny A: granice temperatury zadanej
+  × 100 (3100 = 31 °C, 1600 = 16 °C). „Nieznany” znaczy, że nikt jeszcze nie
+  ustalił, co ten DP robi.
+- **Wykres energii** (S3, rodzina A): przełącznik „Temperatura | Energia”
+  w karcie historii zmienia wykres. U góry średnia moc w watach, co najmniej
+  10 minut na krok (urządzenie liczy co 0,01 kWh, więc 2 minuty pokazałyby
+  tylko wielokrotności 300 W). Niżej zużycie na godzinę, a w zakresie dłuższym
+  niż 60 godzin na dzień. „Moc teraz” to średnia z ostatnich 2 minut; znika,
+  gdy urządzenie nic nie podało przez 5 minut. CSV zawiera wtedy pomiary
+  energii. Wykres zaczyna się od wersji, która go ma.
+- **Zużycie energii** (S3 „Odczyty”, rodzina A). Dzisiaj, wczoraj i ostatnie
+  30 dni w kWh. Klimatyzator podaje zużycie co 2 minuty z krokiem 0,01 kWh, a
+  bramka je sumuje, więc liczenie zaczyna się od wersji z tą funkcją i nie
+  obejmuje czasu, gdy bramka stoi albo nie ma połączenia. `poll_interval_s`
+  musi być mniejsze niż 120. „Niepotwierdzona”: nikt jeszcze nie porównał tego
+  z licznikiem energii.
+- **„Brudny filtr” zostaje po czyszczeniu.** Bramka tylko odczytuje ten
+  komunikat i nie może go skasować. Na jednostce z rodziny A skasowało go
+  odcięcie zasilania na chwilę (sprawdzone raz, na jednej jednostce).
 - **Kanały w SUPLA** (S7 „Ustawienia”, wymaga hasła panelu). Po jednym
   polu wyboru na każdą funkcję dodatkową profilu (`features.*`, np. eco,
   tryb cichy, podświetlenie, sygnał dźwiękowy): zaznaczona dostaje własny

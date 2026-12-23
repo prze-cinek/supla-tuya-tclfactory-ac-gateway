@@ -127,7 +127,7 @@ released, with their version and SHA-256 in
 
 | Component | Version | License | Source |
 |---|---|---|---|
-| Tabler Icons | 3.58.0 | MIT, Copyright (c) 2020-2026 Paweł Kuna | https://tabler.io/icons, https://registry.npmjs.org/@tabler/icons/-/icons-3.58.0.tgz (29 outline icons as the SVG sprite `gateway/panel/static/icons/sprite.svg`; license text in `gateway/panel/static/icons/LICENSE`) |
+| Tabler Icons | 3.58.0 | MIT, Copyright (c) 2020-2026 Paweł Kuna | https://tabler.io/icons, https://registry.npmjs.org/@tabler/icons/-/icons-3.58.0.tgz (30 outline icons as the SVG sprite `gateway/panel/static/icons/sprite.svg`; license text in `gateway/panel/static/icons/LICENSE`) |
 
 ## Panel test and tool components (not shipped in the image, unit U7)
 

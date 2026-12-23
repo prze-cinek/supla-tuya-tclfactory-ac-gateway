@@ -3,6 +3,10 @@
 // mode) on one chart, the humidity on a second, smaller chart below; both
 // share the time axis. One y axis per chart, never two.
 //
+// A unit with an energy meter also has the view "Energia" (a switch in the
+// header): the mean power (steps over the measuring windows) above, the use
+// per hour or per day (bars) below, on the same time axis.
+//
 // Zoom and pan like a chart library: the wheel or a pinch zooms around the
 // pointer, dragging pans, Shift+drag (or a drag with the "Zaznacz" tool)
 // zooms into the marked stretch, a double click goes back to the chosen
@@ -27,8 +31,11 @@ import { h, icon, render, uid } from "./dom.js";
  * @typedef {[number, number, string | null]} Period
  * @typedef {{
  *   enabled: boolean, from: number, to: number, step_s?: number, retention_days?: number,
- *   first?: number | null, points?: Point[], periods?: Period[]
+ *   first?: number | null, points?: Point[], periods?: Period[], energy?: EnergyHistory | null
  * }} History
+ * @typedef {[number, number, number]} PowerPoint [start, mean W, Wh]
+ * @typedef {[number, number, number]} EnergyBar [start, end, Wh]
+ * @typedef {{ step_s: number, power: PowerPoint[], bars: EnergyBar[] }} EnergyHistory
  * @typedef {{ start: number, end: number }} View
  * @typedef {{ min: number, max: number, minSpan: number }} Limits
  */
@@ -254,6 +261,25 @@ export function summarize(data, view) {
 }
 
 /**
+ * The mean and the highest power and the use in the window.
+ * @param {EnergyHistory | null | undefined} energy
+ * @param {View} view
+ * @returns {{ mean: number | null, max: number | null, kwh: number | null }}
+ */
+export function summarizeEnergy(energy, view) {
+  const power = (energy?.power ?? []).filter(([start]) => start >= view.start && start <= view.end);
+  if (!power.length) {
+    return { mean: null, max: null, kwh: null };
+  }
+  const watts = power.map((point) => point[1]);
+  return {
+    mean: Math.round(watts.reduce((a, b) => a + b, 0) / watts.length),
+    max: Math.max(...watts),
+    kwh: power.reduce((sum, point) => sum + point[2], 0) / 1000,
+  };
+}
+
+/**
  * "1 h 25 min", "18 min", "2 d 3 h".
  * @param {I18n} i18n
  * @param {number} seconds
@@ -347,7 +373,31 @@ export function createHistoryCard(ctx, deviceId) {
   let hover = null;
   /** @type {unknown} */
   let fetchTimer = null;
+  let energyView = false;
+  /** @type {number | null} */
+  let powerNow = null;
+  const kwhFormat = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+  const viewButtons = [false, true].map((energy) =>
+    h("button", {
+      type: "button",
+      class: "pref-option",
+      "aria-pressed": String(energy === energyView),
+      "data-testid": `history-view-${energy ? "energy" : "temperature"}`,
+      text: i18n.t(energy ? "history.view.energy" : "history.view.temperature"),
+      onclick: () => {
+        energyView = energy;
+        hover = null;
+        viewButtons.forEach((button, index) => button.setAttribute("aria-pressed", String(Boolean(index) === energy)));
+        draw();
+      },
+    }),
+  );
+  const viewSwitch = h(
+    "div",
+    { class: "pref-switch", role: "group", hidden: true, "aria-label": i18n.t("history.view_label") },
+    ...viewButtons,
+  );
   const presetButtons = PRESETS.map(([key, seconds]) =>
     h("button", {
       type: "button",
@@ -416,6 +466,7 @@ export function createHistoryCard(ctx, deviceId) {
   );
   const legend = h("ul", { class: "chart-legend", "aria-label": i18n.t("history.legend") });
   const tableBody = h("tbody");
+  const tableHead = h("tr");
   const table = h(
     "details",
     { class: "history-table" },
@@ -426,21 +477,12 @@ export function createHistoryCard(ctx, deviceId) {
       h(
         "table",
         { class: "data-table" },
-        h(
-          "thead",
-          {},
-          h(
-            "tr",
-            {},
-            ...["time", "room", "target", "humidity"].map((key) =>
-              h("th", { scope: "col", text: i18n.t(`history.col.${key}`) }),
-            ),
-          ),
-        ),
+        h("thead", {}, tableHead),
         tableBody,
       ),
     ),
   );
+  const title = h("span", { text: i18n.t("history.title") });
   const empty = h("p", { class: "section-lead", hidden: true, "data-testid": "history-empty" });
   const body = h(
     "div",
@@ -466,10 +508,15 @@ export function createHistoryCard(ctx, deviceId) {
     "section",
     { class: "detail-card history-card", "aria-labelledby": titleId, "data-testid": "detail-history", hidden: true },
     h(
-      "h2",
-      { id: titleId, class: "card-title selector-caption" },
-      h("span", { class: "caption-icon" }, icon("activity")),
-      h("span", { text: i18n.t("history.title") }),
+      "div",
+      { class: "history-head" },
+      h(
+        "h2",
+        { id: titleId, class: "card-title selector-caption" },
+        h("span", { class: "caption-icon" }, icon("activity")),
+        title,
+      ),
+      viewSwitch,
     ),
     empty,
     body,
@@ -567,7 +614,10 @@ export function createHistoryCard(ctx, deviceId) {
     if (!data) {
       return;
     }
-    const href = `/api/v1/devices/${segment(deviceId)}/history/export?from=${Math.floor(view.start)}&to=${Math.floor(view.end)}`;
+    const range = `from=${Math.floor(view.start)}&to=${Math.floor(view.end)}`;
+    const href = `/api/v1/devices/${segment(deviceId)}/history/export?${range}${energyView ? "&kind=energy" : ""}`;
+    title.textContent = i18n.t(energyView ? "history.title_energy" : "history.title");
+    humidityTitle.textContent = i18n.t(energyView ? "history.use" : "history.humidity");
     exportLink.setAttribute("href", href);
     rangeLine.textContent = i18n.t("history.window", {
       from: fullFormat.format(view.start * 1000),
@@ -577,6 +627,10 @@ export function createHistoryCard(ctx, deviceId) {
       empty.hidden = false;
       empty.textContent = i18n.t("history.off");
       body.hidden = true;
+      return;
+    }
+    if (energyView) {
+      drawEnergy();
       return;
     }
     const points = data.points ?? [];
@@ -594,14 +648,42 @@ export function createHistoryCard(ctx, deviceId) {
     drawHover();
   }
 
+  /**
+   * @param {string} key
+   * @param {string} value
+   */
+  function stat(key, value) {
+    return h("div", { class: "history-stat" }, h("span", { text: i18n.t(key) }), h("strong", { text: value }));
+  }
+
+  /**
+   * @param {string} mark
+   * @param {string} text
+   * @param {string} [mode]
+   */
+  function legendItem(mark, text, mode) {
+    return h(
+      "li",
+      { class: "legend-item" },
+      h("span", { class: `chart-key chart-key-${mark}`, "data-mode": mode, "aria-hidden": "true" }),
+      h("span", { text }),
+    );
+  }
+
+  /** The modes the unit worked in during the window, for the legend of the bands. */
+  function bandItems() {
+    const modes = new Set(
+      (data?.periods ?? [])
+        .filter(([start, end]) => end >= view.start && start <= view.end)
+        .map(([, , mode]) => mode ?? "auto"),
+    );
+    return [...modes].map((mode) =>
+      legendItem("band", i18n.t("history.series.on", { mode: i18n.value("mode", mode) }), mode),
+    );
+  }
+
   function drawStats() {
     const summary = summarize(/** @type {History} */ (data), view);
-    /**
-     * @param {string} key
-     * @param {string} value
-     */
-    const stat = (key, value) =>
-      h("div", { class: "history-stat" }, h("span", { text: i18n.t(key) }), h("strong", { text: value }));
     render(stats, () => [
       stat("history.stat.min", tempText(summary.min)),
       stat("history.stat.mean", tempText(summary.mean === null ? null : fixed(summary.mean))),
@@ -613,29 +695,12 @@ export function createHistoryCard(ctx, deviceId) {
 
   /** @param {Point[]} visible */
   function drawLegend(visible) {
-    const modes = new Set(
-      (data?.periods ?? [])
-        .filter(([start, end]) => end >= view.start && start <= view.end)
-        .map(([, , mode]) => mode ?? "auto"),
-    );
-    /**
-     * @param {string} mark
-     * @param {string} text
-     * @param {string} [mode]
-     */
-    const item = (mark, text, mode) =>
-      h(
-        "li",
-        { class: "legend-item" },
-        h("span", { class: `chart-key chart-key-${mark}`, "data-mode": mode, "aria-hidden": "true" }),
-        h("span", { text }),
-      );
     render(legend, () => [
-      item("room", i18n.t("history.series.room")),
-      item("range", i18n.t("history.series.range")),
-      item("target", i18n.t("history.series.target")),
-      ...[...modes].map((mode) => item("band", i18n.t("history.series.on", { mode: i18n.value("mode", mode) }), mode)),
-      visible.some((point) => point[5] !== null) ? item("humidity", i18n.t("history.series.humidity")) : null,
+      legendItem("room", i18n.t("history.series.room")),
+      legendItem("range", i18n.t("history.series.range")),
+      legendItem("target", i18n.t("history.series.target")),
+      ...bandItems(),
+      visible.some((point) => point[5] !== null) ? legendItem("humidity", i18n.t("history.series.humidity")) : null,
     ]);
   }
 
@@ -716,21 +781,11 @@ export function createHistoryCard(ctx, deviceId) {
   }
 
   /**
-   * @param {Point[]} points
-   * @param {Point[]} visible
+   * The stretches of work, in the colour of the mode.
+   * @param {SVGElement} plot
+   * @param {number} bottom
    */
-  function drawTemperature(points, visible) {
-    const values = visible.flatMap((point) => [point[2], point[3], point[4]]).filter((value) => value !== null);
-    const numbers = /** @type {number[]} */ (values).map(shown);
-    const scale = niceTicks(Math.min(...numbers) - 0.5, Math.max(...numbers) + 0.5, 5);
-    const step = data?.step_s ?? 60;
-    const { yOf, plot, bottom } = frame(
-      tempSvg,
-      TEMP_HEIGHT,
-      scale,
-      (value) => `${axisFormat.format(value)}°`,
-      humidityBlock.hidden,
-    );
+  function drawBands(plot, bottom) {
     for (const [start, end, mode] of data?.periods ?? []) {
       if (end < view.start || start > view.end) {
         continue;
@@ -748,6 +803,167 @@ export function createHistoryCard(ctx, deviceId) {
         }),
       );
     }
+  }
+
+  // --- the view "Energia" ---------------------------------------------------------------
+
+  /** @param {number | null} watts */
+  function wattText(watts) {
+    return watts === null ? "–" : `${axisFormat.format(watts)} W`;
+  }
+
+  /** @param {number | null} kwh */
+  function kwhText(kwh) {
+    return kwh === null ? "–" : `${kwhFormat.format(kwh)} kWh`;
+  }
+
+  function drawEnergy() {
+    const energy = data?.energy ?? null;
+    const power = energy?.power ?? [];
+    const step = energy?.step_s ?? 600;
+    const visible = power.filter(([start]) => start + step >= view.start && start <= view.end);
+    const bars = (energy?.bars ?? []).filter(([start, end]) => end > view.start && start < view.end);
+    empty.hidden = visible.length > 0;
+    empty.textContent = i18n.t("history.none_energy");
+    body.hidden = false;
+    humidityBlock.hidden = false;
+    width = plots.clientWidth || width || 720;
+    const summary = summarizeEnergy(energy, view);
+    const onSeconds = summarize(/** @type {History} */ (data), view).onSeconds;
+    render(stats, () => [
+      stat("history.stat.power_now", wattText(powerNow)),
+      stat("history.stat.power_mean", wattText(summary.mean)),
+      stat("history.stat.power_max", wattText(summary.max)),
+      stat("history.stat.use", kwhText(summary.kwh)),
+      stat("history.stat.on", durationText(i18n, onSeconds)),
+    ]);
+    render(legend, () => [legendItem("power", i18n.t("history.series.power")), ...bandItems()]);
+
+    const scale = niceTicks(0, Math.max(100, ...visible.map((point) => point[1])), 5);
+    const top = frame(tempSvg, TEMP_HEIGHT, scale, (value) => axisFormat.format(value), false);
+    drawBands(top.plot, top.bottom);
+    const base = fixed(top.yOf(0));
+    for (const run of runs(/** @type {any} */ (power), 1, step)) {
+      let line = "";
+      for (const [start, watts] of /** @type {any} */ (run)) {
+        const y = fixed(top.yOf(watts));
+        line += `${line ? "L" : "M"}${fixed(xOf(start))},${y}H${fixed(xOf(start + step))}`;
+      }
+      const from = fixed(xOf(run[0][0]));
+      const to = fixed(xOf(run[run.length - 1][0] + step));
+      top.plot.append(s("path", { class: "chart-power-area", d: `${line}L${to},${base}H${from}Z` }));
+      top.plot.append(s("path", { class: "chart-power", d: line }));
+    }
+    tempSvg.setAttribute(
+      "aria-label",
+      i18n.t("history.power_label", {
+        from: fullFormat.format(view.start * 1000),
+        to: fullFormat.format(view.end * 1000),
+        mean: wattText(summary.mean),
+        max: wattText(summary.max),
+        use: kwhText(summary.kwh),
+      }),
+    );
+    cursor.temp = { yOf: top.yOf, svg: tempSvg, height: TEMP_HEIGHT, bottom: top.bottom };
+
+    const useScale = niceTicks(0, Math.max(0.1, ...bars.map((bar) => bar[2] / 1000)), 3);
+    const low = frame(humiditySvg, HUMIDITY_HEIGHT, useScale, (value) => axisFormat.format(value), true);
+    for (const [start, end, wh] of bars) {
+      const x1 = xOf(start) + 1;
+      const wide = Math.max(1, xOf(end) - xOf(start) - 2);
+      const y = low.yOf(wh / 1000);
+      const tall = low.bottom - y;
+      const r = Math.min(4, wide / 2, tall);
+      low.plot.append(
+        s("path", {
+          class: "chart-use",
+          d:
+            `M${fixed(x1)},${fixed(low.bottom)}v${-fixed(tall - r)}q0,${-fixed(r)} ${fixed(r)},${-fixed(r)}` +
+            `h${fixed(wide - 2 * r)}q${fixed(r)},0 ${fixed(r)},${fixed(r)}v${fixed(tall - r)}Z`,
+        }),
+      );
+    }
+    humiditySvg.setAttribute("aria-label", i18n.t("history.use_label", { count: bars.length, use: kwhText(summary.kwh) }));
+    cursor.humidity = { yOf: low.yOf, svg: humiditySvg, height: HUMIDITY_HEIGHT, bottom: low.bottom };
+
+    drawTableHead(["time", "power", "use"]);
+    if (/** @type {HTMLDetailsElement} */ (table).open) {
+      render(tableBody, () =>
+        visible
+          .slice()
+          .reverse()
+          .map(([start, watts, wh]) =>
+            h(
+              "tr",
+              {},
+              h("th", { scope: "row", text: fullFormat.format(start * 1000) }),
+              h("td", { text: wattText(watts) }),
+              h("td", { text: kwhText(wh / 1000) }),
+            ),
+          ),
+      );
+    } else {
+      tableBody.replaceChildren();
+    }
+    drawHover();
+  }
+
+  /** @param {string[]} keys */
+  function drawTableHead(keys) {
+    render(tableHead, () => keys.map((key) => h("th", { scope: "col", text: i18n.t(`history.col.${key}`) })));
+  }
+
+  function drawEnergyHover() {
+    const energy = data?.energy;
+    const at = hover;
+    if (!energy || at === null || !cursor.temp || !cursor.humidity) {
+      return;
+    }
+    const point = energy.power.find(([start]) => at >= start && at < start + energy.step_s);
+    const bar = energy.bars.find(([start, end]) => at >= start && at < end);
+    if (at < view.start || at > view.end || (!point && !bar)) {
+      return;
+    }
+    const x = fixed(xOf(point ? point[0] + energy.step_s / 2 : at));
+    for (const chart of [cursor.temp, cursor.humidity]) {
+      const group = s("g", { class: "chart-cursor", "aria-hidden": "true" });
+      group.append(s("line", { x1: x, x2: x, y1: MARGIN.top, y2: chart.bottom }));
+      if (point && chart === cursor.temp) {
+        group.append(s("circle", { cx: x, cy: fixed(chart.yOf(point[1])), r: 4.5, class: "dot-power" }));
+      }
+      chart.svg.append(group);
+    }
+    const daily = bar && bar[1] - bar[0] > HOUR;
+    drawTip(
+      x,
+      [
+        fullFormat.format((point ? point[0] : at) * 1000),
+        point ? `${i18n.t("history.col.power")}: ${wattText(point[1])}` : "",
+        bar ? `${i18n.t(daily ? "history.use_day" : "history.use_hour")}: ${kwhText(bar[2] / 1000)}` : "",
+        `${i18n.t("history.state")}: ${modeAt(at)}`,
+      ].filter(Boolean),
+    );
+  }
+
+  // --- the view "Temperatura" -----------------------------------------------------------
+
+  /**
+   * @param {Point[]} points
+   * @param {Point[]} visible
+   */
+  function drawTemperature(points, visible) {
+    const values = visible.flatMap((point) => [point[2], point[3], point[4]]).filter((value) => value !== null);
+    const numbers = /** @type {number[]} */ (values).map(shown);
+    const scale = niceTicks(Math.min(...numbers) - 0.5, Math.max(...numbers) + 0.5, 5);
+    const step = data?.step_s ?? 60;
+    const { yOf, plot, bottom } = frame(
+      tempSvg,
+      TEMP_HEIGHT,
+      scale,
+      (value) => `${axisFormat.format(value)}°`,
+      humidityBlock.hidden,
+    );
+    drawBands(plot, bottom);
     for (const run of runs(points, 2, step)) {
       const upper = pathOf(run, 3, yOf);
       const lower = pathOf(run.slice().reverse(), 2, yOf).replace(/^M/, "L");
@@ -813,6 +1029,7 @@ export function createHistoryCard(ctx, deviceId) {
 
   /** @param {Point[]} visible */
   function drawTable(visible) {
+    drawTableHead(["time", "room", "target", "humidity"]);
     if (!(/** @type {HTMLDetailsElement} */ (table).open)) {
       tableBody.replaceChildren();
       return;
@@ -865,6 +1082,10 @@ export function createHistoryCard(ctx, deviceId) {
     for (const chart of [cursor.temp, cursor.humidity]) {
       chart?.svg.querySelector(".chart-cursor")?.remove();
     }
+    if (energyView) {
+      drawEnergyHover();
+      return;
+    }
     const point = hover === null ? null : nearest(hover);
     if (!point || !cursor.temp) {
       return;
@@ -892,13 +1113,21 @@ export function createHistoryCard(ctx, deviceId) {
       }
       chart.svg.append(group);
     }
-    const lines = [
+    drawTip(x, [
       fullFormat.format(point[0] * 1000),
       `${i18n.t("history.col.room")}: ${tempText(point[1])}`,
       `${i18n.t("history.col.target")}: ${tempText(point[4])}`,
       point[5] === null ? "" : `${i18n.t("history.col.humidity")}: ${Math.round(point[5])} %`,
       `${i18n.t("history.state")}: ${modeAt(point[0])}`,
-    ].filter(Boolean);
+    ].filter(Boolean));
+  }
+
+  /**
+   * The box with the values beside the crosshair of the upper chart.
+   * @param {number} x
+   * @param {string[]} lines
+   */
+  function drawTip(x, lines) {
     const tipHeight = 14 + lines.length * 18;
     const left = x + 12 + TIP_WIDTH > width - MARGIN.right ? x - 12 - TIP_WIDTH : x + 12;
     const tip = s("g", { class: "chart-tip", transform: `translate(${fixed(left)},${MARGIN.top + 4})` });
@@ -906,7 +1135,7 @@ export function createHistoryCard(ctx, deviceId) {
     lines.forEach((text, at) =>
       tip.append(label(text, { x: 10, y: 22 + at * 18, class: at === 0 ? "chart-tip-title" : undefined })),
     );
-    cursor.temp.svg.querySelector(".chart-cursor")?.append(tip);
+    cursor.temp?.svg.querySelector(".chart-cursor")?.append(tip);
   }
 
   // --- pointer, wheel, keys -------------------------------------------------------------
@@ -1052,8 +1281,19 @@ export function createHistoryCard(ctx, deviceId) {
 
   return {
     el,
-    /** @param {AppState} state */
-    update(state) {
+    /**
+     * @param {AppState} state
+     * @param {import("../types.js").Device} [device]
+     */
+    update(state, device) {
+      viewSwitch.hidden = !device?.energy;
+      const watts = device?.energy?.power_w ?? null;
+      if (watts !== powerNow) {
+        powerNow = watts;
+        if (energyView) {
+          draw();
+        }
+      }
       if (state.prefs.unit !== unit) {
         unit = state.prefs.unit;
         draw();

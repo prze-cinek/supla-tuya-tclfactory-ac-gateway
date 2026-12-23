@@ -102,6 +102,16 @@ profile:
   quiet_command:
     function: features.beep
     value: false
+  # names for the raw DPS table of the panel only: no functions, never written
+  known_dps:
+    "110": {meaning: feature_map, confidence: hypothesis}
+    "113": {meaning: swing_horizontal, confidence: device_confirmed_change}
+    "114": {meaning: swing_vertical, confidence: device_confirmed_change}
+    "116": {meaning: power_reading, confidence: hypothesis}
+    "123": {meaning: option_flags, confidence: device_read}
+    "133": {meaning: swing_state, confidence: device_read}
+    "134": {meaning: work_time, confidence: hypothesis}
+    "135": {meaning: run_time, confidence: hypothesis}
 datapoints:
   power:
     dp: "1"

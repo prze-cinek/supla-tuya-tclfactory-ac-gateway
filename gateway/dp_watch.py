@@ -6,7 +6,9 @@ the gateway learns the *baseline*, per device, as the union of the DP ids of
 its first ``BASELINE_READS`` reads, with the protocol version. After that:
 
 - a baseline DP absent from ``MISSING_READS`` reads in a row is *missing*
-  (about an hour at the default poll of 60 s);
+  (about an hour at the default poll of 60 s); reads of a unit that is off
+  count neither way unless they carry the DP, because after a power cut a
+  unit that is off can leave out what only its outdoor part knows;
 - the protocol differing in ``PROTOCOL_READS`` reads in a row has *changed*;
 - a new DP seen in ``ADDED_READS`` reads joins the baseline quietly when a
   read carries it with every baseline DP; otherwise it waits and is listed
@@ -156,7 +158,7 @@ class _Watch:
     baseline: Baseline
     change: DpChange | None = None
     absent: dict[str, int] = field(default_factory=dict)
-    """Reads in a row without each baseline DP."""
+    """Reads in a row without each baseline DP (reads of a unit that is off left out)."""
     seen: dict[str, int] = field(default_factory=dict)
     """Reads with each DP that is not in the baseline."""
     protocol: str | None = None
@@ -226,9 +228,18 @@ class DpWatchStore:
     # --- observing -------------------------------------------------------------------
 
     def observe(
-        self, device_id: str, dps: Iterable[str], protocol_version: str | None, at: str
+        self,
+        device_id: str,
+        dps: Iterable[str],
+        protocol_version: str | None,
+        at: str,
+        *,
+        off: bool = False,
     ) -> bool:
-        """One status read; ``True`` when the baseline or the change is new (save the file)."""
+        """One status read; ``True`` when the baseline or the change is new (save the file).
+
+        ``off``: the read says the unit is off, so an absent DP is not counted.
+        """
         if not SAFE_ID.match(device_id):
             return False
         read = {dp for dp in dps if DP_ID.match(dp)}
@@ -250,14 +261,23 @@ class DpWatchStore:
                 LOG.info("device DP baseline device=%s dps=%d", device_id, len(watch.baseline.dps))
                 return True
             return False
-        return self._compare(device_id, watch, read, protocol_version, at)
+        return self._compare(device_id, watch, read, protocol_version, at, off)
 
     def _compare(
-        self, device_id: str, watch: _Watch, read: set[str], protocol: str | None, at: str
+        self,
+        device_id: str,
+        watch: _Watch,
+        read: set[str],
+        protocol: str | None,
+        at: str,
+        off: bool,
     ) -> bool:
         base = watch.baseline
         for dp in base.dps:
-            watch.absent[dp] = 0 if dp in read else watch.absent.get(dp, 0) + 1
+            if dp in read:
+                watch.absent[dp] = 0
+            elif not off:
+                watch.absent[dp] = watch.absent.get(dp, 0) + 1
         for dp in read.difference(base.dps):
             watch.seen[dp] = watch.seen.get(dp, 0) + 1
         if protocol and base.protocol_version and protocol != base.protocol_version:
