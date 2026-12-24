@@ -38,9 +38,8 @@ poziom dowodu w profilu.
 
 ### Teta
 
-- [ ] **Ciche komendy (DP 16).** Włącz „Ciche komendy” w S7, zmień temperaturę
-  z panelu. Urządzenie ma nie pisnąć. Jeśli piszczy, w `quiet_command` trzeba
-  ustawić `value: true`.
+- [x] **Ciche komendy (DP 16).** Sprawdzone 2026-12-24: z włączonymi „Cichymi
+  komendami” Teta nie piszczy.
 - [ ] **Ochrona przed pleśnią (DP 9) i łagodny nawiew (DP 123).** Włącz i wyłącz
   oba z panelu.
 - [ ] **Zestaw DP.** Po wyłączeniu i włączeniu urządzenia nie ma komunikatu o
@@ -187,8 +186,7 @@ poziom dowodu w profilu.
 
 - AC-like-Teta: `quiet_command` z DP 16 = `false`; ustawienie „Ciche komendy”
   w S7, domyślnie wyłączone.
-- `UNVERIFIED`: czy Teta wtedy milknie. Jeden opis w tuya-local podaje
-  odwrotne znaczenie DP 16; wtedy w profilu trzeba ustawić `value: true`.
+- Potwierdzone przez autora na urządzeniu 2026-12-24: Teta wtedy nie piszczy.
 
 ### Położenie żaluzji, rysunki w ustawieniach i drugie zdjęcie (2026-12-22, wydanie 0.1.31)
 

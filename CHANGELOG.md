@@ -8,6 +8,11 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Confirmed on real units (2026-12-24)
+
+- Quiet commands of `AC-like-Teta` (DP 16 = `false`): with the setting on, the
+  unit does not beep.
+
 ## [0.1.36] - 2026-12-23
 
 SUPLA channels and the data do not change. Roll back: the image of 0.1.35.

@@ -181,8 +181,7 @@ Good to know:
   SUPLA) also turn the beep off, in the same packet (Fresh: a bit of DP 123,
   Teta: DP 16). Off by default; the
   choice is kept in `data/device-settings.json` and the device reconnects
-  once. Checked on a Fresh unit, not yet on a Teta: if the unit still
-  beeps, turn the option off. API: `POST /api/v1/devices/{id}/quiet-commands`
+  once. Checked on a Fresh and a Teta unit. API: `POST /api/v1/devices/{id}/quiet-commands`
   with `{"enabled": true}` or `false`.
 - **Pause the connection** (S7 "Settings", needs a panel password). A Tuya
   unit takes one local connection at a time; "Pause for" 15 min, 30 min,

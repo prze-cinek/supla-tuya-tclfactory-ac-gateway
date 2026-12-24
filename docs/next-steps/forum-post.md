@@ -29,7 +29,7 @@ Tuya jest potrzebna raz, do odczytania klucza urządzenia.
 - lokalny panel WWW po polsku i angielsku, także na telefon i telewizor:
   żaluzje, historia temperatury, zużycie energii (Teta), dziennik komend, kopie
   zapasowe
-- na Freshu można wyłączyć pikanie przy każdej komendzie
+- można wyłączyć pikanie przy każdej komendzie (Fresh i Teta)
 - zmiana z pilota też jest widoczna w SUPLI
 
 **Na czym to działa**

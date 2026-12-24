@@ -73,8 +73,8 @@
 # also carries DP 16 = false. The cloud schema calls DP 16 "beep", and three of
 # the four closest tuya-local devices (one with the same product id) read true
 # as sound on; the fourth says it is inverted. The local reads saw both values
-# (true on 2026-12-18, false on 2026-12-21). UNVERIFIED until the author hears
-# it: if the unit still beeps with the setting on, try value: true.
+# (true on 2026-12-18, false on 2026-12-21). The author checked it on 2026-12-24:
+# with the setting on, the unit does not beep.
 schema_version: 1
 profile:
   id: AC-like-Teta

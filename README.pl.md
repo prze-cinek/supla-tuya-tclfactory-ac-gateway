@@ -141,7 +141,7 @@ sprawdzonymi na urządzeniu, mają dwa modele:
   może dostać kanał SUPLA w S7). Podświetlenie, sygnał dźwiękowy, Health i
   samoczyszczenie są widoczne tylko w panelu, tak samo odczyty: zużycie
   energii oraz, z etykietą „niepotwierdzona”, brudny filtr i temperatura na
-  zewnątrz.
+  zewnątrz. „Ciche komendy” działają i tutaj (sprawdzone na urządzeniu).
 
 Każdy inny model startuje z profilem `diagnostic-only`; kreator capture w panelu pomaga
 go opisać (zob. `docs/user/device-discovery-and-capture.pl.md`).

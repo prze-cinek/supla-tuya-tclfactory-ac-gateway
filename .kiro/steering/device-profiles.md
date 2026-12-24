@@ -245,5 +245,5 @@ flags 7, 9, 12 from the cloud schema) was wrong.
 - The author's write check of 2026-12-19 confirmed every writable
   function (`device_confirmed_change`, `physical_confirmation: write`).
   `quiet_command` is DP 16 = `false` (panel setting, off by default),
-  `UNVERIFIED` on the unit: one tuya-local device says DP 16 is inverted. If
-  the author still hears the beep, try `value: true`.
+  checked by the author on 2026-12-24: with the setting on, the unit does not
+  beep.

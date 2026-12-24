@@ -183,8 +183,8 @@ Warto wiedzieć:
   SUPLA) wyłącza też sygnał, w tym samym pakiecie (Fresh: bit w DP 123,
   Teta: DP 16). Domyślnie
   wyłączone; wybór jest zapisany w `data/device-settings.json`, a
-  urządzenie raz łączy się ponownie. Sprawdzone na Freshu,
-  jeszcze nie na Tecie: jeśli klimatyzator dalej piszczy, wyłącz opcję. API: `POST
+  urządzenie raz łączy się ponownie. Sprawdzone na
+  Freshu i na Tecie. API: `POST
   /api/v1/devices/{id}/quiet-commands` z `{"enabled": true}` albo `false`.
 - **Wstrzymanie połączenia** (S7 „Ustawienia”, wymaga hasła panelu).
   Klimatyzator Tuya przyjmuje jedno połączenie lokalne naraz; „Wstrzymaj

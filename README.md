@@ -136,7 +136,8 @@ their main writes checked on the unit:
   slider. Anti-mould and gentle wind are panel switches (each can get a
   SUPLA channel in S7). Light, beep, Health and self-cleaning are shown in
   the panel only, and so are the readings: energy use, and marked "not confirmed" the
-  dirty filter and outdoor temperature.
+  dirty filter and outdoor temperature. "Quiet commands" work here too
+  (checked on the unit).
 
 Any other model starts with the `diagnostic-only` profile; the capture wizard in the panel helps you
 describe it (see `docs/user/device-discovery-and-capture.md`).

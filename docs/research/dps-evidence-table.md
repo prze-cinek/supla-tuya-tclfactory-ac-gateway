@@ -341,12 +341,12 @@ eco”). To nie są pomiary na urządzeniu autora: wszystko poniżej to
   (`hidden: true`, `hypothesis`). Decyzja autora (2026-12-21): czujniki
   DP 110, 116, 117 i 119 są w panelu jako kafle do odczytu z etykietą
   „niepotwierdzona” (`local_only`, nadal `hypothesis`, bez kanału SUPLA).
-- `HYPOTHESIS`: DP 16 (dźwięk): `true` = włączony, `false` = wyłączony. Tak
+- `FACT` dla `false` (próba autora 2026-12-24): DP 16 (dźwięk): `true` = włączony, `false` = wyłączony. Tak
   mówią `brokton_brst12`, `morris_wfin35168` i `cooper_hunter` oraz nazwa
   `beep` ze schematu; `qlima_sc7035s` podaje odwrotnie. Odczyty: `true`
   2026-12-18, `false` 2026-12-21. Od 2026-12-22 profil ma `quiet_command` z
   DP 16 = `false` (ustawienie „ciche komendy”, domyślnie wyłączone);
-  `UNVERIFIED`, dopóki autor nie sprawdzi, czy Teta milknie.
+  autor sprawdził, że Teta wtedy nie piszczy.
 - `FACT` dla `9`–`13` (próba autora 2026-12-23), `UNVERIFIED` dla `2`–`4`: DP 31 i 34 mają też położenia: `9`–`13` od góry do dołu i od
   lewej do prawej, `2`–`4` wachlowanie w części zakresu (trzy pliki
   tuya-local tej rodziny zgodnie). Decyzja autora (2026-12-22): `9`–`13` są
