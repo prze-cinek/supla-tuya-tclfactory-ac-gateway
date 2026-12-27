@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 300" width="860" height="300" role="img" aria-label="Pobrania obrazu dzień po dniu">
+<style>
+text { font: 12px system-ui, sans-serif; fill: #52514e }
+.value { font-weight: 600; fill: #0b0b0b }
+.surface { fill: #fcfcfb }
+.grid, .axis { fill: none; stroke: #e1e0d9 }
+.axis { stroke: #c3c2b7 }
+.bar { fill: #2a78d6 }
+.release { fill: #52514e }
+@media (prefers-color-scheme: dark) {
+text { fill: #c3c2b7 }
+.value { fill: #ffffff }
+.surface { fill: #1a1a19 }
+.grid { stroke: #2c2c2a }
+.axis { stroke: #383835 }
+.bar { fill: #3987e5 }
+.release { fill: #c3c2b7 }
+}
+</style>
+<rect class="surface" width="860" height="300" rx="8"/>
+<path class="axis" d="M44 248.0H838"/>
+<text x="36" y="252.0" text-anchor="end">0</text>
+<path class="grid" d="M44 203.2H838"/>
+<text x="36" y="207.2" text-anchor="end">10</text>
+<path class="grid" d="M44 158.4H838"/>
+<text x="36" y="162.4" text-anchor="end">20</text>
+<path class="grid" d="M44 113.6H838"/>
+<text x="36" y="117.6" text-anchor="end">30</text>
+<path class="grid" d="M44 68.8H838"/>
+<text x="36" y="72.8" text-anchor="end">40</text>
+<path class="grid" d="M44 24.0H838"/>
+<text x="36" y="28.0" text-anchor="end">50</text>
+<text x="83.7" y="276" text-anchor="middle">28.11</text>
+<text x="269.0" y="276" text-anchor="middle">05.12</text>
+<text x="454.2" y="276" text-anchor="middle">12.12</text>
+<circle class="release" cx="507.2" cy="257" r="3"/>
+<path class="bar" d="M521.6 248v-0.5q0 -4.0 4.0 -4.0h16.0q4.0 0 4.0 4.0V248z"/>
+<circle class="release" cx="586.6" cy="257" r="3"/>
+<circle class="release" cx="613.0" cy="257" r="3"/>
+<circle class="release" cx="639.5" cy="257" r="3"/>
+<text x="639.5" y="276" text-anchor="middle">19.12</text>
+<circle class="release" cx="666.0" cy="257" r="3"/>
+<circle class="release" cx="692.4" cy="257" r="3"/>
+<path class="bar" d="M706.9 248v-206.6q0 -4.0 4.0 -4.0h16.0q4.0 0 4.0 4.0V248z"/>
+<text class="value" x="718.9" y="31.4" text-anchor="middle">47</text>
+<circle class="release" cx="718.9" cy="257" r="3"/>
+<path class="bar" d="M733.4 248v-130.4q0 -4.0 4.0 -4.0h16.0q4.0 0 4.0 4.0V248z"/>
+<circle class="release" cx="745.4" cy="257" r="3"/>
+<path class="bar" d="M759.8 248v-5.0q0 -4.0 4.0 -4.0h16.0q4.0 0 4.0 4.0V248z"/>
+<text x="824.8" y="276" text-anchor="middle">26.12</text>
+<circle class="release" cx="48" cy="292" r="3"/>
+<text x="57" y="296">dzień z nowym wydaniem</text>
+</svg>
