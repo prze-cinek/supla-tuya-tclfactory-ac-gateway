@@ -8,6 +8,12 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+### Added
+
+- Repository: a daily workflow keeps the downloads of the image per day, with a
+  chart, on the branch `stats` (`tools/download_stats.py`). The gateway does not
+  change.
+
 ### Confirmed on real units (2026-12-24)
 
 - Quiet commands of `AC-like-Teta` (DP 16 = `false`): with the setting on, the

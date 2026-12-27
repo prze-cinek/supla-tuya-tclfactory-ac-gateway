@@ -249,6 +249,12 @@ ponownego rozpatrzenia ADR 0004.
    `ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0` i `:latest` łączą je.
    Potem `tools/prune_images.py` usuwa wszystko poza czterema najnowszymi wydaniami.
    Podsumowanie joba pokazuje digest.
+   `.github/workflows/download-stats.yml` działa niezależnie od wydań: raz
+   dziennie `tools/download_stats.py` dopisuje pobrania z zakończonych dni na
+   gałęzi `stats` (`downloads.csv`, wykres i README; otwórz tę gałąź na
+   GitHubie, żeby je zobaczyć). Sam GitHub pokazuje tylko ostatnie 30 dni.
+   Zadanie można uruchomić ręcznie na stronie Actions; GitHub może je wyłączyć
+   po 60 dniach bez aktywności w repozytorium.
 5. Tylko za pierwszym razem: na GitHubie, w ustawieniach pakietu, zmień
    widoczność pakietu na publiczną (nowy pakiet jest prywatny).
 

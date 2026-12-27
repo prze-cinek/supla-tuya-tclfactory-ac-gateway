@@ -1,0 +1,66 @@
+# Once a day: adds the downloads of the image per day to the branch `stats`
+# (downloads.csv, downloads.svg and a README.md that shows the chart).
+# GitHub shows these numbers only for the last 30 days, so a few failed runs
+# lose nothing. tools/download_stats.py fails when the page looks different.
+# The branch has only these files; main is not changed. A push made with
+# GITHUB_TOKEN starts no other workflow.
+# Every action is pinned to a full commit SHA (tools/check_workflow_pins.py).
+name: download-stats
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: download-stats
+  cancel-in-progress: false
+
+jobs:
+  stats:
+    name: add the finished days to the branch stats
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # push to the branch stats
+    steps:
+      - name: Check out with the release tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Open the branch stats, or start it empty
+        run: |
+          if git show-ref --verify --quiet refs/remotes/origin/stats; then
+            git worktree add -B stats "$RUNNER_TEMP/stats" origin/stats
+          else
+            git worktree add --orphan -b stats "$RUNNER_TEMP/stats"
+          fi
+
+      - name: Read the numbers and draw the chart
+        run: |
+          TZ=UTC git for-each-ref 'refs/tags/v*' \
+            --format='%(refname:short) %(creatordate:short-local)' > "$RUNNER_TEMP/releases.txt"
+          python3 tools/download_stats.py --repository "$GITHUB_REPOSITORY" \
+            --output "$RUNNER_TEMP/stats" --releases "$RUNNER_TEMP/releases.txt"
+
+      - name: Push the branch when something changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "$RUNNER_TEMP/stats"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing new."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -m "stats: downloads up to $(tail -n 1 downloads.csv | cut -d, -f1)"
+          gh auth setup-git
+          git push origin HEAD:refs/heads/stats

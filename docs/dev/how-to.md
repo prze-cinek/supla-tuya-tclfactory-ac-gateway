@@ -239,6 +239,12 @@ version; a breaking change would need ADR 0004 to be revisited.
    `ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0` and `:latest` join them.
    Then `tools/prune_images.py` removes all but the four newest releases.
    The job summary shows the digest.
+   `.github/workflows/download-stats.yml` is separate from releases: once a day
+   `tools/download_stats.py` adds the downloads of the finished days to the
+   branch `stats` (`downloads.csv`, a chart and a README; open the branch on
+   GitHub to see them). GitHub itself shows only the last 30 days. It can be
+   started by hand on the Actions page; GitHub may turn it off after 60 days
+   without activity in the repository.
 5. The first time only: on GitHub, package settings, set the package
    visibility to public (a new package is private).
 
