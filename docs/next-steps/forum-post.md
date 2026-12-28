@@ -53,7 +53,8 @@ bez kluczy i adresów. Na jego podstawie da się zrobić profil nowego modelu.
 - jak bramka działa na Raspberry Pi (obraz jest, ale testowany tylko na serwerze)
 
 To hobbystyczny, nieoficjalny projekt, niezwiązany z SUPLĄ, Tuya ani Rotenso.
-Kod jest otwarty:
+Kod jest otwarty: mój na licencji MIT, a gotowy program łączący się z SUPLĄ na
+GPL, bo używa biblioteki `supla-device`:
 
 - projekt: https://github.com/prze-cinek/supla-tuya-tclfactory-ac-gateway
 - instrukcja krok po kroku: https://github.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/blob/main/docs/user/quickstart.pl.md

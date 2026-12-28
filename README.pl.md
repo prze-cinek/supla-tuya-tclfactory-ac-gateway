@@ -193,6 +193,24 @@ Twojego klimatyzatora przez sieć lokalną. Używasz jej na własne ryzyko;
 oprogramowanie jest bez żadnej gwarancji (zob. `LICENSE`). Nigdy nie
 udostępniaj kluczy lokalnych, pliku `.env` ani kopii katalogu danych.
 
+<!-- section: license -->
+## Licencja
+
+| Część | Licencja |
+|---|---|
+| Kod tego repozytorium: Python, panel, źródła C++ w `supla/` | MIT (`LICENSE`) |
+| Biblioteka `supla-device` (`third_party/supla-device`) | GPL-2.0-or-later |
+| Skompilowany program `supla-gateway`, także w obrazie | w całości GPL-3.0-or-later |
+
+`supla-gateway` jest połączony z `supla-device`, więc GPL obejmuje cały ten
+program. Jest to wersja 3, bo program używa też OpenSSL 3 (Apache-2.0), a tej
+licencji nie da się połączyć z wersją 2. Część w Pythonie to osobny program,
+który rozmawia z nim przez lokalne gniazdo, i pozostaje na licencji MIT.
+
+Kod źródłowy każdego wydanego obrazu to to repozytorium pod tagiem `vX.Y.Z`,
+z submodułami w przypiętych tam commitach. Pozostałe składniki:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); teksty licencji: `LICENSES/`.
+
 <!-- section: guides -->
 ## Instrukcje
 

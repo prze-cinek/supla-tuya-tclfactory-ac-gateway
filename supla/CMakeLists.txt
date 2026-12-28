@@ -53,7 +53,7 @@ target_link_libraries(suplalinuxlib PUBLIC supladevicelib)
 target_link_libraries(supladevicelib INTERFACE suplalinuxlib)
 set_property(TARGET supladevicelib PROPERTY LINK_INTERFACE_MULTIPLICITY 3)
 
-# Gateway code (MIT), everything except main.cc, so the tests can link it.
+# Gateway code (MIT; the linked program is GPL-3.0-or-later, see README), everything except main.cc, so the tests can link it.
 add_library(gateway_core STATIC
   src/app.cc
   src/bridge_client.cc

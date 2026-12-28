@@ -195,7 +195,7 @@ ponownego rozpatrzenia ADR 0004.
    z locka, licencją SPDX i źródłem; `tools/check_notices.py` (w
    `make deps`) bez niego zawodzi. Dla nowej licencji dodaj jej tekst do
    `LICENSES/` i sprawdź `docs/research/licensing.md` (binarka SUPLA przy
-   rozpowszechnianiu podlega GPL).
+   rozpowszechnianiu podlega GPL-3.0-or-later).
 3. **Obraz.** Pakiety działania są w `/app/`, które lista dozwolonych plików
    już obejmuje. Plik w innym miejscu wymaga linii w
    `tools/image-allowlist.txt`; `tools/check_image_files.py` (w `make image`)

@@ -112,6 +112,12 @@ frozenlist, multidict, propcache and yarl (`Apache-2.0.txt`), PyJWT
 |---|---|---|---|
 | googletest | v1.18.0 (063de7e9578f82b369302001269680b4b1553359) | BSD-3-Clause, Copyright 2008 Google Inc. | https://github.com/google/googletest (git submodule `third_party/googletest`) |
 
+The program `supla-gateway` is linked with the components of the first table
+and with OpenSSL 3, so it is distributed as a whole under GPL-3.0-or-later
+(`LICENSES/GPL-3.0-or-later.txt`); supla-device itself is GPL-2.0-or-later
+(`LICENSES/GPL-2.0-or-later.txt`). Its source is this repository at the tag of
+the release, with the submodules pinned there.
+
 supla-device declares nlohmann/json, cxxopts and MQTT-C with `FetchContent`.
 The build gives CMake the pinned submodules above through
 `FETCHCONTENT_SOURCE_DIR_<NAME>` with `FETCHCONTENT_FULLY_DISCONNECTED=ON`, so

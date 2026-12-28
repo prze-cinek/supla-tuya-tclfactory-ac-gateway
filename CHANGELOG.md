@@ -14,6 +14,13 @@ SUPLA channels change and how to roll back.
   chart, on the branch `stats` (`tools/download_stats.py`). The gateway does not
   change.
 
+### Changed
+
+- Licences: the README, `LICENSE` and the image label now say that the compiled
+  `supla-gateway` is GPL-3.0-or-later as a whole (`supla-device` linked with
+  OpenSSL 3), while the code of this repository stays MIT. The text of GPL-3.0
+  is in `LICENSES/` and in the image.
+
 ### Confirmed on real units (2026-12-24)
 
 - Quiet commands of `AC-like-Teta` (DP 16 = `false`): with the setting on, the

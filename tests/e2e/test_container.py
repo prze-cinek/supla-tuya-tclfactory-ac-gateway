@@ -1159,7 +1159,7 @@ else:
 def test_22_image_labels_and_licence_texts() -> None:
     """U8 M4: OCI labels from make image and the licence texts beside the binaries."""
     labels = json.loads(docker("image", "inspect", "--format", "{{json .Config.Labels}}", IMAGE))
-    assert labels["org.opencontainers.image.licenses"] == "MIT AND GPL-2.0-or-later"
+    assert labels["org.opencontainers.image.licenses"] == "MIT AND GPL-3.0-or-later"
     version = labels["org.opencontainers.image.version"]
     assert re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?", version)
     assert re.fullmatch(r"[0-9a-f]{40}", labels["org.opencontainers.image.revision"])
@@ -1170,7 +1170,13 @@ def test_22_image_labels_and_licence_texts() -> None:
         "run", "--rm", "--entrypoint", "/bin/sh", IMAGE, "-c",
         "cd /usr/share/doc/supla-tuya-gateway && ls LICENSE THIRD_PARTY_NOTICES.md LICENSES",
     )  # fmt: skip
-    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "GPL-2.0-or-later.txt", "MIT.txt"):
+    for name in (
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md",
+        "GPL-2.0-or-later.txt",
+        "GPL-3.0-or-later.txt",
+        "MIT.txt",
+    ):
         assert name in listing.split(), listing
 
 

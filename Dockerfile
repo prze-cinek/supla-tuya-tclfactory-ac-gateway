@@ -79,7 +79,8 @@ RUN cd /usr/local/lib/python3.12 \
       importlib/metadata importlib/resources json logging re sqlite3 urllib
 COPY --from=builder-python /app /app
 COPY --from=builder-cpp /build/supla-gateway /opt/gateway/bin/supla-gateway
-# Licence texts travel with the binaries (GPL-2.0-or-later of supla-device, U8 M4).
+# Licence texts travel with the binaries (U8 M4). supla-gateway as a whole is
+# GPL-3.0-or-later: supla-device (GPL-2.0-or-later) linked with OpenSSL 3 (Apache-2.0).
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/supla-tuya-gateway/
 COPY LICENSES /usr/share/doc/supla-tuya-gateway/LICENSES
 ENV PATH=/app/.venv/bin:/usr/local/bin:/usr/bin:/bin \
@@ -106,7 +107,7 @@ ARG BUILD_DATE=1970-01-01T00:00:00Z
 ARG SOURCE_URL=
 LABEL org.opencontainers.image.title="supla-tuya-gateway" \
       org.opencontainers.image.description="Local SUPLA gateway for Tuya air conditioners" \
-      org.opencontainers.image.licenses="MIT AND GPL-2.0-or-later" \
+      org.opencontainers.image.licenses="MIT AND GPL-3.0-or-later" \
       org.opencontainers.image.version="${RELEASE_VERSION}" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.created="${BUILD_DATE}" \

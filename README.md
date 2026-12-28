@@ -188,6 +188,24 @@ local network. Use it at your own risk; the software comes without any
 warranty (see `LICENSE`). Never share your local keys, `.env` or backups of
 the data folder.
 
+<!-- section: license -->
+## License
+
+| Part | License |
+|---|---|
+| Code of this repository: Python, panel, C++ sources in `supla/` | MIT (`LICENSE`) |
+| The `supla-device` library (`third_party/supla-device`) | GPL-2.0-or-later |
+| The compiled program `supla-gateway`, also in the image | GPL-3.0-or-later as a whole |
+
+`supla-gateway` is linked with `supla-device`, so the GPL covers the whole
+program. It is version 3 because the program also uses OpenSSL 3 (Apache-2.0),
+which does not go with version 2. The Python part is a separate program that
+talks to it over a local socket, and stays under MIT.
+
+The source of every released image is this repository at the tag `vX.Y.Z`, with
+the submodules at the commits pinned there. Other components:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); license texts: `LICENSES/`.
+
 <!-- section: guides -->
 ## Guides
 

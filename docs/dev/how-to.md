@@ -187,7 +187,7 @@ version; a breaking change would need ADR 0004 to be revisited.
    version, the SPDX license and the source; `tools/check_notices.py` (in
    `make deps`) fails without it. For a new license, add its text to
    `LICENSES/` and check `docs/research/licensing.md` (the SUPLA binary is
-   GPL when distributed).
+   GPL-3.0-or-later when distributed).
 3. **Image.** Runtime packages live under `/app/`, which the allow-list
    already covers. A file anywhere else needs a line in
    `tools/image-allowlist.txt`; `tools/check_image_files.py` (in

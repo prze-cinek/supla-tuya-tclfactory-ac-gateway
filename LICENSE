@@ -20,6 +20,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-This license covers the original code of this repository only. Third-party
-components (for example the supla-device library in third_party/) keep their
-own licenses; see THIRD_PARTY_NOTICES.md and docs/research/licensing.md.
+This license covers the original code of this repository only, including the
+C++ sources in supla/. Third-party components keep their own licenses; see
+THIRD_PARTY_NOTICES.md.
+
+The compiled program supla-gateway, also inside the container image, is linked
+with the supla-device library (GPL-2.0-or-later) and with OpenSSL 3
+(Apache-2.0). That program as a whole is distributed under the GNU General
+Public License, version 3 or later (LICENSES/GPL-3.0-or-later.txt).

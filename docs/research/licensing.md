@@ -6,13 +6,14 @@
 > prawnika.
 
 Etykiety: `FACT` (ze źródłem), `UNVERIFIED`, `HYPOTHESIS`,
-`REQUIRES_PHYSICAL_DEVICE`. Stan na 2026-12-10.
+`REQUIRES_PHYSICAL_DEVICE`. Stan na 2026-12-10, sekcje 1, 3–5 i 9
+przejrzane 2026-12-28 (obraz jest publiczny na ghcr.io).
 
 ## 1. Kod własny
 
 | # | Twierdzenie | Etykieta | Źródło |
 |---|---|---|---|
-| 1.1 | Kod własny repozytorium (Python w `gateway/`, `tools/`, `tests/` i przyszły kod C++ w `supla/`) jest na licencji MIT. | FACT | `LICENSE` |
+| 1.1 | Kod własny repozytorium (Python w `gateway/`, `tools/`, `tests/` i pliki C++ w `supla/`) jest na licencji MIT. | FACT | `LICENSE` |
 | 1.2 | MIT nie obejmuje komponentów zewnętrznych (np. submodułu `third_party/supla-device`); każdy zachowuje własną licencję. | FACT | `LICENSE`, ostatni akapit; `THIRD_PARTY_NOTICES.md` |
 | 1.3 | Projektu nie deklarujemy w całości jako MIT: binarka procesu SUPLA i obraz Docker podlegają też licencjom zależności (sekcje 2 i 5). | FACT | wniosek z sekcji 2 i 5; wymóg z opisu projektu („Nie deklaruj całego projektu automatycznie jako MIT”) |
 
@@ -33,8 +34,8 @@ Etykiety: `FACT` (ze źródłem), `UNVERIFIED`, `HYPOTHESIS`,
 |---|---|---|---|
 | 3.1 | Binarka powstaje przez statyczne połączenie kodu własnego (MIT) z `supla-device` (GPL). Takie połączenie jest utworem zależnym od `supla-device`, więc całą binarkę rozpowszechnia się na warunkach GPL. MIT jest zgodna z GPL, więc kod własny może być jej częścią. | HYPOTHESIS | ogólnie przyjęta interpretacja GPL (FSF GPL FAQ, „linking”); nie porada prawna |
 | 3.2 | Kto rozpowszechnia binarkę (także w obrazie Docker), musi udostępnić odpowiadający jej kod źródłowy: kod `supla/`, submoduł na przypiętym SHA, skrypty budowy (`CMakeLists.txt`, `Dockerfile`) i wersje zależności z `FetchContent`. | HYPOTHESIS | GPL-2.0, sekcja 3; nie porada prawna |
-| 3.3 | Publiczne repozytorium GitHub z tagiem wersji, submodułem przypiętym do SHA i `Dockerfile` jest praktycznym sposobem spełnienia 3.2 dla obrazu z tym samym tagiem. | HYPOTHESIS | GPL-2.0 sekcja 3 wymaga dołączenia źródeł albo pisemnej oferty; GPL-3.0 sekcja 6(d) dopuszcza dostęp do źródeł z serwera. Wybór drogi przy publikacji (po U8). |
-| 3.4 | Dopóki obraz jest tylko lokalny (bez rejestru, `team.md` → Deployment), nie ma rozpowszechniania i obowiązki z 3.2 nie powstają. | HYPOTHESIS | GPL-2.0, sekcja 0 (obowiązki dotyczą kopiowania i rozpowszechniania); nie porada prawna |
+| 3.3 | Publiczne repozytorium GitHub z tagiem wersji, submodułem przypiętym do SHA i `Dockerfile` jest praktycznym sposobem spełnienia 3.2 dla obrazu z tym samym tagiem. | HYPOTHESIS | GPL-2.0 sekcja 3 wymaga dołączenia źródeł albo pisemnej oferty; GPL-3.0 sekcja 6(d) dopuszcza dostęp do źródeł z serwera. Tak działamy od pierwszego publicznego obrazu: tag `vX.Y.Z` jest chroniony przed zmianą i usunięciem, a etykiety obrazu podają adres repozytorium i commit. |
+| 3.4 | Obraz jest publiczny na ghcr.io, więc obowiązki z 3.2 obowiązują. Obraz zbudowany tylko dla siebie ich nie tworzy. | HYPOTHESIS | GPL-2.0, sekcja 0 (obowiązki dotyczą kopiowania i rozpowszechniania); nie porada prawna |
 
 ## 4. OpenSSL a GPL
 
@@ -42,7 +43,7 @@ Etykiety: `FACT` (ze źródłem), `UNVERIFIED`, `HYPOTHESIS`,
 |---|---|---|---|
 | 4.1 | OpenSSL od wersji 3.0 jest na Apache-2.0. | FACT | GitHub API `openssl/openssl`; https://www.openssl.org/source/license.html |
 | 4.2 | FSF uznaje Apache-2.0 za zgodną z GPL-3.0, ale nie z GPL-2.0-only. | FACT | https://www.gnu.org/licenses/license-list.html#apache2 |
-| 4.3 | Binarka z `supla-device` (GPL-2.0-or-later) i OpenSSL 3 może być rozpowszechniana na GPL-3.0, co rozwiązuje konflikt z 4.2. Gdyby kod był tylko GPL-2.0, trzeba by polegać na wyjątku dla bibliotek systemowych albo poprosić o wyjątek. | HYPOTHESIS | wniosek z 2.4, 4.1, 4.2; nie porada prawna |
+| 4.3 | Binarka z `supla-device` (GPL-2.0-or-later) i OpenSSL 3 jest rozpowszechniana na GPL-3.0-or-later (decyzja 2026-12-28; README, `LICENSE`, etykieta obrazu), co rozwiązuje konflikt z 4.2. Gdyby kod był tylko GPL-2.0, trzeba by polegać na wyjątku dla bibliotek systemowych albo poprosić o wyjątek. | HYPOTHESIS | wniosek z 2.4, 4.1, 4.2; nie porada prawna |
 | 4.4 | Biblioteki systemowe Debiana linkowane dynamicznie (`libssl3`, `libyaml-cpp`) mogą podlegać wyjątkowi GPL dla „system libraries”, jeśli nie są rozpowszechniane razem z binarką. W obrazie Docker są rozpowszechniane razem, więc ten wyjątek prawdopodobnie nie ma zastosowania. | HYPOTHESIS | GPL-2.0 sekcja 3, ostatni akapit; nie porada prawna |
 
 ## 5. Obraz Docker
@@ -53,7 +54,7 @@ Etykiety: `FACT` (ze źródłem), `UNVERIFIED`, `HYPOTHESIS`,
 | 5.2 | Pakiety Debiana mają różne licencje (m.in. GPL, LGPL, BSD, MIT); informacje są w `/usr/share/doc/<pakiet>/copyright` w obrazie, a źródła w archiwum Debiana. | FACT | Debian Policy Manual, rozdział 12.5 („Copyright information”) |
 | 5.3 | Obraz zawiera trzy rodzaje komponentów: pakiety Debiana, środowisko Pythona z zależnościami z `uv.lock` oraz binarkę `supla-gateway` (sekcja 3). Obraz jako całość jest zbiorem („aggregate”) programów, a nie jednym utworem. | HYPOTHESIS | FSF GPL FAQ („mere aggregation”); nie porada prawna |
 | 5.4 | Proces Pythona (`gateway run`, MIT) i proces SUPLA (GPL) to osobne programy komunikujące się przez Unix Domain Socket i JSON Lines (C3). Taka komunikacja zwykle nie czyni programu Pythona utworem zależnym od GPL, więc kod Pythona może pozostać na MIT. | HYPOTHESIS | FSF GPL FAQ („communicate at arm's length”, „pipes, sockets”); nie porada prawna |
-| 5.5 | Przy publikacji obrazu (po U8) `THIRD_PARTY_NOTICES.md` i teksty z `LICENSES/` powinny trafić do obrazu (np. `/usr/share/doc/gateway/`). Wymaga to rozszerzenia `tools/image-allowlist.txt`. | HYPOTHESIS | wniosek z 3.2; decyzja przy publikacji |
+| 5.5 | `LICENSE`, `THIRD_PARTY_NOTICES.md` i teksty z `LICENSES/` są w obrazie w `/usr/share/doc/supla-tuya-gateway/`. | FACT | `Dockerfile`; `tests/e2e/test_container.py` |
 
 ## 6. TinyTuya
 
@@ -81,7 +82,8 @@ Etykiety: `FACT` (ze źródłem), `UNVERIFIED`, `HYPOTHESIS`,
 
 ## 9. Teksty licencji
 
-`LICENSES/` zawiera teksty licencji komponentów, które trafią do binarki albo
-obrazu: `GPL-2.0-or-later.txt` (z `supla-device`), `MIT.txt` (kod własny i
-zależności MIT), `PSF-2.0.txt` (`typing-extensions`). Teksty Apache-2.0
-(OpenSSL) i BSD-3-Clause dochodzą w części B razem z budową obrazu.
+`LICENSES/` zawiera teksty licencji komponentów binarki i obrazu:
+`GPL-3.0-or-later.txt` (binarka `supla-gateway` jako całość),
+`GPL-2.0-or-later.txt` (z `supla-device`), `MIT.txt` (kod własny i zależności
+MIT), `Apache-2.0.txt` (OpenSSL i pakiety Pythona) oraz teksty pozostałych
+pakietów, wymienione w `THIRD_PARTY_NOTICES.md`.
