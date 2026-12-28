@@ -485,11 +485,13 @@ def test_release_workflow_permissions_are_minimal() -> None:
     workflow = _release_workflow()
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
-    assert set(jobs) == {"checks", "version", "image", "publish", "cleanup"}
+    assert set(jobs) == {"checks", "version", "image", "publish", "source", "cleanup"}
     assert jobs["checks"]["permissions"] == {"contents": "read", "actions": "write"}
     assert "permissions" not in jobs["version"]
     for name in ("image", "publish"):
         assert jobs[name]["permissions"] == {"contents": "read", "packages": "write"}
+    # Only the job that creates the release on GitHub may write to the repository.
+    assert jobs["source"]["permissions"] == {"contents": "write"}
     for name in ("version", "image"):
         checkout = jobs[name]["steps"][0]
         assert checkout["uses"].startswith("actions/checkout@")

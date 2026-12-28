@@ -237,7 +237,9 @@ version; a breaking change would need ADR 0004 to be revisited.
    without cache on a runner of that architecture, tested with `make e2e`
    and pushed as `:0.1.0-amd64` and `:0.1.0-arm64`. When both passed,
    `ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway:0.1.0` and `:latest` join them.
-   Then `tools/prune_images.py` removes all but the four newest releases.
+   Then `tools/prune_images.py` removes all but the four newest releases, and
+   `tools/release_source.py` packs the source with the submodules; the job
+   `source` adds it, with the changelog section, to the release on GitHub.
    The job summary shows the digest.
    `.github/workflows/download-stats.yml` is separate from releases: once a day
    `tools/download_stats.py` adds the downloads of the finished days to the

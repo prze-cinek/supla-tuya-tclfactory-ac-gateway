@@ -10,6 +10,8 @@ SUPLA channels change and how to roll back.
 
 ### Added
 
+- Releases: the release on GitHub has the full source of the image as one file,
+  with the submodules, and the changelog section (`tools/release_source.py`).
 - Repository: a daily workflow keeps the downloads of the image per day, with a
   chart, on the branch `stats` (`tools/download_stats.py`). The gateway does not
   change.

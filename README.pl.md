@@ -208,7 +208,10 @@ licencji nie da się połączyć z wersją 2. Część w Pythonie to osobny prog
 który rozmawia z nim przez lokalne gniazdo, i pozostaje na licencji MIT.
 
 Kod źródłowy każdego wydanego obrazu to to repozytorium pod tagiem `vX.Y.Z`,
-z submodułami w przypiętych tam commitach. Pozostałe składniki:
+z submodułami w przypiętych tam commitach. Od 0.1.36 jest też w
+[wydaniu](https://github.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/releases)
+jako jeden plik, `supla-tuya-gateway-X.Y.Z-source.tar.gz` (pliki „Source code”
+tworzone przez GitHuba nie zawierają submodułów). Pozostałe składniki:
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); teksty licencji: `LICENSES/`.
 
 <!-- section: guides -->

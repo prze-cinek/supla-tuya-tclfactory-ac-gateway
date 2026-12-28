@@ -116,7 +116,13 @@ The program `supla-gateway` is linked with the components of the first table
 and with OpenSSL 3, so it is distributed as a whole under GPL-3.0-or-later
 (`LICENSES/GPL-3.0-or-later.txt`); supla-device itself is GPL-2.0-or-later
 (`LICENSES/GPL-2.0-or-later.txt`). Its source is this repository at the tag of
-the release, with the submodules pinned there.
+the release, with the submodules pinned there; the release on GitHub has the
+same source as one file, `supla-tuya-gateway-X.Y.Z-source.tar.gz`.
+
+The image also contains unchanged Debian 12 packages, some under the GPL or
+LGPL. Their licenses are in `/usr/share/doc/<package>/copyright` in the image;
+`dpkg -l` lists the exact versions, whose source is at
+https://snapshot.debian.org/.
 
 supla-device declares nlohmann/json, cxxopts and MQTT-C with `FetchContent`.
 The build gives CMake the pinned submodules above through

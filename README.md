@@ -203,7 +203,10 @@ which does not go with version 2. The Python part is a separate program that
 talks to it over a local socket, and stays under MIT.
 
 The source of every released image is this repository at the tag `vX.Y.Z`, with
-the submodules at the commits pinned there. Other components:
+the submodules at the commits pinned there. From 0.1.36 on, the
+[release](https://github.com/prze-cinek/supla-tuya-tclfactory-ac-gateway/releases)
+also has it as one file, `supla-tuya-gateway-X.Y.Z-source.tar.gz` (the "Source
+code" files made by GitHub lack the submodules). Other components:
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); license texts: `LICENSES/`.
 
 <!-- section: guides -->
