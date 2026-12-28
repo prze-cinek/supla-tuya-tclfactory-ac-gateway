@@ -22,7 +22,7 @@ PANEL_BROWSER_WS_PORT ?= 3711
 
 UV ?= uv
 PY := $(UV) run --locked python
-CPP_SOURCES := $(shell find supla/src supla/tests -type f \( -name '*.h' -o -name '*.cc' \) 2>/dev/null)
+CPP_SOURCES := $(shell find supla/src supla/tests supla/probe -type f \( -name '*.h' -o -name '*.cc' \) 2>/dev/null)
 CPP_BUILD_DIR := build/supla
 AUDIT_DIR := build/audit
 HOST_UID := $(shell id -u)
@@ -33,7 +33,7 @@ HOST_GID := $(shell id -g)
 # versions. The stage needs no build context, so it is built from stdin.
 CPP_DEV_IMAGE := gateway-cpp-dev:local
 CPP_RUN := docker run --rm --user $(HOST_UID):$(HOST_GID) -v "$(CURDIR)":/src -w /src $(CPP_DEV_IMAGE)
-CPP_CONFIGURE := cmake -S supla -B $(CPP_BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGATEWAY_COVERAGE=ON
+CPP_CONFIGURE := cmake -S supla -B $(CPP_BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGATEWAY_COVERAGE=ON -DGATEWAY_BUILD_PROBE=ON
 CPP_BUILD := cmake --build $(CPP_BUILD_DIR) --target u1_tests u5_tests u6_tests supla-gateway
 NODE_RUN := docker run --rm --user $(HOST_UID):$(HOST_GID) -e HOME=/tmp \
   -e npm_config_cache=/tmp/.npm -e npm_config_update_notifier=false \
@@ -64,7 +64,7 @@ DIAGNOSTICS_EXPORT_DIR ?= build/diagnostics
         lint-cpp typecheck deps secrets audit test \
         cov-python cov-cpp test-slow cpp-dev-image image image-export e2e e2e-cloud resources \
         resources-quick backup-data restore-data diagnostics-export panel-ci-deps panel-js \
-        panel-browser
+        panel-browser suplan-probe
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -306,6 +306,10 @@ e2e: ## Step 9: end-to-end test in the container (fake transport, no SUPLA Cloud
 
 e2e-cloud: ## Manual end-to-end test against SUPLA Cloud with the author's .env (not in make check)
 	$(PY) tools/e2e_cloud.py
+
+suplan-probe: ## SupLAN test device: ROLE=reader CHANNEL=<id> [VIA=lan|server], or ROLE=source
+	$(PY) -m tools.suplan_probe --role "$(ROLE)" $(if $(CHANNEL),--channel "$(CHANNEL)") \
+	  $(if $(VIA),--via "$(VIA)") $(if $(ENV_FILE),--env-file "$(ENV_FILE)")
 
 resources-quick: ## Step 10: 8 simulated devices, 60 s windows, panel A/B with 2 SSE clients (report)
 	$(PY) tools/measure_resources.py --quick --panel-ab --image gateway:$(GATEWAY_IMAGE_TAG)

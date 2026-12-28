@@ -80,6 +80,14 @@ bool SuplaDevicePlatform::Begin(const Identity& identity, const std::string& ser
                            kSuplaProtocolVersion);
 }
 
+// The library opens every connection with the version set here.
+void SuplaDevicePlatform::UseLegacyProtocol() {
+  if (auto* srpc = SuplaDevice.getSrpcLayer(); srpc != nullptr) {
+    srpc->setVersion(kSuplaLegacyProtocolVersion);
+  }
+  SuplaDevice.status(STATUS_SERVER_DISCONNECTED, "Not connected to Supla server");
+}
+
 void SuplaDevicePlatform::Iterate() { SuplaDevice.iterate(); }
 
 int SuplaDevicePlatform::Status() { return SuplaDevice.getCurrentStatus(); }

@@ -24,6 +24,7 @@ constexpr int kStatusNetworkDisconnected = 8;
 constexpr int kStatusRegisterInProgress = 10;
 constexpr int kStatusRegisteredAndReady = 17;
 constexpr int kStatusTemporarilyUnavailable = 21;
+constexpr int kStatusProtocolVersionError = 24;
 constexpr int kStatusBadCredentials = 25;
 constexpr int kStatusChannelConflict = 27;
 constexpr int kStatusDeviceIsDisabled = 28;
@@ -206,6 +207,7 @@ void GatewayApp::Iterate(std::uint64_t now_ms) {
     if (platform_->TakeUpdateQuestion() && !bridge_.Send(CheckUpdateMessage())) {
       platform_->AnswerUpdate({"error", "", ""});
     }
+    CheckProtocolVersion();
     const CloudStatus status = WithConflict(StatusFromCode(platform_->Status()));
     if (status.registration != "registered") {
       for (auto& [id, device] : devices_) {
@@ -229,6 +231,17 @@ void GatewayApp::Iterate(std::uint64_t now_ms) {
     SendSchedules(now_ms);
   }
   TickChannelSet(now_ms);
+}
+
+void GatewayApp::CheckProtocolVersion() {
+  if (legacy_protocol_ || platform_->Status() != kStatusProtocolVersionError) {
+    return;
+  }
+  legacy_protocol_ = true;
+  Log(Level::kWarning, kModule,
+      "SUPLA server refused protocol " + std::to_string(kSuplaProtocolVersion) +
+          ", connecting again with protocol " + std::to_string(kSuplaLegacyProtocolVersion));
+  platform_->UseLegacyProtocol();
 }
 
 void GatewayApp::SendSchedules(std::uint64_t now_ms) {

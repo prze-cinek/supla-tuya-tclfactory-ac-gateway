@@ -29,6 +29,7 @@ class SuplaDevicePlatform : public SuplaPlatform {
   void AnswerUpdate(const UpdateAnswer& answer) override;
   bool Begin(const Identity& identity, const std::string& server,
              const std::string& email) override;
+  void UseLegacyProtocol() override;
   void Iterate() override;
   int Status() override;
   void SendSubdeviceDetails(std::uint8_t subdevice_id, const std::string& name,

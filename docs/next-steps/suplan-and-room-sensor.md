@@ -1,7 +1,7 @@
 # Termometr z pokoju i SupLAN: klimatyzator dogrzewa pomieszczenie
 
-Notatka na później, stan na 2026-12-22 (bramka 0.1.29, `supla-device`
-v26.12). Nic z tego nie jest zaimplementowane.
+Stan na 2026-12-28 (bramka 0.1.37, `supla-device` v26.12). W bramce nic z tego
+nie jest zaimplementowane. Jest osobny program do próby odczytu (rozdział 6).
 
 **Cel autora:** inny termometr mówi klimatyzatorowi „grzej” albo „nie grzej”,
 zależnie od swoich odczytów. Czujnik klimatyzatora o tym nie decyduje.
@@ -154,8 +154,8 @@ pełnych stopniach, więc dokładność to około 1 °C.
 | REST API SUPLA Cloud | dziś | nie | token daje szerszy dostęp niż potrzeba |
 | Lokalny MQTT (np. Zigbee2MQTT) | dziś | tak | dobre, jeśli w domu jest już broker |
 | Czujnik drugiego klimatyzatora w tej bramce | dziś | tak | gotowe dane, ale sensowne tylko w tym samym pomieszczeniu |
-| Server Stream (protokół 30) | po wydaniu serwera | nie | działa też z czujnikiem bez SupLAN |
-| **SupLAN D2D** (protokół 30) | po wydaniu serwera | tak | docelowo; termometr też musi mieć SupLAN |
+| Server Stream (protokół 30) | serwer wydany, do próby | nie | działa też z czujnikiem bez SupLAN |
+| **SupLAN D2D** (protokół 30) | serwer wydany, do próby | tak | docelowo; termometr też musi mieć SupLAN |
 
 ### Link bezpośredni (propozycja na pierwszy etap)
 
@@ -179,12 +179,12 @@ Sprawdzone w kodzie `supla-cloud` v26.11.02, nie na prawdziwym koncie:
 SupLAN pozwala urządzeniom SUPLA czytać i sterować sobie nawzajem w sieci
 lokalnej, także bez internetu, po jednorazowym nadaniu uprawnień przez serwer.
 
-| Element | Stan na 2026-12-22 |
+| Element | Stan na 2026-12-28 |
 |---|---|
 | `supla-device` v26.12 | jest, też na Linuksie; domyślnie wyłączony, eksperymentalny, format może się zmienić |
-| Nasza bramka | protokół 27 (`kSuplaProtocolVersion`); SupLAN wymaga 30 i połączenia TLS |
-| `supla-core` (serwer) | wydanie v26.11.01 ma protokół 29 |
-| `supla-cloud` | wydanie v26.11.02 bez SupLAN; prace na gałęzi rozwojowej od grudnia 2026 |
+| Nasza bramka | od 0.1.37 protokół 30 (`kSuplaProtocolVersion`), z powrotem do 27 dla starszych serwerów; SupLAN w niej wyłączony |
+| `supla-core` (serwer) | v26.12 z 2026-12-24 ma protokół 30 i SupLAN; serwer autora zgłasza już protokół 30 |
+| `supla-cloud` | v26.12 z 2026-12-27 ma ekran zgód na dostęp do kanałów; `UNVERIFIED`, czy konto autora już go ma |
 | Aplikacja na Androida | w kodzie nie ma śladu SupLAN, więc telefon nadal potrzebuje serwera |
 
 Co dałby bramce:
@@ -203,21 +203,59 @@ Do sprawdzenia przy wdrożeniu:
    zapasowa. To sekrety.
 3. Czy polecenie z sieci lokalnej przechodzi przez `GatewayHvac` i te same
    kontrole w rdzeniu co polecenie z chmury (zakres, potwierdzenie zapisu).
-4. Wpływ protokołu 28–30 na istniejące kanały: rejestracja, harmonogram,
-   odliczanie. Najpierw na osobnym koncie testowym albo z kopią danych.
+4. Wpływ protokołu 28–30 na istniejące kanały. `FACT` (kod biblioteki i
+   serwera v26.12): dla naszych rodzajów kanałów nie ma osobnych gałęzi, a bez
+   stosu SupLAN serwer nie nadaje tożsamości. `UNVERIFIED` na prawdziwym koncie:
+   rejestracja, harmonogram, odliczanie.
 5. Sieć: UDP 2016 i multicast. Kontener ma już `network_mode: host`; zapora
    NAS-a i osobne sieci Wi-Fi mogą blokować wykrywanie.
 6. Drugie urządzenie z SupLAN do testów, np. ESP32 z przykładem
    `examples/esp/SupLanRemoteThermometer`.
 
-## 6. Kolejność prac
+## 6. Próba odczytu bez zmian w bramce
+
+`supla/probe/` to osobny program próbny. Rejestruje się w SUPLI jako
+**osobne urządzenie** z własną tożsamością, więc próba nie dotyka kanałów
+bramki. Nie ma go w obrazie Dockera.
+
+| Rola | Co robi |
+|---|---|
+| `reader` | prosi o prawo odczytu termometru, wypisuje zgodę i odczyty, a wartość pokazuje też na swoim kanale |
+| `source` | termometr ze zmyśloną temperaturą od 20 do 22 °C; do próby bez drugiego urządzenia z SupLAN |
+
+Przed próbą włącz w SUPLA Cloud dodawanie nowych urządzeń. Numer kanału
+(`CHANNEL`) to identyfikator termometru z Cloud, nie numer kanału w urządzeniu.
+E-mail i serwer program bierze z pliku `ENV_FILE` (domyślnie `.env`).
+
+1. **Przez serwer**, działa z każdym termometrem i z dowolnego komputera:
+   `make suplan-probe ROLE=reader CHANNEL=12345 VIA=server`
+2. Gdy program napisze „czeka na zgodę”, zatwierdź ją w Cloud.
+3. **W sieci lokalnej**, termometr musi mieć SupLAN:
+   `make suplan-probe ROLE=reader CHANNEL=12345`
+4. Gdy takiego termometru nie ma: w drugim terminalu
+   `make suplan-probe ROLE=source`, a w `CHANNEL` numer jego kanału.
+
+Ograniczenia: WSL w trybie NAT jest odcięty od multicastu z sieci domowej.
+Punkt 3 z prawdziwym termometrem trzeba uruchomić na komputerze z Linuksem albo
+na NAS-ie. Punkt 4 mieści się na jednym komputerze.
+
+Wynik do zapisania: czy zgoda pojawia się w Cloud, po jakim czasie przychodzi
+odczyt i czy trwa po odłączeniu internetu.
+Po próbie usuń oba urządzenia „SupLAN probe” w Cloud i katalog
+`build/suplan-probe/` (są w nim tożsamość i klucze, czyli sekrety).
+
+`FACT` (sprawdzone 2026-12-28 bez konta): program buduje się, uruchamia stos
+SupLAN na Linuksie z protokołem 30 i otwiera UDP z multicastem.
+`UNVERIFIED`: rejestracja, zgoda i odczyt na prawdziwym koncie.
+
+## 7. Kolejność prac
 
 | Etap | Zakres | Warunek startu |
 |---|---|---|
 | **0. Reakcje w SUPLI** | rozdział 2, bez kodu | termometr w SUPLI |
 | **A. Pomiar** | bez zapisu: panel pokazuje temperaturę z pokoju i to, co termostat by zrobił | etap 0 się sprawdził, ale nie wystarcza |
 | **B. Termostat w bramce** | rozdział 3, tylko grzanie | kilka dni etapu A z sensownymi decyzjami |
-| **C. SupLAN jako źródło** | protokół 30, odczyt termometru w sieci lokalnej | wydany serwer i Cloud z protokołem 30 |
+| **C. SupLAN jako źródło** | protokół 30, odczyt termometru w sieci lokalnej | udana próba z rozdziału 6 |
 | **D. SupLAN: sterowanie** | klimatyzator udostępniony innym urządzeniom | etap C działa stabilnie |
 
 Etap B jest gotowy, gdy:
@@ -229,19 +267,12 @@ Etap B jest gotowy, gdy:
 - po restarcie w trakcie grzania i w trakcie czekania stan jest ten sam;
 - na prawdziwym urządzeniu zachowany jest najkrótszy czas grzania i postoju.
 
-## 7. Jak wrócić do tematu
+## 8. Jak wrócić do tematu
 
-Najpierw sprawdź, czy serwer SUPLA ma już protokół 30:
-
-```bash
-gh api repos/SUPLA/supla-core/contents/supla-common/proto.h --jq .content | base64 -d | grep "define SUPLA_PROTO_VERSION "
-```
-
-Potem przejrzyj wydania [supla-core](https://github.com/SUPLA/supla-core/releases)
+Najpierw zrób próbę z rozdziału 6. Potem przejrzyj wydania [supla-core](https://github.com/SUPLA/supla-core/releases)
 i [supla-cloud](https://github.com/SUPLA/supla-cloud/releases) oraz listę zmian
 [supla-device](https://github.com/SUPLA/supla-device/blob/main/CHANGELOG.md):
-czy SupLAN nadal jest oznaczony jako eksperymentalny. Kod na gałęzi głównej to
-jeszcze nie wdrożony serwer publiczny.
+czy SupLAN nadal jest oznaczony jako eksperymentalny.
 
 Decyzje dla autora przed startem:
 

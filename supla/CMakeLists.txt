@@ -13,6 +13,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(GATEWAY_BUILD_TESTS "Build the GoogleTest unit tests (u1_tests, u5_tests, u6_tests)" ON)
+option(GATEWAY_BUILD_PROBE "Build suplan-probe, a separate SupLAN test device" OFF)
 option(GATEWAY_COVERAGE "Instrument the gateway sources for gcovr" OFF)
 
 get_filename_component(THIRD_PARTY "${CMAKE_CURRENT_LIST_DIR}/../third_party" ABSOLUTE)
@@ -77,6 +78,13 @@ target_compile_options(gateway_core PRIVATE -Wall -Wextra -Werror)
 add_executable(supla-gateway src/main.cc)
 target_link_libraries(supla-gateway PRIVATE gateway_core)
 target_compile_options(supla-gateway PRIVATE -Wall -Wextra -Werror)
+
+# Not in the image: `make suplan-probe` (docs/next-steps/suplan-and-room-sensor.md).
+if(GATEWAY_BUILD_PROBE)
+  add_executable(suplan-probe EXCLUDE_FROM_ALL probe/suplan_probe.cc probe/suplan_stack.cc)
+  target_link_libraries(suplan-probe PRIVATE gateway_core)
+  target_compile_options(suplan-probe PRIVATE -Wall -Wextra -Werror)
+endif()
 
 if(GATEWAY_COVERAGE)
   target_compile_options(gateway_core PRIVATE --coverage -O0)

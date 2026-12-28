@@ -57,6 +57,10 @@ poziom dowodu w profilu.
 - [ ] **Odliczanie.** „Chłodź przez godzinę” wyłącza urządzenie po czasie.
 - [ ] **Nowa wersja w SUPLA Cloud.** Strona bramki pokazuje, że jest nowsza
   wersja; „Zaktualizuj firmware” zostaje odrzucone.
+- [ ] **Protokół 30 SUPLI** (0.1.37): rejestracja, sterowanie, harmonogram
+  tygodniowy i odliczanie na prawdziwym koncie.
+- [ ] **Próba odczytu SupLAN** (`make suplan-probe`): zgoda w SUPLA Cloud i
+  odczyt termometru.
 - [ ] **Tryb TV** (`#/tv`) na prawdziwym telewizorze.
 - [ ] **Raspberry Pi 4 lub 5** z systemem 64-bitowym (obraz arm64 testuje tylko
   serwer GitHuba).
@@ -73,7 +77,7 @@ poziom dowodu w profilu.
 - Wykluczenie `third_party/nlohmann-json/docs` ze skanu OSV czeka na zgodę
   autora (powód w `SECURITY.md`).
 - Aktualizacja bramki przyciskiem w panelu (etap 2): na razie niepotrzebna.
-- Termometr z pokoju i SupLAN: odłożone, plan w
+- Termometr z pokoju i SupLAN: najpierw próba odczytu, plan w
   `docs/next-steps/suplan-and-room-sensor.md`.
 
 ## Ostatnie wydania
@@ -93,6 +97,7 @@ poziom dowodu w profilu.
 | Panel: nowy język to pliki tekstów i jeden wiersz (poza workflow AI-DLC) | ukończone; testy zielone (Python 1326; C++ 190/190; panel JS 103; przeglądarka 43; kontener 23) | wydanie 0.1.34 (v0.1.34) |
 | Energia Tety: kafel i wykres; nazwy znanych DP; bez fałszywego ostrzeżenia o DP (poza workflow AI-DLC) | ukończone; testy zielone (Python 1342; C++ 190/190; panel JS 105; przeglądarka 44; kontener 23) | wydanie 0.1.35 (v0.1.35) |
 | Podział `core.py` na pakiet, krótszy stan projektu, dokumenty przed forum; energia Tety i żaluzje potwierdzone (poza workflow AI-DLC) | ukończone; testy zielone (Python 1342; C++ 190/190; panel JS 105; przeglądarka 44; kontener 23) | wydanie 0.1.36 (v0.1.36) |
+| SUPLA: protokół 30 z powrotem do 27, program próbny SupLAN, licencja obrazu, archiwum źródeł, statystyki pobrań (poza workflow AI-DLC) | ukończone; testy zielone (Python 1379; C++ 191/191; panel JS 105; przeglądarka 44; kontener 23); na prawdziwym koncie SUPLA niesprawdzone | wydanie 0.1.37 (v0.1.37) |
 
 ### Poprawki po przeglądzie projektu (2026-12-22, wydanie 0.1.24)
 
@@ -250,6 +255,17 @@ poziom dowodu w profilu.
 - Próby autora na urządzeniach: energia Tety, położenie żaluzji Fresha i Tety,
   ustawienie przy wyłączonym Freshu.
 - Szkic posta na forum: `docs/next-steps/forum-post.md`.
+
+### Protokół 30 SUPLI i próba SupLAN (2026-12-28, wydanie 0.1.37)
+
+- Bramka rejestruje się z protokołem 30 (`kSuplaProtocolVersion`). Gdy serwer
+  go odrzuci (`supla-core` starszy niż v26.12), ten sam proces łączy się
+  ponownie z 27; każdy start zaczyna od 30, nic nie trafia na dysk. Sprawdzone
+  z udawanym serwerem o protokole 29, nie na prawdziwym koncie.
+- SupLAN w bramce jest wyłączony. `supla/probe/` (`make suplan-probe`) to osobne
+  urządzenie do próby odczytu, poza obrazem.
+- Wydanie na GitHubie dostaje archiwum źródeł (`tools/release_source.py`);
+  pobrania obrazu dzień po dniu są na gałęzi `stats`.
 
 ---
 

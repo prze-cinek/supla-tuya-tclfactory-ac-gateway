@@ -9,7 +9,8 @@
 // placeholders; the same number with another type, function or subdevice is a
 // channel_conflict and the registered channel stays) and create every channel
 // before StartCloud. Then, when SUPLA_EMAIL and SUPLA_SERVER are set, register
-// with the SUPLA server (protocol 27, needed for subdevices). Without them the
+// with the SUPLA server (protocol 30, or 27 when the server refuses 30; subdevices
+// need at least 25). Without them the
 // process stays connected to the bridge and reports registration "error" with
 // last_error "not_configured: <variable>".
 //
@@ -49,7 +50,10 @@
 
 namespace gateway {
 
-constexpr int kSuplaProtocolVersion = 27;
+// A server older than v26.12 refuses protocol 30; then the process goes on with
+// 27 until it ends. Every start tries 30 again, so nothing is kept on disk.
+constexpr int kSuplaProtocolVersion = 30;
+constexpr int kSuplaLegacyProtocolVersion = 27;
 
 struct AppConfig {
   std::string email;
@@ -107,6 +111,9 @@ class SuplaPlatform {
   virtual void AnswerUpdate(const UpdateAnswer& answer) = 0;
   virtual bool Begin(const Identity& identity, const std::string& server,
                      const std::string& email) = 0;
+  // After a protocol version error: the next connection uses the legacy version,
+  // and Status() no longer reports the error.
+  virtual void UseLegacyProtocol() = 0;
   virtual void Iterate() = 0;
   virtual int Status() = 0;
   virtual void SendSubdeviceDetails(std::uint8_t subdevice_id, const std::string& name,
@@ -193,6 +200,8 @@ class GatewayApp {
 
   void OnMessage(const BridgeMessage& message);
   void OnConnection(bool connected);
+  // Once: a server that refuses the protocol version gets the legacy one.
+  void CheckProtocolVersion();
   // Sends a device's weekly schedule when it changed (checked every few seconds).
   void SendSchedules(std::uint64_t now_ms);
   std::vector<Planned> PlanFor(const DeviceEntry& entry);
@@ -248,6 +257,7 @@ class GatewayApp {
   bool channels_created_ = false;
   bool began_ = false;
   bool frozen_ = false;
+  bool legacy_protocol_ = false;
   bool blocked_ = false;
   bool blocked_reported_ = false;
   bool registry_recorded_ = false;

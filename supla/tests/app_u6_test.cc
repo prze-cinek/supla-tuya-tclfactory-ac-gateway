@@ -344,6 +344,26 @@ TEST(U6AppTest, NewDeviceGivesExitCode3AfterTheWindow) {
   EXPECT_EQ(test.harness.record.shutdowns, 1);
 }
 
+// A server without protocol 30: one switch to the legacy version, then a normal
+// registration; the version error of the first attempt is not reported.
+TEST(U6AppTest, VersionErrorSwitchesToTheLegacyProtocolOnce) {
+  U6App test;
+  Build(&test);
+  ASSERT_TRUE(Start(&test));
+  const CaptureLog log;
+  test.harness.record.status = 24;
+  ASSERT_TRUE(Until(&test, [&test] { return test.harness.record.legacy_requests == 1; }));
+  EXPECT_EQ(test.app->Status().registration, "pending");
+  EXPECT_FALSE(test.harness.server->Received("status_24"));
+  test.harness.record.status = 17;
+  ASSERT_TRUE(Until(&test, [&test] { return test.app->Status().registration == "registered"; }));
+  EXPECT_EQ(log.Lines("WARNING", "refused protocol 30"), 1);
+  // A server that refuses the legacy version too: a visible error, no second switch.
+  test.harness.record.status = 24;
+  ASSERT_TRUE(Until(&test, [&test] { return test.app->Status().last_error == "status_24"; }));
+  EXPECT_EQ(test.harness.record.legacy_requests, 1);
+}
+
 // BR1.3: while SUPLA Cloud rejected the gateway a new device gives no restart.
 TEST(U6AppTest, NoRestartWhileRejected) {
   U6App test;

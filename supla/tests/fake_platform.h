@@ -66,6 +66,7 @@ struct PlatformRecord {
   std::string begin_email;
   std::string guid;
   int iterations = 0;
+  int legacy_requests = 0;
   int status = 5;
   int shutdowns = 0;
   bool shutdown_result = true;
@@ -181,6 +182,10 @@ class FakePlatform : public SuplaPlatform {
     record_->begin_email = email;
     record_->guid = ToHex(identity.guid);
     return record_->begin_result;
+  }
+  void UseLegacyProtocol() override {
+    ++record_->legacy_requests;
+    record_->status = 6;  // STATUS_SERVER_DISCONNECTED
   }
   void Iterate() override { ++record_->iterations; }
   int Status() override { return record_->status; }

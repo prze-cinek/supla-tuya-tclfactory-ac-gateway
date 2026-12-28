@@ -8,6 +8,12 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.37] - 2026-12-28
+
+SUPLA channels and the data do not change. New: SUPLA protocol 30, not yet
+checked with a real account. Back up the data directory before the update.
+Roll back: the image of 0.1.36.
+
 ### Added
 
 - Releases: the release on GitHub has the full source of the image as one file,
@@ -15,9 +21,16 @@ SUPLA channels change and how to roll back.
 - Repository: a daily workflow keeps the downloads of the image per day, with a
   chart, on the branch `stats` (`tools/download_stats.py`). The gateway does not
   change.
+- Development: `make suplan-probe` runs a separate SUPLA test device that reads
+  a thermometer of another device over SupLAN or SUPLA Server (`supla/probe/`).
+  It is not in the image and the gateway does not change.
 
 ### Changed
 
+- SUPLA: the gateway registers with protocol 30 instead of 27. A server older
+  than supla-core v26.12 refuses it; then the gateway connects again with
+  protocol 27 by itself. SupLAN stays off. The channels, the data format and
+  the bridge do not change.
 - Licences: the README, `LICENSE` and the image label now say that the compiled
   `supla-gateway` is GPL-3.0-or-later as a whole (`supla-device` linked with
   OpenSSL 3), while the code of this repository stays MIT. The text of GPL-3.0
