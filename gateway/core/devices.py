@@ -340,8 +340,13 @@ class DevicesPart(SettingsPart, HistoryPart):
         finally:
             del self._devices[device_id]
             self.schedules.forget(device_id)
+            self.rooms.forget(device_id)
+            self.thermostats.pop(device_id, None)
+            had_room_sensor = self.device_settings.room_sensor(device_id) is not None
             await self._forget_history(device_id)
             await self._forget_settings(device_id)
+            if had_room_sensor and self.on_room_sensors is not None:
+                self.on_room_sensors()
             await self._forget_dp_watch(device_id)
             self._power.pop(device_id, None)
             if self.energy.forget(device_id):

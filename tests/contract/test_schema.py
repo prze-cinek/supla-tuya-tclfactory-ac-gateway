@@ -115,6 +115,19 @@ EXAMPLES: list[dict[str, Any]] = [
         "days": ["0" * 24 + "1" * 64 + "0" * 8] * 7,
     },
     {"v": 2, "type": "check_update"},
+    {
+        "v": 2,
+        "type": "room_sensors",
+        "sensors": [{"device_id": "test-ac-1", "channel_id": 1234, "via": "server"}],
+    },
+    {
+        "v": 2,
+        "type": "room_reading",
+        "device_id": "test-ac-1",
+        "access": "authorized",
+        "temperature": 18.5,
+        "age_s": 42,
+    },
     {"v": 2, "type": "update_info", "result": "available", "version": "0.2.0", "url": "https://x"},
     {"v": 2, "type": "error", "code": "unknown_type", "message": "send hello first"},
 ]

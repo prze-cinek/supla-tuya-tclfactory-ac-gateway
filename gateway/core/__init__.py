@@ -33,7 +33,7 @@ and ``precheck_command`` checks a command without side effects.
 ``CoreRuntime`` is built of parts, one file for each area; a part names the
 parts it needs as its base classes: ``base`` (shared state) <- ``history``,
 ``readings``, ``specs``, ``panel_file``, ``backups`` <- ``views`` <-
-``settings``, ``pause``, ``diagnostics`` <- ``devices`` <- ``profiles`` <-
+``settings``, ``pause``, ``room``, ``diagnostics`` <- ``devices`` <- ``profiles`` <-
 ``runtime``. The errors and views are in ``model``.
 
 Every view returned here is a type without secret fields (SD-U4-2).

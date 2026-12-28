@@ -79,12 +79,25 @@ HEARTBEAT_INTERVAL_S = 5.0
 HEARTBEAT_TIMEOUT_S = 15.0
 RESULT_MARGIN_S = 1.0
 INCOMING_TYPES = frozenset(
-    {"hello", "heartbeat", "command", "supla_status", "schedule", "check_update"}
+    {
+        "hello",
+        "heartbeat",
+        "command",
+        "supla_status",
+        "schedule",
+        "check_update",
+        "room_reading",
+    }
 )
 
 SuplaStatusHandler = Callable[[dict[str, Any]], None]
 ScheduleHandler = Callable[[str, dict[str, Any]], None]
 """``(device_id, {enabled, programs, days})`` of a ``schedule`` message (read only)."""
+
+RoomReadingHandler = Callable[[str, dict[str, Any]], None]
+"""``(device_id, {access, temperature, age_s})`` of a ``room_reading`` message (read only)."""
+RoomSensors = Callable[[], list[dict[str, Any]]]
+"""The room thermometers to read: ``device_id``, ``channel_id``, ``via``."""
 
 CheckUpdate = Callable[[], Awaitable[UpdateInfo]]
 
@@ -223,12 +236,16 @@ class BridgeServer:
         on_schedule: ScheduleHandler | None = None,
         gateway_version: str | None = None,
         check_update: CheckUpdate | None = None,
+        on_room_reading: RoomReadingHandler | None = None,
+        room_sensors: RoomSensors | None = None,
     ) -> None:
         self.path = path
         self.core = core
         self.command_confirm_s = command_confirm_s
         self.on_supla_status = on_supla_status
         self.on_schedule = on_schedule
+        self.on_room_reading = on_room_reading
+        self.room_sensors = room_sensors
         self.gateway_version = gateway_version
         self.check_update = check_update
         """``None``: the check is off, SUPLA Cloud shows no update buttons."""
@@ -354,6 +371,8 @@ class BridgeServer:
             self._command(session, message)
         elif message_type == "schedule":
             self._schedule(message)
+        elif message_type == "room_reading":
+            self._room_reading(message)
         elif message_type == "check_update":
             self._start(session, self._answer_update(session))
         else:
@@ -392,6 +411,9 @@ class BridgeServer:
         if self.check_update is not None:
             welcome["update_check"] = True
         session.send(welcome)
+        if self.room_sensors is not None:
+            # Before the snapshot: the SUPLA process starts the library with it.
+            session.send(self._room_sensors(self.room_sensors()))
         session.send({"v": PROTOCOL_VERSION, "type": "snapshot", "devices": self._snapshot()})
 
     def _snapshot(self) -> list[dict[str, Any]]:
@@ -445,6 +467,20 @@ class BridgeServer:
         }
         if self.on_supla_status is not None:
             self.on_supla_status(status)
+
+    @staticmethod
+    def _room_sensors(sensors: list[dict[str, Any]]) -> dict[str, Any]:
+        return {"v": PROTOCOL_VERSION, "type": "room_sensors", "sensors": sensors}
+
+    def send_room_sensors(self) -> None:
+        """After a change of the setting: the SUPLA process restarts with the new list."""
+        if self.room_sensors is not None:
+            self._send_all(self._room_sensors(self.room_sensors()))
+
+    def _room_reading(self, message: dict[str, Any]) -> None:
+        reading = {key: message[key] for key in ("access", "temperature", "age_s")}
+        if self.on_room_reading is not None:
+            self.on_room_reading(str(message["device_id"]), reading)
 
     def _schedule(self, message: dict[str, Any]) -> None:
         """The weekly schedule of a device (read only); the core keeps the last one."""

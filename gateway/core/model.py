@@ -147,6 +147,8 @@ class DeviceConfigView:
     ``None`` while the device has no range."""
     quiet_commands: bool | None = None
     """The panel setting "quiet commands"; ``None`` when the profile has no ``quiet_command``."""
+    room_sensor: dict[str, Any] | None = None
+    """The room thermometer: last reading, advice (``gateway.room``) and thermostat."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -166,6 +168,7 @@ class DeviceConfigView:
             "supla_channels": [dict(item) for item in self.supla_channels],
             "supla_channel_room": self.supla_channel_room,
             "quiet_commands": self.quiet_commands,
+            "room_sensor": self.room_sensor,
             "paused_until": self.paused_until,
             "dp_change": self.dp_change,
             "energy": self.energy,

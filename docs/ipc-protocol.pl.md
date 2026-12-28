@@ -20,8 +20,8 @@ swojego połączenia. Bramka jest jedynym źródłem prawdy o stanie urządzeń
 
 | Kierunek | Wiadomości |
 |---|---|
-| proces SUPLA do bramki | `hello`, `heartbeat`, `command`, `supla_status`, `schedule`, `check_update` |
-| bramka do procesu SUPLA | `welcome`, `heartbeat`, `snapshot`, `device_added`, `device_removed`, `state_update`, `command_result`, `update_info`, `error` |
+| proces SUPLA do bramki | `hello`, `heartbeat`, `command`, `supla_status`, `schedule`, `check_update`, `room_reading` |
+| bramka do procesu SUPLA | `welcome`, `heartbeat`, `snapshot`, `device_added`, `device_removed`, `state_update`, `command_result`, `update_info`, `room_sensors`, `error` |
 
 <!-- section: transport -->
 ## Transport i ramka
@@ -91,7 +91,7 @@ stateDiagram-v2
     Connected --> Closed: hello bez v2 / unsupported_version
     Connected --> Closed: brak hello 15 s albo EOF
     Connected --> Connected: inna wiadomosc albo zla linia / error
-    Ready --> Ready: heartbeat, command, supla_status, schedule, check_update, zla linia / error
+    Ready --> Ready: heartbeat, command, supla_status, schedule, check_update, room_reading, zla linia / error
     Ready --> Closed: brak heartbeatu 15 s albo EOF
     Closed --> [*]
 ```
@@ -380,6 +380,52 @@ Bramka do procesu SUPLA, odpowiedź na `check_update`.
 zmian) są tylko przy `available`. To sama informacja: prośbę o instalację
 proces SUPLA odrzuca (`supla/src/update_check.cc`), bo kontener nie może
 podmienić sam siebie.
+
+<!-- section: msg-room_sensors -->
+## `room_sensors`
+
+Bramka do procesu SUPLA: termometry innych urządzeń SUPLI do odczytania
+(SupLAN, protokół 30), najwyżej jeden na urządzenie. Wiadomość idzie między
+`welcome` a `snapshot` i ponownie po zmianie ustawienia.
+
+```json
+{"v": 2, "type": "room_sensors",
+ "sensors": [{"device_id": "test-ac-1", "channel_id": 1234, "via": "server"}]}
+```
+
+`channel_id` to identyfikator kanału w SUPLA Cloud. `via`: `server` czyta go
+przez serwer SUPLI, `lan` bezpośrednio w sieci domowej. Przy pustej liście
+SupLAN jest wyłączony, a rejestracja w SUPLI się nie zmienia. Termometry są
+ustalane przy starcie biblioteki, więc inna lista później kończy proces z
+kodem 3, a bramka od razu uruchamia go ponownie.
+
+<!-- section: msg-room_reading -->
+## `room_reading`
+
+Proces SUPLA do bramki: stan termometru z pokoju, tylko do odczytu. Wysyłany,
+gdy zmieni się dostęp albo odczyt (sprawdzane co 5 sekund), i ponownie po
+nowej sesji mostka.
+
+```json
+{"v": 2, "type": "room_reading", "device_id": "test-ac-1", "access": "authorized",
+ "temperature": 18.5, "age_s": 42}
+```
+
+| `access` | Znaczenie |
+|---|---|
+| `waiting` | SUPLA jeszcze nie odpowiedziała |
+| `pending_approval` | dostęp trzeba zatwierdzić w SUPLA Cloud |
+| `rejected` | dostęp odrzucony |
+| `provisioning` | zatwierdzony, klucze w drodze |
+| `authorized` | bramka może czytać kanał |
+| `invalid` | SUPLA nie zna kanału |
+| `own_channel` | kanał tej bramki |
+| `no_room` | za dużo zdalnych kanałów |
+| `unsupported` | brak SupLAN: serwer odrzucił protokół 30 albo SupLAN nie ruszył |
+
+`temperature` (°C) i `age_s` (sekundy od nadejścia odczytu) są `null`, gdy nie
+ma użytecznego odczytu. Bramka pokazuje odczyt i to, co by zrobiła
+(`gateway/room.py`); do klimatyzatora nie idzie z tego żadna komenda.
 
 <!-- section: msg-error -->
 ## `error`

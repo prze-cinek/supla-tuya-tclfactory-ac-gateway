@@ -15,6 +15,7 @@ namespace {
 constexpr const char* kModule = "app";
 // How often the weekly schedules are compared with the last ones sent.
 constexpr std::uint64_t kScheduleCheckMs = 5000;
+constexpr std::uint64_t kRoomCheckMs = 5000;
 
 // SuplaDevice.h status codes used below (kept here so the mapping is testable alone).
 constexpr int kStatusUnknownServerAddress = 3;
@@ -229,6 +230,7 @@ void GatewayApp::Iterate(std::uint64_t now_ms) {
     PollUserChanges(now_ms);
     ExpireCommands(now_ms);
     SendSchedules(now_ms);
+    SendRoomReadings(now_ms);
   }
   TickChannelSet(now_ms);
 }
@@ -241,7 +243,59 @@ void GatewayApp::CheckProtocolVersion() {
   Log(Level::kWarning, kModule,
       "SUPLA server refused protocol " + std::to_string(kSuplaProtocolVersion) +
           ", connecting again with protocol " + std::to_string(kSuplaLegacyProtocolVersion));
+  for (auto& room : rooms_) {
+    room.source.reset();
+  }
   platform_->UseLegacyProtocol();
+}
+
+void GatewayApp::OnRoomSensors(const std::vector<RoomSensor>& sensors) {
+  if (sensors == room_sensors_) {
+    return;
+  }
+  room_sensors_ = sensors;
+  if (began_ && !exit_code_) {
+    Log(Level::kInfo, kModule, "room thermometers changed, restarting");
+    exit_code_ = kExitChannelSetChanged;
+  }
+}
+
+void GatewayApp::StartRoomSensors() {
+  if (room_sensors_.empty()) {
+    return;
+  }
+  const bool enabled = platform_->EnableSupLan();
+  if (!enabled) {
+    Log(Level::kError, kModule, "SupLAN not available, room thermometers are not read");
+  }
+  for (const auto& sensor : room_sensors_) {
+    rooms_.push_back(
+        {sensor.device_id, enabled ? platform_->CreateRoomSource(sensor) : nullptr, std::nullopt});
+    Log(Level::kInfo, kModule,
+        "room thermometer device=" + sensor.device_id +
+            " channel_id=" + std::to_string(sensor.channel_id) +
+            " via=" + (sensor.through_server ? "server" : "lan"));
+  }
+}
+
+void GatewayApp::SendRoomReadings(std::uint64_t now_ms) {
+  if (!bridge_.Connected() || (rooms_checked_ms_ && now_ms - *rooms_checked_ms_ < kRoomCheckMs)) {
+    return;
+  }
+  rooms_checked_ms_ = now_ms;
+  for (auto& room : rooms_) {
+    RoomReading reading;
+    reading.access = "unsupported";
+    if (room.source) {
+      reading = room.source->Read();
+    }
+    const bool same = room.sent && room.sent->access == reading.access &&
+                      room.sent->temperature == reading.temperature &&
+                      room.sent->received_ms == reading.received_ms;
+    if (!same && bridge_.Send(RoomReadingMessage(room.device_id, reading))) {
+      room.sent = reading;
+    }
+  }
 }
 
 void GatewayApp::SendSchedules(std::uint64_t now_ms) {
@@ -305,6 +359,10 @@ void GatewayApp::OnConnection(bool connected) {
     return;
   }
   schedule_checked_ms_.reset();
+  rooms_checked_ms_.reset();
+  for (auto& room : rooms_) {
+    room.sent.reset();
+  }
   for (auto& [id, device] : devices_) {
     device.schedule_sent.reset();  // the gateway gets it again after the next hello
     SetDeviceOnline(&device, false);
@@ -351,6 +409,9 @@ void GatewayApp::OnMessage(const BridgeMessage& message) {
       break;
     case MessageType::kUpdateInfo:
       platform_->AnswerUpdate({message.update_result, message.version, message.url});
+      break;
+    case MessageType::kRoomSensors:
+      OnRoomSensors(message.room_sensors);
       break;
     case MessageType::kError:
       Log(Level::kWarning, kModule, "bridge error code=" + message.code + " " + message.text);
@@ -577,6 +638,7 @@ void GatewayApp::StartCloud() {
     Log(Level::kInfo, kModule, loaded.message);
     identity = loaded.identity;
   }
+  StartRoomSensors();
   if (!platform_->Begin(identity, config_.server, config_.email)) {
     Log(Level::kError, kModule, "supla-device did not start");
     Report(MakeStatus("disconnected", "error", "start_failed"), true);

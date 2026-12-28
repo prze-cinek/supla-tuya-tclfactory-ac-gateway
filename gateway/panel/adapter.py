@@ -188,6 +188,10 @@ class PanelCore(Protocol):
 
     async def set_quiet_commands(self, device_id: str, enabled: bool) -> DeviceConfigView: ...
 
+    async def set_room_sensor(
+        self, device_id: str, setting: Mapping[str, Any] | None
+    ) -> DeviceConfigView: ...
+
     async def accept_dp_change(self, device_id: str) -> DeviceConfigView: ...
 
     async def pause_device(self, device_id: str, minutes: int | None) -> DeviceConfigView: ...
@@ -260,6 +264,12 @@ _EXACT_FIELDS: Mapping[str, str] = {
     "device_id": "device_id",
     "local_key": "local_key",
     "function": "function",
+    "channel_id": "channel_id",
+    "via": "via",
+    "mode": "mode",
+    "start_at": "start_at",
+    "control": "control",
+    "stop_at": "stop_at",
 }
 _PROFILE_FILE_RE = re.compile(r".*/[A-Za-z0-9._-]+\.yaml")
 _PROFILE_LABEL_RE = re.compile(r"profile [A-Za-z0-9._-]+")
@@ -375,6 +385,7 @@ def device_dto(
         "supla_channels": [dict(item) for item in config.supla_channels] if config else [],
         "supla_channel_room": config.supla_channel_room if config else None,
         "quiet_commands": config.quiet_commands if config else None,
+        "room_sensor": config.room_sensor if config else None,
         "paused_until": config.paused_until if config else None,
         "dp_change": config.dp_change if config else None,
         "energy": config.energy if config else None,

@@ -6,6 +6,7 @@
 
 import { openConfirmDialog } from "../components/dialog.js";
 import { h, icon, render, timeText, uid } from "../components/dom.js";
+import { createRoomSettings } from "../components/room-settings.js";
 import {
   createDevicePicture,
   PHOTO_MAX_BYTES,
@@ -597,6 +598,7 @@ function createDeviceSettings(ctx, deviceId) {
       resumeButton,
     ),
   );
+  const room = createRoomSettings(ctx, { base, say: (text, error) => say(text, error) });
   const el = h(
     "div",
     { class: "device-settings", role: "group", "aria-labelledby": headingId, "data-testid": "device-settings" },
@@ -611,6 +613,7 @@ function createDeviceSettings(ctx, deviceId) {
     ),
     channels,
     quiet,
+    room.el,
     pause,
     status,
   );
@@ -826,6 +829,7 @@ function createDeviceSettings(ctx, deviceId) {
       }
       updateChannels(next.supla_channels ?? [], next.supla_channel_room ?? null);
       updateQuiet(next.quiet_commands ?? null);
+      room.update(next);
       updatePause(next.paused_until ?? null);
     },
     focus() {

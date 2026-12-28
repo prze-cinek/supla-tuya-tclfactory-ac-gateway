@@ -24,6 +24,7 @@ import {
 import { h, icon, timeText, toggleAttr } from "../components/dom.js";
 import { createHeldNotice } from "../components/held.js";
 import { createHistoryCard } from "../components/history.js";
+import { createRoomCard } from "../components/room.js";
 import { createScheduleCard } from "../components/schedule.js";
 import { configErrorText, lastReadAt } from "../components/tile.js";
 import { localeOf } from "../services/languages.js";
@@ -445,6 +446,7 @@ export function createDeviceScreen(ctx, params) {
     readingsTitle,
     readingsList,
   );
+  const room = createRoomCard(ctx);
   const schedule = createScheduleCard(ctx, deviceId);
   const history = createHistoryCard(ctx, deviceId);
   const lastChange = h("span", { "data-testid": "detail-last-change" });
@@ -458,6 +460,7 @@ export function createDeviceScreen(ctx, params) {
     held.el,
     top,
     h("div", { class: "detail-grid" }, settings, h("div", { class: "detail-side" }, extras, readings)),
+    room.el,
     history.el,
     schedule.el,
     lastLine,
@@ -550,6 +553,7 @@ export function createDeviceScreen(ctx, params) {
         part.update(state, device, enabled);
       }
       lastChange.textContent = lastChangeText(device);
+      room.update(state, device);
       schedule.update(state);
       history.update(state, device);
     },

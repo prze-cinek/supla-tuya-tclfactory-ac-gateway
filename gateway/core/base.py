@@ -42,6 +42,7 @@ from gateway.registry.config import (
     RejectedDevice,
 )
 from gateway.registry.storage import VolumeWriter
+from gateway.room import RoomBook
 from gateway.schedules import ScheduleBook
 from gateway.secrets.store import (
     SecretStore,
@@ -50,6 +51,7 @@ from gateway.state.model import DeviceView
 from gateway.state.statesync import (
     StateSync,
 )
+from gateway.thermostat import Thermostat, ThermostatStore
 from gateway.transport.factory import TransportFactory
 
 LOG = logging.getLogger("gateway.core")
@@ -98,6 +100,15 @@ class CoreBase:
         self.board = StatusBoard()
         self.schedules = ScheduleBook()
         """SUPLA weekly schedules per device, read only (panel preview)."""
+        self.rooms = RoomBook()
+        """Room thermometer readings and advice per device."""
+        self.thermostats: dict[str, Thermostat] = {}
+        """The devices the gateway turns on and off by their room thermometer."""
+        self.thermostat_store = ThermostatStore(paths.data_dir)
+        self._thermostats_saved: dict[str, dict[str, Any]] = {}
+        self._thermostat_task: asyncio.Task[None] | None = None
+        self.on_room_sensors: Callable[[], None] | None = None
+        """Tells the SUPLA process that the room thermometers changed, set by ``gateway run``."""
         self.channels = ChannelStore(paths.data_dir)
         self.registry: DeviceRegistry | None = None
         self.bridge_line_limit = bridge_line_limit

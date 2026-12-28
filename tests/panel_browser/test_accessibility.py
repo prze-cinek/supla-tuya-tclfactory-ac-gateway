@@ -88,6 +88,12 @@ async def test_screens_have_no_serious_wcag_violations(
     source = axe_source()
     server = await panel_server(mode="protected", names=["Living room", "Bedroom"])
     server.core.report_schedule("ac-1", SCHEDULE)
+    await server.core.set_room_sensor(
+        "ac-1", {"channel_id": 1234, "via": "server", "mode": "heat", "start_at": 19, "stop_at": 22}
+    )
+    server.core.report_room_reading(
+        "ac-1", {"access": "authorized", "temperature": 18.5, "age_s": 5}
+    )
     # S3 is also audited with a point of history (chart, legend, stats).
     assert server.core.record_history_sample() > 0
     await server.core.flush_history()
@@ -106,6 +112,7 @@ async def test_screens_have_no_serious_wcag_violations(
             if screen == "S3":
                 await expect(page.get_by_test_id("schedule-week")).to_be_visible()
                 await expect(page.get_by_test_id("history-chart")).to_be_visible()
+                await expect(page.get_by_test_id("room-card")).to_be_visible()
             if screen == "S8":  # the discovery result (none on the fake transport)
                 await page.get_by_test_id("newdev-scan").click()
                 await expect(page.get_by_text("Nie znaleziono urządzeń")).to_be_visible(

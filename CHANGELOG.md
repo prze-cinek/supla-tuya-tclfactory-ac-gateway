@@ -8,6 +8,32 @@ SUPLA channels change and how to roll back.
 
 ## [Unreleased]
 
+## [0.1.38] - 2026-12-28
+
+SUPLA channels do not change. Back up the data directory before the update.
+`data/device-settings.json` gets an optional `room_sensor` and
+`data/thermostat.json` is new; an older version ignores both.
+Before a roll back uncheck "Control the air conditioner": an older version does
+not turn a heating unit off. Roll back: the image of 0.1.37.
+
+### Added
+
+- Panel: a room thermometer for a device, off by default. The gateway reads a
+  thermometer of another SUPLA device through the SUPLA server or directly in
+  the home network (SupLAN) and shows what it would do with two thresholds,
+  heating or cooling. Changes of the decision are in the device journal.
+- Thermostat by that thermometer, off by default ("Control the air
+  conditioner"): the gateway turns the unit on at one threshold and off at the
+  other, with a target at least 4 °C past the second one. Each phase lasts at
+  least 10 minutes. A change of the power, mode or temperature by hand pauses it
+  until "Resume control". Without readings for 15 minutes nothing starts and a
+  running unit gets the second threshold as its target. The author's
+  first trial with a real account and air conditioner went well; a lost
+  thermometer and a restart while heating are checked only in tests.
+- Panel API: the source `room` of a change and the thermostat fields of
+  `room_sensor` (`contracts/panel-openapi.yaml`).
+- Bridge: `room_sensors` and `room_reading` (`contracts/bridge-v2.schema.json`).
+
 ## [0.1.37] - 2026-12-28
 
 SUPLA channels and the data do not change. New: SUPLA protocol 30, not yet

@@ -25,7 +25,7 @@ import { segment } from "../services/api.js";
 
 export const QUALITY_HOURS = [1, 6, 24, 72, 168];
 export const JOURNAL_HOURS = [1, 6, 24, 168];
-export const JOURNAL_KINDS = ["command", "state", "dp", "connection"];
+export const JOURNAL_KINDS = ["command", "state", "dp", "connection", "room"];
 const SVG_NS = "http://www.w3.org/2000/svg";
 const BAR_WIDTH = 1000;
 /** Status -> badge class and icon (comparison rows and channels). */
@@ -78,6 +78,16 @@ export function journalText(i18n, event) {
   }
   if (event.kind === "dp") {
     return i18n.t("health.journal_dp", { changes: pairs(data.changed) });
+  }
+  if (event.kind === "room" && data.advice === "paused") {
+    return i18n.t(`health.journal_room_paused_${data.reason}`);
+  }
+  if (event.kind === "room") {
+    return i18n.t(`health.journal_room_${["heat", "cool"].includes(data.advice) ? data.advice : "wait"}`, {
+      room: shown(data.temperature),
+      unit: shown(data.unit_temperature),
+      power: shown(data.power),
+    });
   }
   const state = i18n.value("conn", data.state);
   return data.error_kind ? i18n.t("health.journal_connection_error", { state, kind: data.error_kind }) : state;

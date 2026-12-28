@@ -197,6 +197,14 @@ json BuiltByClient(const json& message) {
     }
     schedule.days = message.at("days").get<std::vector<std::string>>();
     line = ScheduleMessage(message.at("device_id").get<std::string>(), schedule);
+  } else if (type == "room_reading") {
+    RoomReading reading;
+    reading.access = message.at("access").get<std::string>();
+    if (!message.at("temperature").is_null()) {
+      reading.temperature = message.at("temperature").get<double>();
+      reading.age_s = message.at("age_s").get<std::uint32_t>();
+    }
+    line = RoomReadingMessage(message.at("device_id").get<std::string>(), reading);
   } else if (type == "check_update") {
     line = CheckUpdateMessage();
   } else {
@@ -279,6 +287,14 @@ json View(const BridgeMessage& message) {
       view["devices"] = message.devices.size();
       if (!message.devices.empty()) {
         PutDevice(&view, message.devices.front());
+      }
+      break;
+    case MessageType::kRoomSensors:
+      view["sensors"] = json::array();
+      for (const auto& sensor : message.room_sensors) {
+        view["sensors"].push_back({{"device_id", sensor.device_id},
+                                   {"channel_id", sensor.channel_id},
+                                   {"via", sensor.through_server ? "server" : "lan"}});
       }
       break;
     case MessageType::kDeviceRemoved:

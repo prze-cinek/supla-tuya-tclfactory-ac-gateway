@@ -57,6 +57,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from gateway.held import HELD_FILE
 from gateway.registry.storage import DIR_MODE, FILE_MODE, write_atomic
+from gateway.thermostat import THERMOSTAT_FILE
 
 LOG = logging.getLogger("gateway.backup")
 
@@ -96,7 +97,7 @@ STORE_KINDS = {1: "password", 2: "keyfile"}
 
 LEFT_OUT = frozenset({"logs", BACKUPS_DIR, PENDING_DIR, "panel", "lost+found"})
 """Top-level entries that never go into a backup."""
-LEFT_OUT_FILES = frozenset({"supla/blocked-reason", HELD_FILE})
+LEFT_OUT_FILES = frozenset({"supla/blocked-reason", HELD_FILE, THERMOSTAT_FILE})
 MAX_FILES = 10_000
 MAX_TOTAL_BYTES = 2 * 1024**3
 """Limits of a backup, checked when it is read (a ZIP bomb or a foreign file is

@@ -862,9 +862,12 @@ class Gateway:
             on_schedule=core.report_schedule,
             gateway_version=__version__,
             check_update=self.updates.check if self.updates.enabled else None,
+            on_room_reading=core.report_room_reading,
+            room_sensors=core.room_sensors,
         )
         await self.bridge.start()
         bridge = self.bridge
+        core.on_room_sensors = bridge.send_room_sensors
         core.bridge_probe = lambda: bridge.connected
         core.update_probe = lambda: self.updates.info().to_dict()
         overrides = {

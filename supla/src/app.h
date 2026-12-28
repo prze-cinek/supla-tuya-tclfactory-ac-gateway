@@ -86,6 +86,18 @@ CloudStatus StatusFromStartup(const StartupResult& result);
 const std::vector<std::string>& LastErrorCodes();
 
 // What the application needs from supla-device; the tests use a fake.
+// Reads the thermometer of another SUPLA device.
+class RoomSource {
+ public:
+  RoomSource() = default;
+  virtual ~RoomSource() = default;
+  RoomSource(const RoomSource&) = delete;
+  RoomSource& operator=(const RoomSource&) = delete;
+  RoomSource(RoomSource&&) = delete;
+  RoomSource& operator=(RoomSource&&) = delete;
+  virtual RoomReading Read() = 0;
+};
+
 class SuplaPlatform {
  public:
   SuplaPlatform() = default;
@@ -109,10 +121,14 @@ class SuplaPlatform {
   // True once after somebody clicked the update check in SUPLA Cloud.
   virtual bool TakeUpdateQuestion() = 0;
   virtual void AnswerUpdate(const UpdateAnswer& answer) = 0;
+  // Before Begin(), only when a device has a room thermometer: SupLAN for this run.
+  virtual bool EnableSupLan() = 0;
+  virtual std::unique_ptr<RoomSource> CreateRoomSource(const RoomSensor& sensor) = 0;
   virtual bool Begin(const Identity& identity, const std::string& server,
                      const std::string& email) = 0;
   // After a protocol version error: the next connection uses the legacy version,
-  // and Status() no longer reports the error.
+  // and Status() no longer reports the error. SupLAN needs the newer one, so it ends:
+  // no RoomSource may exist any more.
   virtual void UseLegacyProtocol() = 0;
   virtual void Iterate() = 0;
   virtual int Status() = 0;
@@ -202,6 +218,12 @@ class GatewayApp {
   void OnConnection(bool connected);
   // Once: a server that refuses the protocol version gets the legacy one.
   void CheckProtocolVersion();
+  // The room thermometers from the gateway. They are fixed before the library starts,
+  // so another list later restarts the process (exit code 3).
+  void OnRoomSensors(const std::vector<RoomSensor>& sensors);
+  void StartRoomSensors();
+  // Sends a reading when it changed (checked every few seconds).
+  void SendRoomReadings(std::uint64_t now_ms);
   // Sends a device's weekly schedule when it changed (checked every few seconds).
   void SendSchedules(std::uint64_t now_ms);
   std::vector<Planned> PlanFor(const DeviceEntry& entry);
@@ -266,6 +288,14 @@ class GatewayApp {
   std::size_t pending_new_channels_ = 0;
   std::optional<std::uint64_t> first_iterate_ms_;
   std::optional<std::uint64_t> schedule_checked_ms_;  // last check of the weekly schedules
+  std::vector<RoomSensor> room_sensors_;
+  struct Room {
+    std::string device_id;
+    std::unique_ptr<RoomSource> source;  // null: SupLAN does not work here
+    std::optional<RoomReading> sent;
+  };
+  std::vector<Room> rooms_;
+  std::optional<std::uint64_t> rooms_checked_ms_;
   std::uint64_t now_ms_ = 0;
   std::uint64_t command_counter_ = 0;
   std::string command_prefix_;

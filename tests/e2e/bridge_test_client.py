@@ -70,8 +70,9 @@ class Client:
     def handshake(self) -> dict[str, Any]:
         self.bridge.send({"v": 2, "type": "hello", "client": "e2e-test", "supported_versions": [2]})
         welcome = self.bridge.receive(5)
+        rooms = self.bridge.receive(5)
         snapshot = self.bridge.receive(5)
-        return {"welcome": welcome, "snapshot": snapshot}
+        return {"welcome": welcome, "room_sensors": rooms, "snapshot": snapshot}
 
     def wait_for(self, message_type: str, timeout: float, **fields: Any) -> dict[str, Any]:
         deadline = time.monotonic() + timeout

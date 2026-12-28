@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC
 from typing import Any
 
 from gateway.core.model import (
@@ -23,6 +24,7 @@ from gateway.registry.config import (
 from gateway.state.model import (
     ConnectionState,
 )
+from gateway.thermostat import Thermostat
 
 FIXED_CHANNEL_OFFSETS = 2
 """Offsets 0 (HVAC) and 1 (thermometer) are planned apart from the extra channels."""
@@ -51,6 +53,7 @@ class ViewsPart(ReadingsPart):
                 supla_channels=self._channel_choices(device),
                 supla_channel_room=self._room_dict(device.device_id),
                 quiet_commands=self._quiet_setting(device),
+                room_sensor=self._room_sensor_dict(device.device_id),
                 paused_until=self._paused_until(device.device_id),
                 dp_change=self.dp_change(device.device_id),
                 energy=self._energy_dict(device),
@@ -102,6 +105,18 @@ class ViewsPart(ReadingsPart):
     def _image_dict(self, device_id: str, off: bool = False) -> dict[str, str] | None:
         info = self.device_settings.image(device_id, off)
         return info.to_dict() if info is not None else None
+
+    def _room_sensor_dict(self, device_id: str) -> dict[str, Any] | None:
+        sensor = self.device_settings.room_sensor(device_id)
+        if sensor is None:
+            return None
+        advice = self.rooms.seen(device_id)[0]
+        thermostat = self.thermostats.get(device_id) or Thermostat()
+        now = self.clock.now().astimezone(UTC)
+        return {
+            **self.rooms.view(device_id, sensor),
+            **thermostat.view(sensor, advice, now),
+        }
 
     def _quiet_setting(self, device: DeviceConfig) -> bool | None:
         profile = self._library().profiles().get(device.profile_id)

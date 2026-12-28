@@ -27,6 +27,8 @@ class SuplaDevicePlatform : public SuplaPlatform {
   void SetGateway(const std::string& version, bool update_check) override;
   bool TakeUpdateQuestion() override;
   void AnswerUpdate(const UpdateAnswer& answer) override;
+  bool EnableSupLan() override;
+  std::unique_ptr<RoomSource> CreateRoomSource(const RoomSensor& sensor) override;
   bool Begin(const Identity& identity, const std::string& server,
              const std::string& email) override;
   void UseLegacyProtocol() override;

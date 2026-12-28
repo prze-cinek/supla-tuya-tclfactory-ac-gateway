@@ -125,8 +125,8 @@ const LAZY_SCREENS = {
  * @type {Record<string, readonly string[]>}
  */
 export const SCREEN_TEXTS = {
-  device: ["device"],
-  devices: ["devices", "wizard"],
+  device: ["device", "room"],
+  devices: ["devices", "wizard", "room"],
   diagnostics: ["diag"],
   capture: ["capture"],
   "new-device": ["newdev", "wizard", "diag"],

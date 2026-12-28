@@ -48,6 +48,8 @@ import {
   programSummary,
   quarterTime,
 } from "../../gateway/panel/static/js/components/schedule.js";
+import { roomBadge, roomReason, unitTarget } from "../../gateway/panel/static/js/components/room.js";
+import { moveThreshold } from "../../gateway/panel/static/js/components/room-settings.js";
 import { journalText, seconds, shown } from "../../gateway/panel/static/js/screens/device-health.js";
 import { deviceTileLook, mergeRawDps } from "../../gateway/panel/static/js/screens/diagnostics.js";
 import { pictureError } from "../../gateway/panel/static/js/screens/devices.js";
@@ -515,6 +517,7 @@ test("device health: values, times and journal lines", () => {
     "health.journal_state": "{source}: {changes}",
     "health.journal_dp": "{changes}",
     "health.journal_connection_error": "{state} ({kind})",
+    "health.journal_room_heat": "grzałaby: {room}, {unit}, {power}",
   });
   const command = { ts: 0, kind: "command", data: { source: "supla", changes: { power: true }, status: "timeout", duration_ms: 10_000 } };
   assert.equal(journalText(i18n, command), "SUPLA: power=true – brak potwierdzenia po 10.0 s");
@@ -524,6 +527,8 @@ test("device health: values, times and journal lines", () => {
   assert.equal(journalText(i18n, { ts: 0, kind: "connection", data: { state: "online" } }), "połączony");
   const lost = { ts: 0, kind: "connection", data: { state: "auth_error", error_kind: "auth" } };
   assert.equal(journalText(i18n, lost), "błąd klucza (auth)");
+  const room = { ts: 0, kind: "room", data: { advice: "heat", temperature: 18.5, unit_temperature: 21, power: false } };
+  assert.equal(journalText(i18n, room), "grzałaby: 18.5, 21, false");
   // an unknown status keeps its raw value
   assert.match(journalText(i18n, { ...command, data: { ...command.data, status: "new_status" } }), /new_status/);
 });
@@ -719,4 +724,67 @@ test("every feature of the shipped profiles has a place, and a label when it is 
     }
   }
   assert.ok(seen > 20, `only ${seen} features read`);
+});
+
+test("room thermometer: the badge and the sentence for every reading", () => {
+  const sensor = (/** @type {any} */ change) => ({
+    channel_id: 1234,
+    via: /** @type {"server"} */ ("server"),
+    mode: /** @type {"heat" | "cool"} */ ("heat"),
+    start_at: 19,
+    stop_at: 22,
+    access: "authorized",
+    temperature: 20,
+    at: null,
+    advice: null,
+    control: false,
+    phase: null,
+    paused_by: null,
+    sent_target: null,
+    stale: false,
+    resting: false,
+    long_run: false,
+    ...change,
+  });
+  const look = (/** @type {any} */ change) => [roomBadge(sensor(change)).key, roomReason(sensor(change))];
+  assert.deepEqual(look({ temperature: null, access: "waiting" }), ["room.badge.waiting", "room.access.waiting"]);
+  assert.deepEqual(look({ temperature: null, access: "rejected" }), ["room.badge.none", "room.access.rejected"]);
+  assert.deepEqual(look({}), ["room.badge.no_advice", "room.reason.first"]);
+  assert.deepEqual(look({ temperature: 80 }), ["room.badge.no_advice", "room.reason.impossible"]);
+  assert.deepEqual(look({ temperature: 18, advice: "heat" }), ["room.badge.heat", "room.reason.heat.start"]);
+  assert.deepEqual(look({ advice: "heat" }), ["room.badge.heat", "room.reason.heat.running"]);
+  assert.deepEqual(look({ advice: "wait" }), ["room.badge.wait", "room.reason.heat.idle"]);
+  assert.deepEqual(look({ temperature: 22, advice: "wait" }), ["room.badge.wait", "room.reason.heat.stop"]);
+  const cool = { mode: "cool", start_at: 26, stop_at: 24 };
+  assert.deepEqual(look({ ...cool, temperature: 27, advice: "cool" }), ["room.badge.cool", "room.reason.cool.start"]);
+  assert.deepEqual(look({ ...cool, temperature: 25, advice: "cool" }), ["room.badge.cool", "room.reason.cool.running"]);
+  assert.deepEqual(look({ ...cool, temperature: 24, advice: "wait" }), ["room.badge.wait", "room.reason.cool.stop"]);
+  const running = { control: true, phase: "running", advice: "heat", sent_target: 26 };
+  assert.deepEqual(look(running), ["room.badge.running.heat", "room.control.running.heat"]);
+  assert.deepEqual(look({ ...running, stale: true }), ["room.badge.running.heat", "room.control.stale_running"]);
+  assert.deepEqual(look({ ...running, resting: true }), ["room.badge.running.heat", "room.control.resting"]);
+  assert.deepEqual(look({ ...running, long_run: true }), ["room.badge.running.heat", "room.control.long_run"]);
+  assert.deepEqual(look({ control: true, phase: "idle" }), ["room.badge.idle", "room.control.idle.heat"]);
+  assert.deepEqual(look({ control: true, phase: "paused", paused_by: "manual" }), [
+    "room.badge.paused",
+    "room.control.manual",
+  ]);
+});
+
+test("room thermometer: the thresholds keep their gap and the unit's target goes past the stop", () => {
+  const heat = /** @type {const} */ ({ mode: "heat", start_at: 21.5, stop_at: 22 });
+  assert.deepEqual(moveThreshold(heat, "start_at", -1), { ...heat, start_at: 21 });
+  assert.deepEqual(moveThreshold(heat, "start_at", 1), { ...heat, start_at: 22, stop_at: 22.5 });
+  assert.deepEqual(moveThreshold(heat, "stop_at", -1), { ...heat, start_at: 21, stop_at: 21.5 });
+  const top = /** @type {const} */ ({ mode: "heat", start_at: 34.5, stop_at: 35 });
+  assert.equal(moveThreshold(top, "start_at", 1), top);
+  const cool = /** @type {const} */ ({ mode: "cool", start_at: 24.5, stop_at: 24 });
+  assert.deepEqual(moveThreshold(cool, "start_at", -1), { ...cool, start_at: 24, stop_at: 23.5 });
+  const range = { minimum: 16, maximum: 31, step: 1 };
+  assert.equal(unitTarget({ mode: "heat", start_at: 19, stop_at: 22 }, range), 26);
+  assert.equal(unitTarget({ mode: "heat", start_at: 19, stop_at: 22.5 }, range), 27);
+  assert.equal(unitTarget({ mode: "heat", start_at: 19, stop_at: 30 }, range), 31);
+  assert.equal(unitTarget({ mode: "cool", start_at: 26, stop_at: 24 }, range), 20);
+  assert.equal(unitTarget({ mode: "cool", start_at: 20, stop_at: 18 }, range), 16);
+  assert.equal(unitTarget({ mode: "heat", start_at: 5, stop_at: 6 }, range), 16);
 });

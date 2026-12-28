@@ -46,10 +46,18 @@
  *   supla_channels?: SuplaChannelChoice[],
  *   supla_channel_room?: SuplaChannelRoom | null,
  *   quiet_commands?: boolean | null,
+ *   room_sensor?: RoomSensor | null,
  *   paused_until?: string | null,
  *   dp_change?: DpChange | null,
  *   energy?: EnergyUse | null
  * }} Device
+ * @typedef {{
+ *   channel_id: number, via: "server" | "lan", mode: "heat" | "cool", start_at: number, stop_at: number,
+ *   access: string, temperature: number | null, at: string | null, advice: "heat" | "cool" | "wait" | null,
+ *   control: boolean, phase: "running" | "idle" | "paused" | null,
+ *   paused_by: "manual" | "no_answer" | "refused" | null, sent_target: number | null,
+ *   stale: boolean, resting: boolean, long_run: boolean
+ * }} RoomSensor
  * @typedef {{
  *   since: string | null, today_kwh: number | null, yesterday_kwh: number | null,
  *   last_30_days_kwh: number | null, power_w: number | null, unconfirmed: boolean

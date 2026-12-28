@@ -186,6 +186,41 @@ Warto wiedzieć:
   urządzenie raz łączy się ponownie. Sprawdzone na
   Freshu i na Tecie. API: `POST
   /api/v1/devices/{id}/quiet-commands` z `{"enabled": true}` albo `false`.
+- **Termometr w pokoju** (S7 „Ustawienia”, wymaga hasła panelu; domyślnie
+  wyłączony). Bramka czyta termometr z innego urządzenia SUPLI, a karta
+  „Termometr w pokoju” w S3 pokazuje odczyt, czujnik klimatyzatora i nastawę.
+  Grzanie: włączane poniżej jednego progu, wyłączane przy drugim; chłodzenie
+  to lustrzane odbicie. Bez „Steruj klimatyzatorem” widać tylko, co bramka by
+  zrobiła. Z nim działa **termostat**:
+  - włącza klimatyzator z nastawą co najmniej 4 °C za drugim progiem (dalej,
+    gdy czujnik klimatyzatora się do niej zbliża) i wyłącza go, gdy pokój
+    osiągnie próg; praca i postój trwają co najmniej po 10 minut;
+  - zmiana zasilania, trybu albo temperatury inną drogą (panel, aplikacja
+    SUPLA, harmonogram tygodniowy, odliczanie, pilot) **wstrzymuje** go,
+    dopóki nie naciśniesz „Wznów sterowanie” na karcie albo nie zapiszesz
+    formularza; pozostałe funkcje go nie wstrzymują;
+  - bez dobrego odczytu przez 15 minut (albo z tym samym przez godzinę) nic
+    nie włącza, a pracujący klimatyzator dostaje nastawę równą drugiemu
+    progowi i sam kończy pracę;
+  - odznaczenie sterowania albo usunięcie termometru wyłącza pracujący
+    klimatyzator;
+  - SUPLA pokazuje to, co klimatyzator naprawdę robi: gdy termostat czeka,
+    jest wyłączony;
+  - gdy zatrzyma się sama bramka, pracujący klimatyzator zostaje z ostatnią
+    nastawą. Przed dłuższym zatrzymaniem bramki wyłącz klimatyzator.
+
+  Żeby to ustawić, podaj ID
+  kanału z SUPLA Cloud, drogę („Przez serwer SUPLI” działa z każdym
+  termometrem, „Z sieci domowej” wymaga urządzenia z SupLAN) i progi
+  (5-35 °C, odstęp co najmniej 0,5 °C). Potem zatwierdź dostęp w SUPLA
+  Cloud. Zapisanie innego kanału albo drogi łączy bramkę z SUPLĄ od nowa
+  (kilka sekund offline). Każda zmiana decyzji trafia do dziennika
+  urządzenia (S9). SupLAN wymaga protokołu 30 i działa tylko wtedy, gdy
+  któreś urządzenie ma termometr; jego klucze są w `data/supla/`. API: `POST
+  /api/v1/devices/{id}/room-sensor` z `{"sensor": {"channel_id": 1234,
+  "via": "server", "mode": "heat", "start_at": 19,
+  "stop_at": 22, "control": false}}` albo `{"sensor":
+  null}`.
 - **Wstrzymanie połączenia** (S7 „Ustawienia”, wymaga hasła panelu).
   Klimatyzator Tuya przyjmuje jedno połączenie lokalne naraz; „Wstrzymaj
   na” 15 min, 30 min, 1 h albo 2 h zwalnia je dla innego programu (bramki

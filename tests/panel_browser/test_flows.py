@@ -735,7 +735,7 @@ async def test_device_health_check_new_key_and_journal(
         export = page.get_by_test_id("health-journal-export")
         await page.get_by_test_id("health-kind-dp").uncheck()
         await expect(export).to_have_attribute(
-            "href", re.compile(r"kinds=command,state,connection$")
+            "href", re.compile(r"kinds=command,state,connection,room$")
         )
         query = parse_qs(urlsplit(await export.get_attribute("href") or "").query)
         assert int(query["to"][0]) - int(query["from"][0]) == 3600
@@ -799,6 +799,113 @@ async def test_diagnostics_switch_device_and_download_the_bundle(
         await download.save_as(path)
         with zipfile.ZipFile(path) as bundle:
             assert {"README.txt", "status.json", "devices.json"} <= set(bundle.namelist())
+    finally:
+        await context.close()
+
+
+async def test_the_thermostat_gives_way_to_the_user_and_is_resumed(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    root = Path(__file__).resolve().parents[2]
+    text = (root / "profiles" / "test-sim-ac.yaml").read_text(encoding="utf-8")
+    head, mode = text.split("  mode:\n", 1)
+    mode = mode.replace("writable: false", "writable: true", 1)
+    mode = mode.replace("confidence: hypothesis", "confidence: device_schema", 1)
+    profile = f"{head}  mode:\n{mode}".replace("test-sim-ac", "test-room-ac")
+    server = await panel_server(
+        mode="protected", profile="test-room-ac", profiles={"test-room-ac": profile}
+    )
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        await page.goto(server.url + "#/devices")
+        await page.get_by_test_id("device-settings-button").first.click()
+        form = page.get_by_test_id("settings-room")
+        await form.get_by_label("Numer kanału termometru").fill("1234")
+        await form.get_by_role("checkbox", name="Steruj klimatyzatorem").check()
+        await form.get_by_test_id("settings-room-save").click()
+        await expect(page.get_by_test_id("settings-status")).to_contain_text("Termometr zapisany")
+        server.core.report_room_reading(
+            "ac-1", {"access": "authorized", "temperature": 18.0, "age_s": 0}
+        )
+        await server.core._run_thermostat("ac-1")
+
+        await page.goto(server.url + "#/device/ac-1")
+        badge = page.get_by_test_id("room-badge")
+        await expect(badge).to_have_text("grzeje")
+        await expect(page.get_by_test_id("room-card")).to_contain_text("27,0 °C")
+        await expect(page.get_by_test_id("room-resume")).to_be_hidden()
+        await server.core.submit_command("ac-1", {"target_temperature": 20}, source="panel")
+        await expect(badge).to_have_text("wstrzymany")
+        await expect(page.get_by_test_id("room-reason")).to_contain_text("poza termostatem")
+        blocking = [v for v in await run_axe(page, axe_source()) if v["impact"] in BLOCKING]
+        assert blocking == []
+        await page.get_by_test_id("room-resume").click()
+        await expect(badge).to_have_text("grzeje")
+    finally:
+        await context.close()
+
+
+async def test_a_room_thermometer_shows_what_the_gateway_would_do(
+    browser: Browser, panel_server: PanelServerFactory
+) -> None:
+    server = await panel_server(mode="protected")
+    context, page = await new_page(browser)
+    try:
+        await login(page, server)
+        await page.goto(server.url + "#/devices")
+        await page.get_by_test_id("device-settings-button").first.click()
+        form = page.get_by_test_id("settings-room")
+        status = page.get_by_test_id("settings-status")
+        await expect(form.get_by_test_id("settings-room-remove")).to_be_hidden()
+        await form.get_by_test_id("settings-room-save").click()
+        await expect(status).to_contain_text("numer kanału")
+        channel = form.get_by_label("Numer kanału termometru")
+        await expect(channel).to_have_attribute("aria-invalid", "true")
+        await channel.fill("1234")
+        await form.get_by_role("button", name="Grzej poniżej: mniej").click()
+        await expect(form.get_by_test_id("settings-room-start")).to_have_text("18,5 °C")
+        await expect(form.get_by_test_id("settings-room-summary")).to_contain_text("26,0 °C")
+        await form.get_by_test_id("settings-room-save").click()
+        await expect(status).to_contain_text("Termometr zapisany")
+        assert server.core.room_sensors() == [
+            {"device_id": "ac-1", "channel_id": 1234, "via": "server"}
+        ]
+
+        await page.goto(server.url + "#/device/ac-1")
+        card = page.get_by_test_id("room-card")
+        badge = card.get_by_test_id("room-badge")
+        await expect(badge).to_have_text("czeka na odczyt")
+        for access, temperature, text in (
+            ("pending_approval", None, "brak odczytu"),
+            ("authorized", 18.0, "grzałaby"),
+            ("authorized", 22.5, "wyłączyłaby"),
+        ):
+            server.core.report_room_reading(
+                "ac-1",
+                {"access": access, "temperature": temperature, "age_s": 0 if temperature else None},
+            )
+            await expect(badge).to_have_text(text)
+        await expect(card.get_by_test_id("room-temperature")).to_have_text("22,5 °C")
+        await expect(card).to_contain_text("nie steruje klimatyzatorem")
+
+        await page.goto(server.url + "#/devices")
+        await page.get_by_test_id("device-settings-button").first.click()
+        await expect(channel).to_have_value("1234")
+        await expect(form.get_by_test_id("settings-room-state")).to_contain_text("22,5 °C")
+        await form.get_by_role("radio", name="Chłodzenie").click()
+        await expect(form.get_by_test_id("settings-room-start")).to_have_text("26,0 °C")
+        await expect(form.get_by_test_id("settings-room-summary")).to_contain_text("20,0 °C")
+        await form.get_by_test_id("settings-room-save").click()
+        await expect(status).to_have_text("Termometr zapisany.")
+        saved = server.core.device_settings.room_sensor("ac-1")
+        assert saved is not None
+        assert (saved.mode, saved.start_at, saved.stop_at) == ("cool", 26.0, 24.0)
+        await form.get_by_test_id("settings-room-remove").click()
+        await expect(status).to_contain_text("Termometr usunięty")
+        await page.goto(server.url + "#/device/ac-1")
+        await expect(page.get_by_test_id("detail-hero")).to_be_visible()
+        await expect(card).to_be_hidden()
     finally:
         await context.close()
 

@@ -11,14 +11,30 @@
 #include <memory>
 #include <string>
 
+#include "room_thermometer.h"
+#include "suplan_stack.h"
+
 namespace gateway {
 namespace {
 
+constexpr const char* kModule = "suplan";
 constexpr const char* kDeviceName = "SUPLA Tuya AC gateway";
 
 void CopyText(char* target, std::size_t size, const std::string& text) {
   if (std::snprintf(target, size, "%s", text.c_str()) < 0 && size > 0) {
     *target = '\0';
+  }
+}
+
+void LogSocket(SupLanSocket socket, int interfaces) {
+  const std::string port = "UDP " + std::to_string(kSupLanUdpPort);
+  if (socket == SupLanSocket::kReady) {
+    Log(Level::kInfo, kModule,
+        "SupLAN ready on " + port + " interfaces=" + std::to_string(interfaces));
+  } else if (socket == SupLanSocket::kPortBusy) {
+    Log(Level::kWarning, kModule, "SupLAN cannot open " + port);
+  } else {
+    Log(Level::kWarning, kModule, "SupLAN: no network interface accepted multicast");
   }
 }
 
@@ -68,6 +84,14 @@ void SuplaDevicePlatform::AnswerUpdate(const UpdateAnswer& answer) {
   GlobalUpdateMailbox().Answer(answer);
 }
 
+bool SuplaDevicePlatform::EnableSupLan() {
+  return gateway::EnableSupLan(kSupLanUdpPort, LogSocket);
+}
+
+std::unique_ptr<RoomSource> SuplaDevicePlatform::CreateRoomSource(const RoomSensor& sensor) {
+  return CreateRoomThermometer(sensor.channel_id, sensor.through_server);
+}
+
 bool SuplaDevicePlatform::Begin(const Identity& identity, const std::string& server,
                                 const std::string& email) {
   network_ = std::make_unique<Supla::LinuxNetwork>();
@@ -82,6 +106,7 @@ bool SuplaDevicePlatform::Begin(const Identity& identity, const std::string& ser
 
 // The library opens every connection with the version set here.
 void SuplaDevicePlatform::UseLegacyProtocol() {
+  ReleaseSupLan();  // nothing to do without it
   if (auto* srpc = SuplaDevice.getSrpcLayer(); srpc != nullptr) {
     srpc->setVersion(kSuplaLegacyProtocolVersion);
   }

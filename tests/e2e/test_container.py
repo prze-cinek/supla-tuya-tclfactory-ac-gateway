@@ -394,6 +394,7 @@ def test_1_start_without_email_and_bridge_scenario(gateway: Gateway, results: Re
     results.report = report
     assert report["welcome"]["version"] == 2
     assert report["welcome"]["v"] == 2
+    assert report["room_sensors"]["sensors"] == []
     devices = by_id(report["snapshot"]["devices"])
     assert set(devices) == set(YAML_DEVICES)
     for entry in devices.values():
@@ -734,12 +735,12 @@ sock.sendall(json.dumps({'v': 2, 'type': 'hello', 'client': 'e2e-migration',
                          'supported_versions': [2]}).encode() + b'\\n')
 sock.settimeout(10)
 buffer = b''
-while buffer.count(b'\\n') < 2:
+while buffer.count(b'\\n') < 3:
     chunk = sock.recv(65536)
     if not chunk:
         break
     buffer += chunk
-print(json.dumps([json.loads(line) for line in buffer.split(b'\\n')[:2]]))
+print(json.dumps([json.loads(line) for line in buffer.split(b'\\n')[:3]]))
 """
 
 
@@ -774,8 +775,9 @@ def test_14_format_2_channel_file_is_migrated_once(gateway: Gateway, results: Re
     started = gateway.start(email=True, server=True)
     gateway.wait_healthy(started)
     gateway.wait_log("channel ranges migrated from format 2 to format 3")
-    welcome, snapshot = json.loads(gateway.exec_python(BRIDGE_HELLO_SCRIPT))
+    welcome, rooms, snapshot = json.loads(gateway.exec_python(BRIDGE_HELLO_SCRIPT))
     assert (welcome["type"], welcome["version"]) == ("welcome", 2)
+    assert rooms == {"v": 2, "type": "room_sensors", "sensors": []}  # SupLAN is off
     devices = by_id(snapshot["devices"])
     assert [
         (item["function"], item["kind"], item["offset"], item["active"], item["access"])

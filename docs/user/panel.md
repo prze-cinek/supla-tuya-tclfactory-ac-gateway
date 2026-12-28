@@ -183,6 +183,38 @@ Good to know:
   choice is kept in `data/device-settings.json` and the device reconnects
   once. Checked on a Fresh and a Teta unit. API: `POST /api/v1/devices/{id}/quiet-commands`
   with `{"enabled": true}` or `false`.
+- **Room thermometer** (S7 "Settings", needs a panel password; off by
+  default). The gateway reads a thermometer of another SUPLA device and the
+  card "Room thermometer" in S3 shows the reading, the unit's own sensor and
+  the target. Heating: on below one threshold, off at the other; cooling is
+  the mirror image. Without "Control the air conditioner" you only see what
+  the gateway would do. With it the **thermostat** works:
+  - it turns the unit on with a target at least 4 °C past the second
+    threshold (more when the unit's own sensor comes close to it) and turns
+    it off when the room gets there; running and resting last at least 10
+    minutes each;
+  - changing the power, mode or temperature another way (panel, SUPLA app,
+    weekly schedule, countdown, remote) **pauses** it until you press "Resume
+    control" on the card or save the form; the other functions do not;
+  - without a good reading for 15 minutes (or with the same one for an hour)
+    it starts nothing, and a running unit gets the second threshold as its
+    target, so it ends the work by itself;
+  - unchecking it or removing the thermometer turns a running unit off;
+  - SUPLA shows what the unit really does: off while the thermostat waits;
+  - when the gateway itself stops, a running unit keeps its last target. Turn
+    the unit off before a longer stop of the gateway.
+
+  To set it up, give the
+  channel's ID from SUPLA Cloud, the way ("Through the SUPLA server" works
+  with every thermometer, "From the home network" needs a device with
+  SupLAN) and the thresholds (5-35 °C, at least 0.5 °C apart). Then accept
+  the access in SUPLA Cloud. Saving another channel or way connects the
+  gateway to SUPLA again (a few seconds offline). Every change of the
+  decision goes to the device journal (S9). SupLAN needs protocol 30 and is
+  used only while a device has a thermometer; its keys are in
+  `data/supla/`. API: `POST /api/v1/devices/{id}/room-sensor` with
+  `{"sensor": {"channel_id": 1234, "via": "server", "mode": "heat",
+  "start_at": 19, "stop_at": 22, "control": false}}` or `{"sensor": null}`.
 - **Pause the connection** (S7 "Settings", needs a panel password). A Tuya
   unit takes one local connection at a time; "Pause for" 15 min, 30 min,
   1 h or 2 h frees it for another program (a test gateway, a capture on

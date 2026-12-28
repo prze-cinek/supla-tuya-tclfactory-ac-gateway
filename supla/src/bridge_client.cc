@@ -185,6 +185,18 @@ DeviceEntry DeviceFromJson(const json& object) {
 
 std::string Line(const json& message) { return message.dump() + "\n"; }
 
+std::vector<RoomSensor> RoomSensorsFromJson(const json& sensors) {
+  std::vector<RoomSensor> result;
+  for (const auto& item : sensors) {
+    RoomSensor sensor;
+    sensor.device_id = item.at("device_id").get<std::string>();
+    sensor.channel_id = item.at("channel_id").get<std::uint32_t>();
+    sensor.through_server = item.at("via").get<std::string>() != "lan";
+    result.push_back(sensor);
+  }
+  return result;
+}
+
 }  // namespace
 
 bool operator==(const HvacState& left, const HvacState& right) {
@@ -207,6 +219,13 @@ bool operator==(const ExtraChannel& left, const ExtraChannel& right) {
 }
 
 bool operator!=(const ExtraChannel& left, const ExtraChannel& right) { return !(left == right); }
+
+bool operator==(const RoomSensor& left, const RoomSensor& right) {
+  return left.device_id == right.device_id && left.channel_id == right.channel_id &&
+         left.through_server == right.through_server;
+}
+
+bool operator!=(const RoomSensor& left, const RoomSensor& right) { return !(left == right); }
 
 std::optional<BridgeMessage> ParseMessage(const std::string& line, std::string* error) {
   const json message = json::parse(line, nullptr, false);
@@ -268,6 +287,9 @@ std::optional<BridgeMessage> ParseMessage(const std::string& line, std::string* 
       result.update_result = message.at("result").get<std::string>();
       result.version = message.value("version", "");
       result.url = message.value("url", "");
+    } else if (type == "room_sensors") {
+      result.type = MessageType::kRoomSensors;
+      result.room_sensors = RoomSensorsFromJson(message.at("sensors"));
     } else if (type == "error") {
       result.type = MessageType::kError;
       result.code = message.at("code").get<std::string>();
@@ -341,6 +363,15 @@ std::string ScheduleMessage(const std::string& device_id, const ScheduleView& sc
 }
 
 std::string CheckUpdateMessage() { return Line({{"v", kVersion}, {"type", "check_update"}}); }
+
+std::string RoomReadingMessage(const std::string& device_id, const RoomReading& reading) {
+  return Line({{"v", kVersion},
+               {"type", "room_reading"},
+               {"device_id", device_id},
+               {"access", reading.access},
+               {"temperature", reading.temperature ? json(*reading.temperature) : json(nullptr)},
+               {"age_s", reading.temperature ? json(reading.age_s) : json(nullptr)}});
+}
 
 void LineBuffer::Append(const char* data, std::size_t size) {
   buffer_.append(data, size);

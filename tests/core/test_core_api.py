@@ -156,8 +156,13 @@ async def test_s12_add_restart_remove_and_add_again(setup: Setup) -> None:
     core = await setup.open()  # restart: the device comes from the panel file and the store
     await wait_for(lambda: core.connection_states().get("bedroom") == "online")
     assert {view.device_id: view.origin for view in core.list_devices()}["bedroom"] == "panel"
+    room = {"channel_id": 1234, "via": "server", "mode": "heat", "start_at": 19, "stop_at": 22}
+    await core.set_room_sensor("bedroom", room)
+    told: list[int] = []
+    core.on_room_sensors = lambda: told.append(len(core.room_sensors()))
     subscription = core.subscribe()
     await core.remove_device("bedroom")
+    assert told == [0]  # the SUPLA process stops reading its room thermometer
     removed = [e for e in await drain(subscription) if isinstance(e, DeviceRemovedEvent)]
     assert removed == [DeviceRemovedEvent("bedroom", True)]
     assert "bedroom" not in core.connection_states()

@@ -217,6 +217,7 @@
 
   "source.supla": "SUPLA",
   "source.panel": "panel",
+  "source.room": "the gateway's thermostat",
   "source.external": "outside the gateway",
   "source.unknown": "unknown",
 

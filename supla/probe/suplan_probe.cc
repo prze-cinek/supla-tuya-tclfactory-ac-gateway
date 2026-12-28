@@ -46,7 +46,6 @@
 namespace {
 
 constexpr const char* kModule = "probe";
-constexpr std::uint16_t kDefaultUdpPort = 2016;
 constexpr std::uint32_t kReportEveryS = 60;
 
 // Set by the signal handler; a signal handler can only reach a global flag.
@@ -76,11 +75,22 @@ std::optional<std::uint32_t> Number(const std::string& text, std::uint32_t max) 
 
 std::uint16_t UdpPort() {
   return static_cast<std::uint16_t>(
-      Number(Setting("PROBE_UDP_PORT"), UINT16_MAX).value_or(kDefaultUdpPort));
+      Number(Setting("PROBE_UDP_PORT"), UINT16_MAX).value_or(gateway::kSupLanUdpPort));
 }
 
 void Say(const std::string& text) { gateway::Log(gateway::Level::kInfo, kModule, text); }
 void Complain(const std::string& text) { gateway::Log(gateway::Level::kError, kModule, text); }
+
+void SaySocket(gateway::SupLanSocket socket, int interfaces) {
+  const std::string port = std::to_string(UdpPort());
+  if (socket == gateway::SupLanSocket::kReady) {
+    Say("sieć lokalna gotowa: UDP " + port + ", interfejsy: " + std::to_string(interfaces));
+  } else if (socket == gateway::SupLanSocket::kPortBusy) {
+    Complain("nie można otworzyć portu UDP " + port);
+  } else {
+    Complain("żaden interfejs sieci nie przyjął multicastu");
+  }
+}
 
 std::string Describe(Supla::ChannelAccessStatus status) {
   using Status = Supla::ChannelAccessStatus;
@@ -232,7 +242,7 @@ int Run() {
   std::array<char, gateway::kIdentityBytes> authkey{};
   std::memcpy(guid.data(), identity.identity.guid.data(), guid.size());
   std::memcpy(authkey.data(), identity.identity.authkey.data(), authkey.size());
-  if (!probe::EnableSupLan(UdpPort(), Say) ||
+  if (!gateway::EnableSupLan(UdpPort(), SaySocket) ||
       !SuplaDevice.begin(guid.data(), server.c_str(), email.c_str(), authkey.data(),
                          SUPLA_SUPLAN_MIN_PROTO_VERSION)) {
     Complain("SupLAN nie wystartował");
@@ -260,7 +270,7 @@ int Run() {
   Say("koniec próby");
   const bool saved = SuplaDevice.prepareForShutdown();
   // While the thermometer and the network still exist: the stack uses them.
-  probe::ReleaseSupLan();
+  gateway::ReleaseSupLan();
   return saved ? gateway::kExitOk : gateway::kExitFailure;
 }
 

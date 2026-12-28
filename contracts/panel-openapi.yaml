@@ -60,7 +60,7 @@ components:
         protocol_version: {type: ["string", "null"]}
         pending: {oneOf: [{$ref: "#/components/schemas/PendingCommand"}, {type: "null"}]}
         pending_commands: {type: array, items: {$ref: "#/components/schemas/PendingCommand"}}
-        last_change_source: {enum: [supla, panel, external, unknown]}
+        last_change_source: {enum: [supla, panel, room, external, unknown], description: "room: the thermostat of the gateway"}
         last_change_at: {type: ["string", "null"], format: date-time}
         image: {type: ["object", "null"], description: "The device picture: type png, jpg or svg; version (changes with the file); source png, jpg, svg or dxf", properties: {type: {enum: [png, jpg, svg]}, version: {type: string}, source: {enum: [png, jpg, svg, dxf]}}}
         image_off: {type: ["object", "null"], description: "The optional second picture, for the unit turned off (without it image is shown always): type png, jpg or svg; version (changes with the file); source png, jpg, svg or dxf", properties: {type: {enum: [png, jpg, svg]}, version: {type: string}, source: {enum: [png, jpg, svg, dxf]}}}
@@ -75,6 +75,26 @@ components:
         quiet_commands:
           type: ["boolean", "null"]
           description: "Every write of the gateway also carries the profile's no-beep value (profile.quiet_command, a bit of a flags DP): true on, false off; null when the profile has none (POST /devices/{id}/quiet-commands)"
+        room_sensor:
+          type: ["object", "null"]
+          description: "The thermometer of the room, read from another SUPLA device (SupLAN), with its last reading and what the gateway would do now; with control the thermostat of the gateway does it. null without one (POST /devices/{id}/room-sensor)"
+          properties:
+            channel_id: {type: integer, description: "channel id in SUPLA Cloud"}
+            via: {enum: [server, lan], description: "server: through the SUPLA server; lan: directly in the home network"}
+            mode: {enum: [heat, cool]}
+            start_at: {type: number, description: "heat below it, cool above it"}
+            stop_at: {type: number}
+            access: {enum: [waiting, pending_approval, rejected, provisioning, authorized, invalid, own_channel, no_room, unsupported]}
+            temperature: {type: ["number", "null"]}
+            at: {type: ["string", "null"], format: date-time, description: "when the reading arrived"}
+            advice: {enum: [heat, cool, wait, null], description: "the mode past start_at, wait once stop_at is reached, between them the last one; null without a reading in 0-45 °C or before the first threshold"}
+            control: {type: boolean, description: "the gateway turns the unit on and off itself"}
+            phase: {enum: [running, idle, paused, null], description: "of the thermostat; null without control or before the first decision"}
+            paused_by: {enum: [manual, no_answer, refused, null], description: "manual: the power, mode or temperature was changed another way"}
+            sent_target: {type: ["number", "null"], description: "the target temperature sent to a running unit"}
+            stale: {type: boolean, description: "no good reading for 15 minutes: nothing starts, a running unit gets stop_at as its target"}
+            resting: {type: boolean, description: "a change waits, each phase lasts at least 10 minutes"}
+            long_run: {type: boolean, description: "running for more than 3 hours"}
         supla_channel_room:
           type: ["object", "null"]
           description: "Room for extra channels (features.*) in the device's range: offsets from 4 below range_size; used counts every slot ever given, a channel turned off keeps its place; null while the device has no range"
@@ -399,7 +419,7 @@ paths:
       - {$ref: "#/components/parameters/id"}
       - {name: from, in: query, required: false, description: "Start, seconds since 1970 (UTC); default: 24 hours before to", schema: {type: integer, minimum: 0}}
       - {name: to, in: query, required: false, description: "End, seconds since 1970 (UTC); default: now", schema: {type: integer, minimum: 0}}
-      - {name: kinds, in: query, required: false, description: "Comma-separated: dp, state, command, connection; default: all", schema: {type: string}}
+      - {name: kinds, in: query, required: false, description: "Comma-separated: dp, state, command, connection, room; default: all", schema: {type: string}}
     get:
       summary: "Device journal: DP changes, state changes with their source, commands with the result and the confirmation time, connection changes; newest first, kept 7 days (password only)"
       responses:
@@ -424,7 +444,7 @@ paths:
                       required: [ts, kind, data]
                       properties:
                         ts: {type: integer, description: "milliseconds since 1970 (UTC)"}
-                        kind: {type: string, enum: [dp, state, command, connection]}
+                        kind: {type: string, enum: [dp, state, command, connection, room]}
                         data: {type: object}
         "404": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/Error"}
@@ -504,6 +524,15 @@ paths:
         "200": {description: "the device", content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
         "404": {$ref: "#/components/responses/Error"}
         "422": {description: "validation_error (field enabled: not true or false; field quiet_command: the device's profile has none)"}
+  /devices/{id}/room-sensor:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post:
+      summary: "Give the device a room thermometer of another SUPLA device or take it away (sensor null). Without control the gateway only shows what it would do; with it the thermostat turns the unit on and off. Saving resumes a paused thermostat; taking control away turns a running unit off. Another channel or way restarts the SUPLA process (a few seconds offline). Kept in data/device-settings.json (password only)"
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [sensor], properties: {sensor: {type: ["object", "null"], required: [channel_id, via, mode, start_at, stop_at], properties: {channel_id: {type: integer, minimum: 1, maximum: 2147483647}, via: {enum: [server, lan]}, mode: {enum: [heat, cool]}, start_at: {type: number, minimum: 5, maximum: 35, multipleOf: 0.5}, stop_at: {type: number, minimum: 5, maximum: 35, multipleOf: 0.5, description: "at least 0.5 above start_at with heat, below it with cool"}, control: {type: boolean, default: false}}}}}}}}
+      responses:
+        "200": {description: "the device", content: {application/json: {schema: {$ref: "#/components/schemas/Device"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {description: "validation_error (field: sensor, channel_id, via, mode, start_at, stop_at or control)"}
   /devices/{id}/pause:
     parameters: [{$ref: "#/components/parameters/id"}]
     post:
@@ -768,7 +797,7 @@ paths:
         - {name: raw_device, in: query, required: false, schema: {type: string}, description: "adds raw_dps of this device (password only)"}
       responses: {"200": {description: "text/event-stream"}, "401": {$ref: "#/components/responses/Error"}, "403": {$ref: "#/components/responses/Error"}, "503": {$ref: "#/components/responses/Error"}}
 x-events:
-  state_update: {device_id: string, state: HvacState, connection_state: ConnectionState, state_revision: integer, source: "supla|panel|external|unknown", last_change_at: "string|null", held: "HvacState, see Device.held"}
+  state_update: {device_id: string, state: HvacState, connection_state: ConnectionState, state_revision: integer, source: "supla|panel|room|external|unknown", last_change_at: "string|null", held: "HvacState, see Device.held"}
   command_result: {command_id: string, device_id: string, status: CommandStatus, state: HvacState, superseded_by: "string (optional)", reason: "string (optional)"}
   connection: {device_id: string, connection_state: ConnectionState, retry_at: "string|null"}
   device_list: {devices: "array of Device, after an add, a removal, a new name or a new picture"}

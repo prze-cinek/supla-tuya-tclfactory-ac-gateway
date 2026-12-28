@@ -1343,6 +1343,164 @@ button:disabled,
   gap: var(--space-1) var(--space-2);
 }
 
+/* --- S3 room thermometer (read only) ---------------------------------------- */
+
+.room-card {
+  margin-top: var(--space-4);
+  gap: var(--space-3);
+}
+
+.room-card .section-lead,
+.room-reason {
+  margin: 0;
+}
+
+.room-values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.room-value {
+  padding: var(--space-3);
+  background: var(--surface-raised);
+  border-radius: var(--radius-button);
+}
+
+.room-value dt,
+.room-note {
+  font-size: var(--font-small);
+  color: var(--text-muted);
+}
+
+.room-value dd {
+  margin: 0;
+}
+
+/* The scale of the thresholds: the coloured part is where the unit would run,
+   the pale one keeps the last decision, the pointer is the room now. */
+.room-scale {
+  max-width: 640px;
+}
+
+.room-scale svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.scale-base {
+  fill: var(--border-soft);
+}
+
+.scale-run,
+.scale-keep {
+  fill: var(--accent-heat);
+}
+
+.room-scale[data-mode="cool"] .scale-run,
+.room-scale[data-mode="cool"] .scale-keep {
+  fill: var(--accent-cool);
+}
+
+.scale-keep {
+  opacity: 0.35;
+}
+
+.scale-now {
+  fill: var(--text);
+  stroke: var(--surface);
+}
+
+.scale-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--font-small);
+  color: var(--text-muted);
+}
+
+/* S7: the form of the room thermometer. */
+.settings-room {
+  gap: var(--space-3);
+}
+
+.settings-room .field-hint {
+  max-width: 72ch;
+  margin: 0;
+}
+
+.settings-room .field-label {
+  margin: 0;
+}
+
+.room-field {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.room-field .input {
+  max-width: 360px;
+}
+
+.room-form .selector {
+  max-width: 640px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.room-form .selector .option {
+  padding-inline: var(--space-4);
+}
+
+.room-thresholds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  max-width: 640px;
+}
+
+.room-control {
+  max-width: 640px;
+}
+
+.room-resume {
+  align-self: flex-start;
+}
+
+.room-threshold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-button);
+}
+
+.room-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+@media (max-width: 767px) {
+  .room-values {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .room-value:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .room-thresholds {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* --- S3 SUPLA weekly schedule (read only) ---------------------------------- */
 
 .schedule-card {

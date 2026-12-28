@@ -93,5 +93,12 @@
   "health.command_status.device_offline": "urządzenie rozłączone",
   "health.command_status.invalid": "błędna wartość",
   "health.command_status.duplicate": "powtórzona",
-  "health.command_status.held": "zapamiętana do włączenia"
+  "health.command_status.held": "zapamiętana do włączenia",
+  "health.kind.room": "termometr w pokoju",
+  "health.journal_room_paused_manual": "Termostat wstrzymany: ktoś zmienił ustawienia klimatyzatora",
+  "health.journal_room_paused_no_answer": "Termostat wstrzymany: klimatyzator nie wykonał polecenia",
+  "health.journal_room_paused_refused": "Termostat wstrzymany: klimatyzator nie przyjął ustawienia",
+  "health.journal_room_heat": "Według termometru pora grzać: w pokoju {room} °C, klimatyzator czyta {unit} °C, power={power}",
+  "health.journal_room_cool": "Według termometru pora chłodzić: w pokoju {room} °C, klimatyzator czyta {unit} °C, power={power}",
+  "health.journal_room_wait": "Według termometru pora wyłączyć: w pokoju {room} °C, klimatyzator czyta {unit} °C, power={power}"
 }

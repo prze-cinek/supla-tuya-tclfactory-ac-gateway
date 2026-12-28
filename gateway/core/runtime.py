@@ -20,6 +20,7 @@ from gateway.core.model import (
 )
 from gateway.core.pause import PausePart
 from gateway.core.profiles import ProfilesPart
+from gateway.core.room import RoomPart
 from gateway.observability.errors import ErrorLog
 from gateway.observability.redaction import RedactionList
 from gateway.profiles.library import (
@@ -31,6 +32,7 @@ from gateway.registry.config import (
 from gateway.registry.storage import ensure_data_dirs
 from gateway.state.model import (
     CommandResult,
+    CommandSource,
     HeldValue,
 )
 from gateway.state.statesync import (
@@ -44,7 +46,7 @@ from gateway.transport.factory import TransportFactory
 ENERGY_SOURCE = "energy"
 
 
-class CoreRuntime(ProfilesPart, PausePart, DiagnosticsPart, BackupsPart):
+class CoreRuntime(ProfilesPart, PausePart, RoomPart, DiagnosticsPart, BackupsPart):
     """The C7 API of the core process."""
 
     @classmethod
@@ -119,6 +121,7 @@ class CoreRuntime(ProfilesPart, PausePart, DiagnosticsPart, BackupsPart):
         self.sync = StateSync(specs, SyncSettings.from_config(config), self.clock, self.random)
         self.sync.restore_held(await self.writer.run(self.held_store.load))
         self.sync.held_observer = self._save_held
+        await self._load_thermostats()
 
     def start(self) -> None:
         sync = self._sync()
@@ -128,6 +131,7 @@ class CoreRuntime(ProfilesPart, PausePart, DiagnosticsPart, BackupsPart):
         elif self._history_waiting is not None:
             self._history_retry = asyncio.create_task(self._retry_history(self._history_waiting))
         sync.start()
+        self._watch_rooms()
 
     async def close(self) -> None:
         for pause in self._pauses.values():
@@ -135,11 +139,13 @@ class CoreRuntime(ProfilesPart, PausePart, DiagnosticsPart, BackupsPart):
         self._pauses.clear()
         if self._background:  # saves of the DP watch and held settings: let them end
             await asyncio.gather(*self._background, return_exceptions=True)
-        for task in (self._history_retry, self._history_task, self._journal_task):
+        tasks = (self._thermostat_task, self._history_retry, self._history_task, self._journal_task)
+        for task in tasks:
             if task is not None:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+        self._thermostat_task = None
         self._history_retry = self._history_task = self._journal_task = None
         if self.sync is not None:
             await self.sync.stop()
@@ -165,7 +171,10 @@ class CoreRuntime(ProfilesPart, PausePart, DiagnosticsPart, BackupsPart):
         source: str = "supla",
         command_id: str | None = None,
     ) -> str:
-        return await self._sync().submit_command(device_id, changes, source, command_id)
+        accepted = await self._sync().submit_command(device_id, changes, source, command_id)
+        if source != CommandSource.ROOM.value:
+            self._disturb_thermostat(device_id, changes)
+        return accepted
 
     def precheck_command(
         self,

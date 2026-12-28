@@ -260,6 +260,10 @@ async def run_gateway_case(case_path: Path, socket_path: Path) -> None:
         on_schedule=lambda device_id, schedule: core.statuses.append(
             {"device_id": device_id, **schedule}
         ),
+        on_room_reading=lambda device_id, reading: core.statuses.append(
+            {"device_id": device_id, **reading}
+        ),
+        room_sensors=(lambda: case.setup["room_sensors"]) if "room_sensors" in case.setup else None,
         gateway_version=case.setup.get("gateway_version"),
         check_update=answer if update is not None else None,
     )

@@ -67,9 +67,11 @@ add_library(gateway_core STATIC
   src/identity_store.cc
   src/log.cc
   src/mode_map.cc
+  src/room_thermometer.cc
   src/startup_guard.cc
   src/state_files.cc
   src/supla_platform.cc
+  src/suplan_stack.cc
   src/update_check.cc)
 target_include_directories(gateway_core PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src")
 target_link_libraries(gateway_core PUBLIC supladevicelib suplalinuxlib nlohmann_json::nlohmann_json)
@@ -81,7 +83,7 @@ target_compile_options(supla-gateway PRIVATE -Wall -Wextra -Werror)
 
 # Not in the image: `make suplan-probe` (docs/next-steps/suplan-and-room-sensor.md).
 if(GATEWAY_BUILD_PROBE)
-  add_executable(suplan-probe EXCLUDE_FROM_ALL probe/suplan_probe.cc probe/suplan_stack.cc)
+  add_executable(suplan-probe EXCLUDE_FROM_ALL probe/suplan_probe.cc)
   target_link_libraries(suplan-probe PRIVATE gateway_core)
   target_compile_options(suplan-probe PRIVATE -Wall -Wextra -Werror)
 endif()
@@ -135,6 +137,7 @@ if(GATEWAY_BUILD_TESTS)
     tests/gateway_dimmer_test.cc
     tests/app_u6_test.cc
     tests/shutdown_test.cc
+    tests/room_sensor_test.cc
     tests/update_check_test.cc)
   target_link_libraries(u6_tests PRIVATE gateway_core GTest::gtest_main)
   target_compile_options(u6_tests PRIVATE -Wall -Wextra -Werror)

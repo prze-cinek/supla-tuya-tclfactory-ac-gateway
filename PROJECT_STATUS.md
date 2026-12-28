@@ -59,11 +59,16 @@ poziom dowodu w profilu.
   wersja; „Zaktualizuj firmware” zostaje odrzucone.
 - [ ] **Protokół 30 SUPLI** (0.1.37): rejestracja, sterowanie, harmonogram
   tygodniowy i odliczanie na prawdziwym koncie.
-- [ ] **Próba odczytu SupLAN** (`make suplan-probe`): zgoda w SUPLA Cloud i
-  odczyt termometru.
+- [ ] **Termostat według termometru w pokoju**, po udanej pierwszej próbie:
+  odłączony termometr, restart bramki w trakcie grzania, chłodzenie, odczyt
+  „z sieci domowej” (SupLAN).
 - [ ] **Tryb TV** (`#/tv`) na prawdziwym telewizorze.
 - [ ] **Raspberry Pi 4 lub 5** z systemem 64-bitowym (obraz arm64 testuje tylko
   serwer GitHuba).
+
+### Sprawdzone przez autora 2026-12-28
+
+- Termometr w pokoju i „Steruj klimatyzatorem”: pierwsza próba udana.
 
 ### Sprawdzone przez autora 2026-12-23
 
@@ -77,8 +82,8 @@ poziom dowodu w profilu.
 - Wykluczenie `third_party/nlohmann-json/docs` ze skanu OSV czeka na zgodę
   autora (powód w `SECURITY.md`).
 - Aktualizacja bramki przyciskiem w panelu (etap 2): na razie niepotrzebna.
-- Termometr z pokoju i SupLAN: najpierw próba odczytu, plan w
-  `docs/next-steps/suplan-and-room-sensor.md`.
+- Termostat w pokoju: czy SUPLA ma pokazywać progi i „czeka” zamiast stanu
+  klimatyzatora; plan w `docs/next-steps/suplan-and-room-sensor.md`.
 
 ## Ostatnie wydania
 
@@ -98,6 +103,7 @@ poziom dowodu w profilu.
 | Energia Tety: kafel i wykres; nazwy znanych DP; bez fałszywego ostrzeżenia o DP (poza workflow AI-DLC) | ukończone; testy zielone (Python 1342; C++ 190/190; panel JS 105; przeglądarka 44; kontener 23) | wydanie 0.1.35 (v0.1.35) |
 | Podział `core.py` na pakiet, krótszy stan projektu, dokumenty przed forum; energia Tety i żaluzje potwierdzone (poza workflow AI-DLC) | ukończone; testy zielone (Python 1342; C++ 190/190; panel JS 105; przeglądarka 44; kontener 23) | wydanie 0.1.36 (v0.1.36) |
 | SUPLA: protokół 30 z powrotem do 27, program próbny SupLAN, licencja obrazu, archiwum źródeł, statystyki pobrań (poza workflow AI-DLC) | ukończone; testy zielone (Python 1379; C++ 191/191; panel JS 105; przeglądarka 44; kontener 23); na prawdziwym koncie SUPLA niesprawdzone | wydanie 0.1.37 (v0.1.37) |
+| Termometr w pokoju z innego urządzenia SUPLI i termostat według niego, grzanie i chłodzenie (poza workflow AI-DLC) | ukończone; testy zielone (Python 1423; C++ 198/198; panel JS 107; przeglądarka 46; kontener 23); pierwsza próba autora udana | wydanie 0.1.38 (v0.1.38) |
 
 ### Poprawki po przeglądzie projektu (2026-12-22, wydanie 0.1.24)
 
@@ -266,6 +272,18 @@ poziom dowodu w profilu.
   urządzenie do próby odczytu, poza obrazem.
 - Wydanie na GitHubie dostaje archiwum źródeł (`tools/release_source.py`);
   pobrania obrazu dzień po dniu są na gałęzi `stats`.
+
+### Termometr w pokoju i termostat (2026-12-28, wydanie 0.1.38)
+
+- Proces SUPLA czyta termometr innego urządzenia (`supla/src/room_thermometer.cc`,
+  przez serwer albo SupLAN) i podaje go mostem (`room_sensors`,
+  `room_reading`); `gateway/room.py` liczy decyzję z dwóch progów.
+- `gateway/thermostat.py` to sama logika termostatu, `gateway/core/room.py`
+  łączy ją ze stanem i komendami (źródło `room`). Domyślnie wyłączony; stan w
+  `data/thermostat.json`, poza kopią zapasową.
+- Zmiana zasilania, trybu albo temperatury spoza termostatu, także z
+  harmonogramu SUPLI, wstrzymuje go. Następny krok: harmonogram przesuwa progi
+  (etap B2 w `docs/next-steps/suplan-and-room-sensor.md`).
 
 ---
 

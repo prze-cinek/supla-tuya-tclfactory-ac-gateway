@@ -17,6 +17,8 @@
     {"$ref": "#/$defs/schedule"},
     {"$ref": "#/$defs/check_update"},
     {"$ref": "#/$defs/update_info"},
+    {"$ref": "#/$defs/room_sensors"},
+    {"$ref": "#/$defs/room_reading"},
     {"$ref": "#/$defs/error"}
   ],
   "$defs": {
@@ -301,6 +303,69 @@
         "version": {"type": "string", "minLength": 1, "maxLength": 20},
         "url": {"type": "string", "minLength": 1, "maxLength": 100}
       }
+    },
+    "room_sensors": {
+      "type": "object",
+      "required": ["v", "type", "sensors"],
+      "description": "gateway -> SUPLA process: the thermometers of other SUPLA devices to read (SupLAN, protocol 30), one for each device that has one. Sent between welcome and snapshot, and again when the setting changes. An empty list leaves SupLAN off. A list that differs from the one the process started with restarts it (exit code 3).",
+      "properties": {
+        "v": {"const": 2},
+        "type": {"const": "room_sensors"},
+        "sensors": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "required": ["device_id", "channel_id", "via"],
+            "properties": {
+              "device_id": {"type": "string"},
+              "channel_id": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647,
+                "description": "Channel id in SUPLA Cloud."
+              },
+              "via": {
+                "enum": ["server", "lan"],
+                "description": "server: the SUPLA server sends the readings (any thermometer). lan: directly in the home network, from a device with SupLAN."
+              }
+            }
+          }
+        }
+      }
+    },
+    "room_reading": {
+      "type": "object",
+      "required": ["v", "type", "device_id", "access", "temperature", "age_s"],
+      "description": "SUPLA process -> gateway: the state of a device's room thermometer, read only. Sent when the access or the reading changes (checked every 5 s). temperature is null without a usable reading.",
+      "properties": {
+        "v": {"const": 2},
+        "type": {"const": "room_reading"},
+        "device_id": {"type": "string"},
+        "access": {"$ref": "#/$defs/RoomAccess"},
+        "temperature": {
+          "type": ["number", "null"]
+        },
+        "age_s": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Seconds since the reading arrived in the SUPLA process."
+        }
+      }
+    },
+    "RoomAccess": {
+      "enum": [
+        "waiting",
+        "pending_approval",
+        "rejected",
+        "provisioning",
+        "authorized",
+        "invalid",
+        "own_channel",
+        "no_room",
+        "unsupported"
+      ],
+      "description": "waiting: no answer yet. pending_approval: the user has to accept it in SUPLA Cloud. provisioning: accepted, keys on the way. invalid: no such channel. own_channel: a channel of this gateway. no_room: too many remote channels. unsupported: the server or this start of the process has no SupLAN."
     },
     "error": {
       "type": "object",

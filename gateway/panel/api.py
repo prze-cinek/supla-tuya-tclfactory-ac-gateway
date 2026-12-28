@@ -947,6 +947,19 @@ async def set_quiet_commands(request: web.Request) -> web.StreamResponse:
     return json_response(_device_dict(context, device_id), context.redaction)
 
 
+async def set_room_sensor(request: web.Request) -> web.StreamResponse:
+    """The thermometer of the room (``sensor: null``: none); ``control`` starts the thermostat."""
+    context = _context(request)
+    device_id = request.match_info["id"]
+    _configured(context, device_id)
+    body = await read_json(request)
+    sensor = body.get("sensor")
+    if "sensor" not in body or (sensor is not None and not isinstance(sensor, dict)):
+        raise ApiError(422, "validation_error", "sensor")
+    await context.core.set_room_sensor(device_id, sensor)
+    return json_response(_device_dict(context, device_id), context.redaction)
+
+
 async def pause_device(request: web.Request) -> web.StreamResponse:
     """The gateway leaves the unit to another client for ``minutes`` (``null``: back now)."""
     context = _context(request)

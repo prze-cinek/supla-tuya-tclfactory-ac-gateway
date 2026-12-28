@@ -20,8 +20,8 @@ the only source of truth for device state (ADR 0006).
 
 | Direction | Messages |
 |---|---|
-| SUPLA process to gateway | `hello`, `heartbeat`, `command`, `supla_status`, `schedule`, `check_update` |
-| gateway to SUPLA process | `welcome`, `heartbeat`, `snapshot`, `device_added`, `device_removed`, `state_update`, `command_result`, `update_info`, `error` |
+| SUPLA process to gateway | `hello`, `heartbeat`, `command`, `supla_status`, `schedule`, `check_update`, `room_reading` |
+| gateway to SUPLA process | `welcome`, `heartbeat`, `snapshot`, `device_added`, `device_removed`, `state_update`, `command_result`, `update_info`, `room_sensors`, `error` |
 
 <!-- section: transport -->
 ## Transport and framing
@@ -92,7 +92,7 @@ stateDiagram-v2
     Connected --> Closed: hello without v2 / unsupported_version
     Connected --> Closed: no hello for 15 s, or EOF
     Connected --> Connected: other message or bad line / error
-    Ready --> Ready: heartbeat, command, supla_status, schedule, check_update, bad line / error
+    Ready --> Ready: heartbeat, command, supla_status, schedule, check_update, room_reading, bad line / error
     Ready --> Closed: no heartbeat for 15 s, or EOF
     Closed --> [*]
 ```
@@ -382,6 +382,53 @@ Gateway to SUPLA process, the answer to `check_update`.
 list of changes) come only with `available`. It is information only: a
 request to install an update is refused in the SUPLA process
 (`supla/src/update_check.cc`), because a container cannot replace itself.
+
+<!-- section: msg-room_sensors -->
+## `room_sensors`
+
+Gateway to SUPLA process: the thermometers of other SUPLA devices to read
+(SupLAN, protocol 30), at most one for each device. It goes out between
+`welcome` and `snapshot`, and again when the setting changes.
+
+```json
+{"v": 2, "type": "room_sensors",
+ "sensors": [{"device_id": "test-ac-1", "channel_id": 1234, "via": "server"}]}
+```
+
+`channel_id` is the id of the channel in SUPLA Cloud. `via`: `server` reads
+it through the SUPLA server, `lan` directly in the home network. With an
+empty list SupLAN stays off and nothing changes in the SUPLA registration.
+The thermometers are fixed when the library starts, so a different list
+later ends the process with exit code 3 and the gateway starts it again at
+once.
+
+<!-- section: msg-room_reading -->
+## `room_reading`
+
+SUPLA process to gateway: the state of a room thermometer, read only. It is
+sent when the access or the reading changes (checked every 5 seconds) and
+again after a new bridge session.
+
+```json
+{"v": 2, "type": "room_reading", "device_id": "test-ac-1", "access": "authorized",
+ "temperature": 18.5, "age_s": 42}
+```
+
+| `access` | Meaning |
+|---|---|
+| `waiting` | no answer from SUPLA yet |
+| `pending_approval` | the access has to be accepted in SUPLA Cloud |
+| `rejected` | the access was rejected |
+| `provisioning` | accepted, the keys are on the way |
+| `authorized` | the gateway may read the channel |
+| `invalid` | SUPLA does not know the channel |
+| `own_channel` | a channel of this gateway |
+| `no_room` | too many remote channels |
+| `unsupported` | no SupLAN: the server refused protocol 30, or it did not start |
+
+`temperature` (°C) and `age_s` (seconds since the reading arrived) are `null`
+without a usable reading. The gateway shows the reading and what it would do
+(`gateway/room.py`); no command to the unit comes from it.
 
 <!-- section: msg-error -->
 ## `error`

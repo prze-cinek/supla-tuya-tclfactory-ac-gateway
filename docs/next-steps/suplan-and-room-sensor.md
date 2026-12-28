@@ -1,7 +1,9 @@
 # Termometr z pokoju i SupLAN: klimatyzator dogrzewa pomieszczenie
 
-Stan na 2026-12-28 (bramka 0.1.37, `supla-device` v26.12). W bramce nic z tego
-nie jest zaimplementowane. Jest osobny program do próby odczytu (rozdział 6).
+Stan na 2026-12-28 (bramka 0.1.38, `supla-device` v26.12). Bramka umie
+czytać termometr i pokazać, co by zrobiła (etap A w rozdziale 7), a po
+włączeniu „Steruj klimatyzatorem” sama włącza i wyłącza klimatyzator (etap B,
+pierwsza próba autora udana). Jest też osobny program do próby odczytu (rozdział 6).
 
 **Cel autora:** inny termometr mówi klimatyzatorowi „grzej” albo „nie grzej”,
 zależnie od swoich odczytów. Czujnik klimatyzatora o tym nie decyduje.
@@ -10,7 +12,7 @@ zależnie od swoich odczytów. Czujnik klimatyzatora o tym nie decyduje.
 
 - **Dziś, bez zmian w bramce:** dwie reakcje w SUPLA Cloud (rozdział 2).
   Wymagają internetu.
-- **Później:** termostat w bramce z osobnym wyborem czujnika (rozdział 3).
+- **Od 0.1.38:** termostat w bramce z osobnym wyborem czujnika (rozdział 3).
 - **SupLAN** (rozdział 5) nie jest do tego konieczny. Potrzebny jest dopiero po
   to, żeby odczyt termometru SUPLI działał bez internetu.
 
@@ -83,9 +85,9 @@ Wartości są propozycją na start, do sprawdzenia na urządzeniu.
 | Zasada | Propozycja | Powód |
 |---|---|---|
 | Włączenie funkcji | osobno dla urządzenia, domyślnie wyłączone | zmienia sposób sterowania |
-| Tryb | na początek tylko grzanie; chłodzenie to lustrzane odbicie | cel autora |
+| Tryb | grzanie albo chłodzenie (lustrzane odbicie), wybierane w ustawieniach; osuszanie, wentylator i auto bez termostatu | podgląd zna oba |
 | Progi | „grzej poniżej” i „nie grzej od”, odstęp co najmniej 0,5 °C, u autora 3 °C | decyduje termometr |
-| Nastawa w czasie grzania | górny próg + 4 °C, w zakresie profilu 16–31 °C | czujnik klimatyzatora jest pod sufitem |
+| Nastawa w czasie grzania | górny próg + 4 °C (chłodzenie: − 4 °C), w zakresie profilu 16–31 °C; gdy klimatyzator mimo to sam przerwie, bramka podnosi nastawę (chłodzenie: obniża) | czujnik klimatyzatora jest pod sufitem i bywa cieplejszy o więcej niż 4 °C |
 | Koniec grzania | wyłączenie zasilania | niska nastawa zamiast wyłączenia zostawia pracujący wentylator |
 | Najkrótszy czas grzania i postoju | po 10 minut | ochrona sprężarki |
 | Najdłuższe grzanie bez efektu | ostrzeżenie po 3 godzinach | otwarte okno, zły pokój |
@@ -182,7 +184,7 @@ lokalnej, także bez internetu, po jednorazowym nadaniu uprawnień przez serwer.
 | Element | Stan na 2026-12-28 |
 |---|---|
 | `supla-device` v26.12 | jest, też na Linuksie; domyślnie wyłączony, eksperymentalny, format może się zmienić |
-| Nasza bramka | od 0.1.37 protokół 30 (`kSuplaProtocolVersion`), z powrotem do 27 dla starszych serwerów; SupLAN w niej wyłączony |
+| Nasza bramka | od 0.1.37 protokół 30 (`kSuplaProtocolVersion`), z powrotem do 27 dla starszych serwerów; SupLAN od 0.1.38, tylko gdy urządzenie ma termometr w pokoju |
 | `supla-core` (serwer) | v26.12 z 2026-12-24 ma protokół 30 i SupLAN; serwer autora zgłasza już protokół 30 |
 | `supla-cloud` | v26.12 z 2026-12-27 ma ekran zgód na dostęp do kanałów; `UNVERIFIED`, czy konto autora już go ma |
 | Aplikacja na Androida | w kodzie nie ma śladu SupLAN, więc telefon nadal potrzebuje serwera |
@@ -253,12 +255,15 @@ SupLAN na Linuksie z protokołem 30 i otwiera UDP z multicastem.
 | Etap | Zakres | Warunek startu |
 |---|---|---|
 | **0. Reakcje w SUPLI** | rozdział 2, bez kodu | termometr w SUPLI |
-| **A. Pomiar** | bez zapisu: panel pokazuje temperaturę z pokoju i to, co termostat by zrobił | etap 0 się sprawdził, ale nie wystarcza |
-| **B. Termostat w bramce** | rozdział 3, tylko grzanie | kilka dni etapu A z sensownymi decyzjami |
+| **A. Pomiar** (wydanie 0.1.38) | bez zapisu: panel pokazuje temperaturę z pokoju i to, co termostat by zrobił; źródło to od razu SupLAN albo serwer SUPLI (`gateway/room.py`, `supla/src/room_thermometer.cc`) | — |
+| **B. Termostat w bramce** (wydanie 0.1.38, wersja ostrożna) | grzanie i chłodzenie, `gateway/thermostat.py` | kilka dni etapu A z sensownymi decyzjami |
+| **B2. Żądany stan w SUPLI** | SUPLA pokazuje progi i „czeka”; harmonogram i zmiana temperatury przesuwają progi | pierwsza próba etapu B udana (2026-12-28) |
 | **C. SupLAN jako źródło** | protokół 30, odczyt termometru w sieci lokalnej | udana próba z rozdziału 6 |
 | **D. SupLAN: sterowanie** | klimatyzator udostępniony innym urządzeniom | etap C działa stabilnie |
 
-Etap B jest gotowy, gdy:
+Wersja ostrożna etapu B: SUPLA pokazuje stan klimatyzatora, a nie progi. Każda
+zmiana zasilania, trybu albo temperatury spoza termostatu (także z harmonogramu
+i odliczania) wstrzymuje go do ręcznego wznowienia. Etapy B i B2 są gotowe, gdy:
 
 - panel i SUPLA pokazują górny próg i „czeka” zamiast „wyłączony”;
 - wyłączenie pilotem zostaje wyłączeniem: bramka nie włącza grzania sama;
@@ -266,6 +271,14 @@ Etap B jest gotowy, gdy:
 - po odłączeniu termometru pokój się nie przegrzewa;
 - po restarcie w trakcie grzania i w trakcie czekania stan jest ten sam;
 - na prawdziwym urządzeniu zachowany jest najkrótszy czas grzania i postoju.
+
+W etapie A trzeba sprawdzić na prawdziwym koncie:
+
+- gdzie w SUPLA Cloud pojawia się zgoda i po jakim czasie przychodzi odczyt;
+- jak często przychodzą odczyty przy stałej temperaturze. Panel pokazuje
+  godzinę odczytu. Termostat liczy 15 minut od chwili, gdy termometr przestał
+  być dostępny, a ten sam odczyt przestaje mu wystarczać po godzinie;
+- co widać po wyłączeniu termometru.
 
 ## 8. Jak wrócić do tematu
 

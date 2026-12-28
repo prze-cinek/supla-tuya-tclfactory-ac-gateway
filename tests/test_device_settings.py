@@ -17,6 +17,7 @@ from gateway.device_settings import (
     clean_name,
 )
 from gateway.media import JPEG_MAGIC, PNG_MAGIC, Picture
+from gateway.room import RoomSensor
 
 PNG = Picture("png", PNG_MAGIC + b"one", "png")
 JPG = Picture("jpg", JPEG_MAGIC + b"two", "jpg")
@@ -267,3 +268,36 @@ def test_a_quiet_value_other_than_true_in_the_file_is_off(tmp_path: Path) -> Non
         encoding="utf-8",
     )
     assert store(tmp_path).quiet_commands("test-ac-1") is False
+
+
+def test_a_room_sensor_survives_a_restart_and_forget_drops_it(tmp_path: Path) -> None:
+    settings = store(tmp_path)
+    sensor = RoomSensor(1234, "lan", "heat", 19.0, 22.0)
+    settings.set_room_sensor("test-ac-1", sensor)
+    assert store(tmp_path).room_sensor("test-ac-1") == sensor
+    settings.forget("test-ac-1")
+    assert store(tmp_path).room_sensor("test-ac-1") is None
+    settings.set_room_sensor("test-ac-1", sensor)
+    settings.set_room_sensor("test-ac-1", None)
+    assert store(tmp_path).room_sensor("test-ac-1") is None
+
+
+def test_a_heating_only_room_sensor_of_a_trial_image_is_read(tmp_path: Path) -> None:
+    room = {"channel_id": 1234, "via": "server", "heat_below": 19.0, "stop_at": 22.0}
+    (tmp_path / SETTINGS_FILE).write_text(
+        json.dumps({"format": 1, "devices": {"test-ac-1": {"room_sensor": room}}}),
+        encoding="utf-8",
+    )
+    assert store(tmp_path).room_sensor("test-ac-1") == RoomSensor(
+        1234, "server", "heat", 19.0, 22.0
+    )
+
+
+def test_a_wrong_room_sensor_in_the_file_is_left_out(tmp_path: Path) -> None:
+    entry = {"name": "Office", "room_sensor": {"channel_id": 1234, "via": "x"}}
+    (tmp_path / SETTINGS_FILE).write_text(
+        json.dumps({"format": 1, "devices": {"test-ac-1": entry}}), encoding="utf-8"
+    )
+    settings = store(tmp_path)
+    assert settings.room_sensor("test-ac-1") is None
+    assert settings.name("test-ac-1") == "Office"

@@ -64,7 +64,7 @@ SCALE = 10
 # The device journal (diagnostics): DP changes, state changes, commands and
 # connection changes, in milliseconds, kept JOURNAL_DAYS days.
 JOURNAL_DAYS = 7
-JOURNAL_KINDS = ("dp", "state", "command", "connection")
+JOURNAL_KINDS = ("dp", "state", "command", "connection", "room")
 JOURNAL_PENDING_MAX = 20_000
 JOURNAL_LIMIT = 2000
 SAMPLES_PENDING_MAX = 20_000
@@ -562,13 +562,13 @@ class HistoryStore:
         wanted = tuple(kind for kind in JOURNAL_KINDS if kind in set(kinds))
         if not wanted:
             return []
-        # Always four placeholders (the kinds repeated), so the SQL text is fixed.
+        # Always one placeholder per kind (the kinds repeated), so the SQL text is fixed.
         padded = (wanted * len(JOURNAL_KINDS))[: len(JOURNAL_KINDS)]
         with self._lock:
             db = self._conn()
             rows = db.execute(
                 "SELECT e.ts, e.kind, e.data FROM events e JOIN devices d ON d.id = e.device"
-                " WHERE d.name = ? AND e.ts BETWEEN ? AND ? AND e.kind IN (?, ?, ?, ?)"
+                " WHERE d.name = ? AND e.ts BETWEEN ? AND ? AND e.kind IN (?, ?, ?, ?, ?)"
                 " ORDER BY e.ts DESC LIMIT ?",
                 (device_id, start_ms, end_ms, *padded, limit),
             ).fetchall()
@@ -635,7 +635,7 @@ class HistoryStore:
 
 @dataclass(frozen=True)
 class JournalEvent:
-    """One journal entry: ``kind`` is ``dp``, ``state``, ``command`` or ``connection``."""
+    """One journal entry: ``kind`` is ``dp``, ``state``, ``command``, ``connection`` or ``room``."""
 
     device_id: str
     ts_ms: int

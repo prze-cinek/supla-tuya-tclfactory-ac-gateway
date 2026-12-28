@@ -78,6 +78,26 @@ struct PlatformRecord {
   bool update_check = false;
   bool update_question = false;
   std::vector<UpdateAnswer> update_answers;
+  bool suplan_works = true;
+  int suplan_requests = 0;
+  std::vector<RoomSensor> room_sensors;
+  RoomReading room;  // what every room source reads
+  int room_sources = 0;
+  int room_sources_at_legacy = 0;
+};
+
+class FakeRoomSource : public RoomSource {
+ public:
+  explicit FakeRoomSource(PlatformRecord* record) : record_(record) { ++record_->room_sources; }
+  ~FakeRoomSource() override { --record_->room_sources; }
+  FakeRoomSource(const FakeRoomSource&) = delete;
+  FakeRoomSource& operator=(const FakeRoomSource&) = delete;
+  FakeRoomSource(FakeRoomSource&&) = delete;
+  FakeRoomSource& operator=(FakeRoomSource&&) = delete;
+  RoomReading Read() override { return record_->room; }
+
+ private:
+  PlatformRecord* record_;
 };
 
 // Like GatewayHvac: in schedule mode the confirmed state is not applied.
@@ -173,6 +193,14 @@ class FakePlatform : public SuplaPlatform {
   void AnswerUpdate(const UpdateAnswer& answer) override {
     record_->update_answers.push_back(answer);
   }
+  bool EnableSupLan() override {
+    ++record_->suplan_requests;
+    return record_->suplan_works;
+  }
+  std::unique_ptr<RoomSource> CreateRoomSource(const RoomSensor& sensor) override {
+    record_->room_sensors.push_back(sensor);
+    return std::make_unique<FakeRoomSource>(record_);
+  }
   bool Begin(const Identity& identity, const std::string& server,
              const std::string& email) override {
     record_->began = true;
@@ -184,6 +212,7 @@ class FakePlatform : public SuplaPlatform {
     return record_->begin_result;
   }
   void UseLegacyProtocol() override {
+    record_->room_sources_at_legacy = record_->room_sources;
     ++record_->legacy_requests;
     record_->status = 6;  // STATUS_SERVER_DISCONNECTED
   }

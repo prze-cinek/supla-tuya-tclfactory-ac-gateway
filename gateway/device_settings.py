@@ -8,7 +8,8 @@ picture and ``supla``: which ``features.*`` get a SUPLA channel against the
 profile's ``local_only`` (``true`` a channel, ``false`` panel only; a
 function not listed follows the profile) and ``quiet_commands``: ``true``
 when every write of the gateway to the device also sets the profile's
-``quiet_command`` bit (no beep), absent otherwise. The pictures are
+``quiet_command`` bit (no beep), absent otherwise, and ``room_sensor``: the
+room thermometer (``gateway.room``), absent without one. The pictures are
 ``data/device-images/<id>.<png|jpg|svg>`` (0600); the optional second picture
 for a device that is turned off is ``image_off`` and ``<id>.off.<...>`` (an id
 has no dot, so the names never meet).
@@ -31,6 +32,7 @@ from typing import Any
 
 from gateway.media import CONTENT_TYPES, Picture
 from gateway.registry.storage import DIR_MODE, write_atomic
+from gateway.room import RoomSensor, RoomSensorError, sensor_from
 
 LOG = logging.getLogger("gateway.device_settings")
 
@@ -79,6 +81,7 @@ class DeviceSettingsStore:
         self._images_off: dict[str, ImageInfo] = {}
         self._supla: dict[str, dict[str, bool]] = {}
         self._quiet: set[str] = set()
+        self._rooms: dict[str, RoomSensor] = {}
         self.problem: str | None = None
 
     # --- reading ---------------------------------------------------------------------
@@ -87,6 +90,7 @@ class DeviceSettingsStore:
         self._names, self._images, self._supla = {}, {}, {}
         self._images_off = {}
         self._quiet = set()
+        self._rooms = {}
         if not self.path.exists():
             return
         try:
@@ -123,6 +127,12 @@ class DeviceSettingsStore:
                         self._supla[device_id] = chosen
                 if entry.get("quiet_commands") is True:
                     self._quiet.add(device_id)
+                room = entry.get("room_sensor")
+                if isinstance(room, dict):
+                    # Trial images before 0.1.38 knew heating only (``heat_below``).
+                    old = {"mode": "heat", "start_at": room.get("heat_below")}
+                    with contextlib.suppress(RoomSensorError):
+                        self._rooms[device_id] = sensor_from({**old, **room})
         except (OSError, ValueError) as error:
             aside = self.path.with_name(f"{SETTINGS_FILE}.broken")
             LOG.warning("device settings unusable, moved aside error=%s", error)
@@ -130,6 +140,7 @@ class DeviceSettingsStore:
             self._names, self._images, self._supla = {}, {}, {}
             self._images_off = {}
             self._quiet = set()
+            self._rooms = {}
             with contextlib.suppress(OSError):
                 self.path.replace(aside)
 
@@ -150,6 +161,9 @@ class DeviceSettingsStore:
     def quiet_commands(self, device_id: str) -> bool:
         """``True`` when the device's writes carry the profile's no-beep bit."""
         return device_id in self._quiet
+
+    def room_sensor(self, device_id: str) -> RoomSensor | None:
+        return self._rooms.get(device_id)
 
     def image_bytes(self, device_id: str, off: bool = False) -> tuple[bytes, str, str] | None:
         """``(data, content type, version)`` of the device's picture, or ``None``."""
@@ -214,6 +228,20 @@ class DeviceSettingsStore:
                 self._quiet.discard(device_id)
             raise
 
+    def set_room_sensor(self, device_id: str, sensor: RoomSensor | None) -> None:
+        """Keep the device's room thermometer; ``None`` drops it."""
+        self._check_id(device_id)
+        previous = dict(self._rooms)
+        if sensor is None:
+            self._rooms.pop(device_id, None)
+        else:
+            self._rooms[device_id] = sensor
+        try:
+            self._save()
+        except OSError:
+            self._rooms = previous
+            raise
+
     def set_image(self, device_id: str, picture: Picture, off: bool = False) -> ImageInfo:
         self._check_id(device_id)
         self.images.mkdir(mode=DIR_MODE, exist_ok=True)
@@ -243,10 +271,12 @@ class DeviceSettingsStore:
             or device_id in self._images_off
             or device_id in self._supla
             or device_id in self._quiet
+            or device_id in self._rooms
         )
         self._names.pop(device_id, None)
         self._supla.pop(device_id, None)
         self._quiet.discard(device_id)
+        self._rooms.pop(device_id, None)
         pictures = [(off, self._pictures(off).pop(device_id, None)) for off in (False, True)]
         if had:
             self._save()
@@ -273,6 +303,8 @@ class DeviceSettingsStore:
             devices.setdefault(device_id, {})["supla"] = dict(sorted(chosen.items()))
         for device_id in self._quiet:
             devices.setdefault(device_id, {})["quiet_commands"] = True
+        for device_id, sensor in self._rooms.items():
+            devices.setdefault(device_id, {})["room_sensor"] = sensor.to_dict()
         document = {"format": FORMAT, "devices": dict(sorted(devices.items()))}
         data = json.dumps(document, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
         write_atomic(self.path, data)

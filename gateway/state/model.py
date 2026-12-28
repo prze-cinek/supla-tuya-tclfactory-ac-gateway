@@ -54,12 +54,14 @@ class ErrorKind(StrEnum):
 class CommandSource(StrEnum):
     SUPLA = "supla"
     PANEL = "panel"
+    ROOM = "room"
+    """The thermostat of the gateway (``gateway.thermostat``)."""
 
 
 class ChangeSource(StrEnum):
     """Where the last change of the confirmed state came from (U7 E1, E2, BR5.5).
 
-    ``supla`` or ``panel``: the read confirmed a command from there (the
+    ``supla``, ``panel`` or ``room``: the read confirmed a command from there (the
     newest one when several). ``external``: at least one changed field
     confirms no command (remote, Smart Life). ``unknown``: a full read after
     a (re)connection, or nothing changed yet.
@@ -67,6 +69,7 @@ class ChangeSource(StrEnum):
 
     SUPLA = "supla"
     PANEL = "panel"
+    ROOM = "room"
     EXTERNAL = "external"
     UNKNOWN = "unknown"
 

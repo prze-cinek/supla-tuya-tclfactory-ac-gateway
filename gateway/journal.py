@@ -1,6 +1,6 @@
 """The device journal: what happened to each device, kept for a few days.
 
-Four kinds of entries go to the ``events`` table of the history file
+Five kinds of entries go to the ``events`` table of the history file
 (``gateway.history``):
 
 - ``dp``: raw DPs that changed in one report or read (``RawDps`` events);
@@ -9,7 +9,9 @@ Four kinds of entries go to the ``events`` table of the history file
   ``unknown`` after a reconnection);
 - ``command``: a finished command from SUPLA or the panel: the requested
   changes, the result and how long the confirmation took;
-- ``connection``: a change of the connection state, with the error kind.
+- ``connection``: a change of the connection state, with the error kind;
+- ``room``: the advice of the room thermometer changed (``gateway.core.room``
+  writes it; nothing was sent to the unit).
 
 The panel's journal screen and the connection-quality card read it. Only
 the panel's device id and DP values are stored: never a Tuya ``device_id``,

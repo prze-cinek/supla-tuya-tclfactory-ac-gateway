@@ -93,5 +93,12 @@
   "health.command_status.device_offline": "device disconnected",
   "health.command_status.invalid": "invalid value",
   "health.command_status.duplicate": "repeated",
-  "health.command_status.held": "kept until turned on"
+  "health.command_status.held": "kept until turned on",
+  "health.kind.room": "room thermometer",
+  "health.journal_room_paused_manual": "Thermostat paused: somebody changed the unit's settings",
+  "health.journal_room_paused_no_answer": "Thermostat paused: the unit did not carry out the command",
+  "health.journal_room_paused_refused": "Thermostat paused: the unit did not accept the setting",
+  "health.journal_room_heat": "By the thermometer it is time to heat: room {room} °C, the unit reads {unit} °C, power={power}",
+  "health.journal_room_cool": "By the thermometer it is time to cool: room {room} °C, the unit reads {unit} °C, power={power}",
+  "health.journal_room_wait": "By the thermometer it is time to turn off: room {room} °C, the unit reads {unit} °C, power={power}"
 }

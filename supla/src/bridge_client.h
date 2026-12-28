@@ -60,6 +60,25 @@ struct ScheduleView {
   std::vector<std::string> days;
 };
 
+// The room thermometer of a device (C3 room_sensors): a channel of another SUPLA
+// device, read through the server or directly in the home network (SupLAN).
+struct RoomSensor {
+  std::string device_id;
+  std::uint32_t channel_id = 0;
+  bool through_server = true;
+};
+
+bool operator==(const RoomSensor& left, const RoomSensor& right);
+bool operator!=(const RoomSensor& left, const RoomSensor& right);
+
+// What the library knows about a room thermometer now (C3 room_reading).
+struct RoomReading {
+  std::string access;                 // C3 RoomAccess
+  std::optional<double> temperature;  // degrees C; nullopt: no usable reading
+  std::uint32_t age_s = 0;            // since the reading arrived
+  std::uint32_t received_ms = 0;      // library clock; another value is a new reading
+};
+
 bool operator==(const ScheduleProgramView& left, const ScheduleProgramView& right);
 bool operator==(const ScheduleView& left, const ScheduleView& right);
 bool operator!=(const ScheduleView& left, const ScheduleView& right);
@@ -108,6 +127,7 @@ enum class MessageType {
   kStateUpdate,
   kCommandResult,
   kUpdateInfo,
+  kRoomSensors,
   kError,
   kOther
 };
@@ -138,6 +158,8 @@ struct BridgeMessage {
   std::string update_result;
   std::string version;
   std::string url;
+  // room_sensors
+  std::vector<RoomSensor> room_sensors;
   // error
   std::string code;
   std::string text;
@@ -154,6 +176,7 @@ std::string SuplaStatusMessage(const std::string& cloud_connection, const std::s
                                const std::string& last_error);
 std::string ScheduleMessage(const std::string& device_id, const ScheduleView& schedule);
 std::string CheckUpdateMessage();
+std::string RoomReadingMessage(const std::string& device_id, const RoomReading& reading);
 
 // Splits a byte stream into lines; a line longer than the limit is dropped and reported once.
 class LineBuffer {
