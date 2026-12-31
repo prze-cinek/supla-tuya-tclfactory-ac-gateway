@@ -30,26 +30,26 @@ text { fill: #c3c2b7 }
 <text x="36" y="72.8" text-anchor="end">40</text>
 <path class="grid" d="M44 24.0H838"/>
 <text x="36" y="28.0" text-anchor="end">50</text>
-<text x="83.7" y="276" text-anchor="middle">01.12</text>
-<text x="269.0" y="276" text-anchor="middle">08.12</text>
-<circle class="release" cx="427.8" cy="257" r="3"/>
-<path class="bar" d="M442.2 248v-0.5q0 -4.0 4.0 -4.0h16.0q4.0 0 4.0 4.0V248z"/>
-<text x="454.2" y="276" text-anchor="middle">15.12</text>
+<text x="83.7" y="276" text-anchor="middle">02.12</text>
+<text x="269.0" y="276" text-anchor="middle">09.12</text>
+<circle class="release" cx="401.3" cy="257" r="3"/>
+<path class="bar" d="M415.8 248v-0.5q0 -4.0 4.0 -4.0h16.0q4.0 0 4.0 4.0V248z"/>
+<text x="454.2" y="276" text-anchor="middle">16.12</text>
+<circle class="release" cx="480.7" cy="257" r="3"/>
 <circle class="release" cx="507.2" cy="257" r="3"/>
 <circle class="release" cx="533.6" cy="257" r="3"/>
 <circle class="release" cx="560.1" cy="257" r="3"/>
 <circle class="release" cx="586.6" cy="257" r="3"/>
+<path class="bar" d="M601.0 248v-206.6q0 -4.0 4.0 -4.0h16.0q4.0 0 4.0 4.0V248z"/>
+<text class="value" x="613.0" y="31.4" text-anchor="middle">47</text>
 <circle class="release" cx="613.0" cy="257" r="3"/>
-<path class="bar" d="M627.5 248v-206.6q0 -4.0 4.0 -4.0h16.0q4.0 0 4.0 4.0V248z"/>
-<text class="value" x="639.5" y="31.4" text-anchor="middle">47</text>
+<path class="bar" d="M627.5 248v-130.4q0 -4.0 4.0 -4.0h16.0q4.0 0 4.0 4.0V248z"/>
 <circle class="release" cx="639.5" cy="257" r="3"/>
-<text x="639.5" y="276" text-anchor="middle">22.12</text>
-<path class="bar" d="M654.0 248v-130.4q0 -4.0 4.0 -4.0h16.0q4.0 0 4.0 4.0V248z"/>
-<circle class="release" cx="666.0" cy="257" r="3"/>
-<path class="bar" d="M680.4 248v-5.0q0 -4.0 4.0 -4.0h16.0q4.0 0 4.0 4.0V248z"/>
-<path class="bar" d="M786.3 248v-85.6q0 -4.0 4.0 -4.0h16.0q4.0 0 4.0 4.0V248z"/>
-<circle class="release" cx="798.3" cy="257" r="3"/>
-<text x="824.8" y="276" text-anchor="middle">29.12</text>
+<text x="639.5" y="276" text-anchor="middle">23.12</text>
+<path class="bar" d="M654.0 248v-5.0q0 -4.0 4.0 -4.0h16.0q4.0 0 4.0 4.0V248z"/>
+<path class="bar" d="M759.8 248v-85.6q0 -4.0 4.0 -4.0h16.0q4.0 0 4.0 4.0V248z"/>
+<circle class="release" cx="771.8" cy="257" r="3"/>
+<text x="824.8" y="276" text-anchor="middle">30.12</text>
 <circle class="release" cx="48" cy="292" r="3"/>
 <text x="57" y="296">dzień z nowym wydaniem</text>
 </svg>

@@ -1,10 +1,10 @@
 # Pobrania obrazu
 
-`ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway`, stan na koniec dnia 2026-12-29 (UTC).
+`ghcr.io/prze-cinek/supla-tuya-tclfactory-ac-gateway`, stan na koniec dnia 2026-12-30 (UTC).
 
 | Ostatnie 7 dni | Ostatnie 30 dni | Od 2026-12-15 | W tym w dni bez wydania |
 | ---: | ---: | ---: | ---: |
-| 52 | 100 | 100 | 3 |
+| 22 | 100 | 100 | 3 |
 
 ![Pobrania dzień po dniu, liczby są w tabeli niżej](downloads.svg)
 
@@ -16,6 +16,7 @@ pobrać obraz wiele razy.
 
 | Dzień | Pobrania | Wydania |
 | --- | ---: | --- |
+| 2026-12-30 | 0 |  |
 | 2026-12-29 | 0 |  |
 | 2026-12-28 | 20 | 0.1.37, 0.1.38 |
 | 2026-12-27 | 0 |  |
